@@ -112,6 +112,7 @@ pub(super) fn complete_byok_route(config: &mut Config, explicit: &ExplicitRolePi
                 endpoint: endpoint.clone(),
                 auth_style: AuthStyle::Bearer,
                 default_model: Some(model.clone()),
+                headers: Default::default(),
             });
             BYOK_INFERENCE_SLUG.to_string()
         }
