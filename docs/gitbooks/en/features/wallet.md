@@ -127,7 +127,7 @@ The caps of one asset are counted separately from the other's. `OPENHUMAN_WALLET
 
 Every execute is written to a ledger before it is signed and updated afterwards. A failed execute is marked *in doubt*: it still counts against the caps and is never retried, so check its status before preparing a new transfer. Scheduled (cron) agent turns are read-only and cannot pay. x402 payments from automation are limited by the x402 budget instead.
 
-Agent swaps, bridges and dapp calls from the `web3` module are not covered by this policy. Each one asks you in the desktop chat, whatever the autonomy setting, and shows the amount, tokens and recipient, marking a recipient that is not your own wallet. Background jobs, scheduled actions, workflows without approval and messaging channels cannot run them at all. They are written to the same ledger with kind `web3` but never count against the caps.
+Agent swaps, bridges and dapp calls from the `web3` module are not covered by this policy. Each one asks you in the desktop chat, whatever the autonomy setting, and shows the amount, tokens and recipient, marking a recipient that is not your own wallet. Only the desktop chat can run them: background jobs, scheduled actions, workflows, messaging channels, the CLI and direct chats are refused. They are written to the same ledger with kind `web3` but never count against the caps.
 
 ### Secondary accounts and program transactions
 
