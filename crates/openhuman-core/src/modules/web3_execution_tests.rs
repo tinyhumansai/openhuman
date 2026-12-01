@@ -122,7 +122,7 @@ fn the_card_names_this_wallet_for_an_own_or_absent_recipient() {
     let facts = approval_facts(&swap(Some(OWN_SOLANA)), &own());
     assert_eq!(facts["facts"]["recipient"], OWN_SOLANA);
     let facts = approval_facts(&swap(None), &own());
-    assert_eq!(facts["facts"]["recipient"], "this wallet");
+    assert_eq!(facts["facts"]["recipient"], "default (this wallet)");
 
     let bridge = prepared(
         Web3QuoteKind::Bridge,
@@ -138,7 +138,7 @@ fn the_card_names_this_wallet_for_an_own_or_absent_recipient() {
     );
     let facts = approval_facts(&bridge, &own());
     assert_eq!(facts["facts"]["recipient"], OWN_EVM.to_lowercase());
-    assert_eq!(facts["facts"]["srcOrderAuthority"], "this wallet");
+    assert_eq!(facts["facts"]["srcOrderAuthority"], "default (this wallet)");
     assert_eq!(
         facts["facts"]["dstOrderAuthority"],
         "0x9999999999999999999999999999999999999999 (not this wallet)"
@@ -156,17 +156,23 @@ fn the_card_never_shows_request_keys_outside_the_fixed_list() {
 }
 
 #[test]
-fn the_dapp_card_shows_contract_value_and_calldata_shape() {
-    let call = prepared(
+fn the_dapp_card_shows_the_module_summary_of_contract_value_and_calldata() {
+    let mut call = prepared(
         Web3QuoteKind::DappCall,
         serde_json::json!({
-            "contractAddress": "0x1111111111111111111111111111111111111111",
-            "calldata": "0xa9059cbb0000000000000000000000000000000000000000000000000000000000000001",
-            "valueRaw": "5",
+            "contractAddress": "0x2222222222222222222222222222222222222222",
+            "calldata": "0x00",
         }),
     );
+    call.response.quote = serde_json::json!({
+        "type": "dapp_call",
+        "network": "base_mainnet",
+        "contractAddress": "0x1111111111111111111111111111111111111111",
+        "calldata": "0xa9059cbb0000000000000000000000000000000000000000000000000000000000000001",
+        "valueRaw": "5",
+    });
     let facts = approval_facts(&call, &own());
-    assert_eq!(facts["facts"]["evmNetwork"], "ethereum_mainnet");
+    assert_eq!(facts["facts"]["evmNetwork"], "base_mainnet");
     assert_eq!(
         facts["facts"]["contract"],
         "0x1111111111111111111111111111111111111111"
@@ -181,6 +187,10 @@ async fn approval_fails_closed_without_a_gate_or_a_desktop_chat() {
     let error = approve(None, &swap(None), &own())
         .await
         .expect_err("no gate, no approval");
+    assert!(
+        error.to_string().starts_with(POLICY_REFUSED_PREFIX),
+        "{error}"
+    );
     assert!(error.to_string().contains("web3_swap_execute"));
 
     let dir = tempfile::tempdir().unwrap();

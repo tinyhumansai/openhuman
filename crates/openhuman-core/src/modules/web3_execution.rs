@@ -6,7 +6,7 @@ use tinywallet_bus::wire::{Web3QuoteKind, Web3QuoteResponse};
 use crate::security::approval::{ApprovalGate, GateOutcome};
 use crate::web3::wallet::ledger::{LedgerKind, LedgerRecord, LedgerStatus, SpendLedger};
 use crate::web3::wallet::policy::{
-    refusal, wall_clock_ms, ExecutionOrigin, PolicyRefusal, RefusalKind,
+    refusal, wall_clock_ms, ExecutionOrigin, PolicyRefusal, RefusalKind, POLICY_REFUSED_PREFIX,
 };
 
 use super::wallet;
@@ -18,10 +18,7 @@ pub(super) struct PreparedQuote {
     pub(super) response: Web3QuoteResponse,
 }
 
-/// The refusal for an origin that may never execute a Web3 quote: a provider
-/// transaction carries no asset, amount or recipient the spend caps could
-/// hold, so only a person confirming in the wallet UI or approving in chat can
-/// let one through.
+/// The refusal for an origin that may never execute a Web3 quote.
 pub(super) fn execution_refusal(origin: &ExecutionOrigin) -> Option<PolicyRefusal> {
     match origin {
         ExecutionOrigin::Interactive { .. } | ExecutionOrigin::Agent { .. } => None,
@@ -50,7 +47,7 @@ fn kind_name(kind: Web3QuoteKind) -> &'static str {
     }
 }
 
-fn request_text(request: &serde_json::Value, key: &str) -> Option<String> {
+fn field_text(request: &serde_json::Value, key: &str) -> Option<String> {
     match request.get(key)? {
         serde_json::Value::String(text) if !text.trim().is_empty() => Some(text.trim().to_owned()),
         serde_json::Value::Number(number) => Some(number.to_string()),
@@ -68,21 +65,20 @@ fn same_address(left: &str, right: &str) -> bool {
 
 fn marked_address(address: Option<String>, own_addresses: &[String]) -> String {
     match address {
-        None => "this wallet".to_owned(),
+        None => "default (this wallet)".to_owned(),
         Some(address) if own_addresses.iter().any(|own| same_address(own, &address)) => address,
         Some(address) => format!("{address} (not this wallet)"),
     }
 }
 
-/// The fixed facts a person approves for `prepared`, in display order. Only
-/// the named request fields are read, whatever else the request carries.
+/// The fixed facts a person approves for `prepared`, in display order.
 fn approval_fields(
     prepared: &PreparedQuote,
     own_addresses: &[String],
 ) -> Vec<(&'static str, String)> {
     let request = &prepared.request;
-    let text = |key| request_text(request, key).unwrap_or_else(|| "unspecified".to_owned());
-    let address = |key| marked_address(request_text(request, key), own_addresses);
+    let text = |key| field_text(request, key).unwrap_or_else(|| "unspecified".to_owned());
+    let address = |key| marked_address(field_text(request, key), own_addresses);
     match prepared.response.kind {
         Web3QuoteKind::Swap => {
             let mut fields = vec![
@@ -92,7 +88,7 @@ fn approval_fields(
                 ("tokenOut", text("tokenOut")),
                 ("recipient", address("tokenOutRecipient")),
             ];
-            if request_text(request, "senderAddress").is_some() {
+            if field_text(request, "senderAddress").is_some() {
                 fields.push(("sender", address("senderAddress")));
             }
             fields
@@ -114,19 +110,15 @@ fn approval_fields(
             ),
         ],
         Web3QuoteKind::DappCall => {
-            let calldata = request_text(request, "calldata").unwrap_or_default();
+            let summary = &prepared.response.quote;
+            let summary_text =
+                |key| field_text(summary, key).unwrap_or_else(|| "unspecified".to_owned());
+            let calldata = field_text(summary, "calldata").unwrap_or_default();
             let hex = calldata.strip_prefix("0x").unwrap_or(&calldata);
             vec![
-                (
-                    "evmNetwork",
-                    request_text(request, "evmNetwork")
-                        .unwrap_or_else(|| "ethereum_mainnet".to_owned()),
-                ),
-                ("contract", text("contractAddress")),
-                (
-                    "valueRaw",
-                    request_text(request, "valueRaw").unwrap_or_else(|| "0".to_owned()),
-                ),
+                ("evmNetwork", summary_text("network")),
+                ("contract", summary_text("contractAddress")),
+                ("valueRaw", summary_text("valueRaw")),
                 ("selector", format!("0x{}", hex.get(..8).unwrap_or(hex))),
                 ("calldataBytes", (hex.len() / 2).to_string()),
             ]
@@ -158,8 +150,7 @@ fn approval_facts(prepared: &PreparedQuote, own_addresses: &[String]) -> serde_j
     })
 }
 
-/// Ask the person in the chat to approve this exact quote. Without a gate, or
-/// outside a desktop chat turn, the answer is no.
+/// Ask the person in the desktop chat to approve this exact quote.
 pub(super) async fn approve(
     gate: Option<&ApprovalGate>,
     prepared: &PreparedQuote,
@@ -168,7 +159,7 @@ pub(super) async fn approve(
     let tool = execute_tool(prepared.response.kind);
     let Some(gate) = gate else {
         return Err(wallet::WalletCallError::InvalidInput(format!(
-            "{tool} needs a person's approval and no approval gate is running"
+            "{POLICY_REFUSED_PREFIX} {tool} needs a person's approval and no approval gate is running"
         )));
     };
     match gate
@@ -190,15 +181,20 @@ fn ledger_record(
     status: LedgerStatus,
     now_ms: u64,
 ) -> LedgerRecord {
-    let request = &prepared.request;
-    let (token, amount, recipient) = match prepared.response.kind {
-        Web3QuoteKind::Swap => ("tokenIn", "tokenInAmount", "tokenOutRecipient"),
+    let (source, token, amount, recipient) = match prepared.response.kind {
+        Web3QuoteKind::Swap => (
+            &prepared.request,
+            "tokenIn",
+            "tokenInAmount",
+            "tokenOutRecipient",
+        ),
         Web3QuoteKind::Bridge => (
+            &prepared.request,
             "srcChainTokenIn",
             "srcChainTokenInAmount",
             "dstChainTokenOutRecipient",
         ),
-        Web3QuoteKind::DappCall => ("", "valueRaw", "contractAddress"),
+        Web3QuoteKind::DappCall => (&prepared.response.quote, "", "valueRaw", "contractAddress"),
     };
     LedgerRecord {
         id: uuid::Uuid::new_v4().to_string(),
@@ -209,11 +205,11 @@ fn ledger_record(
         origin_class: origin.class().into(),
         policy_applied: false,
         chain: prepared.response.signing_chain.as_str().into(),
-        evm_network: request_text(request, "evmNetwork"),
+        evm_network: field_text(source, "network"),
         asset_symbol: String::new(),
-        token_address: request_text(request, token),
-        to_address: request_text(request, recipient).unwrap_or_default(),
-        amount_raw: request_text(request, amount).unwrap_or_else(|| "0".into()),
+        token_address: field_text(source, token),
+        to_address: field_text(source, recipient).unwrap_or_default(),
+        amount_raw: field_text(source, amount).unwrap_or_else(|| "0".into()),
         status,
         transaction_hash: None,
         error: None,
