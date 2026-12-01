@@ -3,25 +3,34 @@ use crate::agent::tinyagents::middleware::approval::ApprovalSecurityMiddleware;
 
 // ── ApprovalSecurityMiddleware ──────────────────────────────────────────
 
-#[test]
-fn approval_external_effect_resolution_walks_the_tool_sets() {
+#[tokio::test]
+async fn approval_external_effect_resolution_walks_the_tool_sets() {
     let tools: Arc<Vec<Box<dyn Tool>>> = Arc::new(vec![
         Box::new(FakeTool {
             name: "send_email",
             cap: None,
             external: true,
+            permission: tinytools::PermissionLevel::ReadOnly,
         }),
         Box::new(FakeTool {
             name: "read_file",
             cap: None,
             external: false,
+            permission: tinytools::PermissionLevel::ReadOnly,
         }),
     ]);
     let mw = ApprovalSecurityMiddleware::new(vec![tools]);
-    assert!(mw.has_external_effect("send_email", &json!({})));
-    assert!(!mw.has_external_effect("read_file", &json!({})));
-    // Unknown tool defaults to no external effect (nothing to gate).
-    assert!(!mw.has_external_effect("missing", &json!({})));
+    let dispatch = crate::core::runtime::DispatchCtx::ambient();
+    assert!(
+        mw.requires_approval(&dispatch, "send_email", &json!({}))
+            .await
+    );
+    assert!(
+        !mw.requires_approval(&dispatch, "read_file", &json!({}))
+            .await
+    );
+    // Unknown tool: nothing to gate.
+    assert!(!mw.requires_approval(&dispatch, "missing", &json!({})).await);
 }
 
 #[cfg(feature = "modules")]
@@ -63,10 +72,33 @@ async fn desktop_external_effect_inner() {
             name: "send_email",
             cap: None,
             external: true,
+            permission: tinytools::PermissionLevel::ReadOnly,
         }),
     ]);
     let middleware = ApprovalSecurityMiddleware::new(vec![tools]);
-    assert!(middleware.has_external_effect("desktop_goal", &json!({})));
+    assert!(
+        crate::core::runtime::CoreContext::scope_with_turn_origin(
+            crate::core::runtime::CoreContext::for_test(
+                crate::core::runtime::DomainSet::full(),
+                None
+            ),
+            Some(
+                crate::core::runtime::turn_origin::AgentTurnOrigin::TrustedAutomation {
+                    job_id: "flow-1".into(),
+                    source: crate::core::runtime::turn_origin::TrustedAutomationSource::Workflow {
+                        require_approval: true,
+                    },
+                }
+            ),
+            middleware.requires_approval(
+                &crate::core::runtime::DispatchCtx::ambient_turn(),
+                "desktop_goal",
+                &json!({})
+            ),
+        )
+        .await,
+        "a flow that requires approval parks even with desktop approvals off"
+    );
     assert!(
         !middleware
             .requires_approval(
@@ -114,38 +146,23 @@ fn approval_identity_scopes_composio_dispatcher_grants_to_one_action() {
     );
 }
 
-struct WriteTool;
-
-#[async_trait]
-impl Tool for WriteTool {
-    fn name(&self) -> &str {
-        "write_file"
-    }
-    fn description(&self) -> &str {
-        "write"
-    }
-    fn parameters_schema(&self) -> serde_json::Value {
-        json!({ "type": "object" })
-    }
-    fn permission_level(&self) -> tinytools::PermissionLevel {
-        tinytools::PermissionLevel::Write
-    }
-    async fn execute(&self, _args: serde_json::Value) -> anyhow::Result<tinytools::ToolResult> {
-        Ok(tinytools::ToolResult::success("ok"))
-    }
-}
-
 #[tokio::test]
 async fn a_strict_origin_routes_acting_calls_through_approval() {
     use crate::core::runtime::turn_origin::{AgentTurnOrigin, TrustedAutomationSource};
     use crate::core::runtime::{CoreContext, DispatchCtx, DomainSet};
 
     let tools: Arc<Vec<Box<dyn Tool>>> = Arc::new(vec![
-        Box::new(WriteTool),
+        Box::new(FakeTool {
+            name: "write_file",
+            cap: None,
+            external: false,
+            permission: tinytools::PermissionLevel::Write,
+        }),
         Box::new(FakeTool {
             name: "read_file",
             cap: None,
             external: false,
+            permission: tinytools::PermissionLevel::ReadOnly,
         }),
     ]);
     let mw = ApprovalSecurityMiddleware::new(vec![tools]);

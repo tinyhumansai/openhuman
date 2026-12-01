@@ -78,17 +78,6 @@ impl ApprovalSecurityMiddleware {
         Self { tool_sets }
     }
 
-    /// Whether the named tool declares an external effect for these args.
-    #[cfg(test)]
-    pub(crate) fn has_external_effect(&self, name: &str, args: &serde_json::Value) -> bool {
-        self.tool_sets
-            .iter()
-            .flat_map(|set| set.iter())
-            .find(|t| t.name() == name)
-            .map(|t| t.external_effect_with_args(args))
-            .unwrap_or(false)
-    }
-
     pub(crate) async fn requires_approval(
         &self,
         dispatch: &DispatchCtx,
@@ -103,14 +92,15 @@ impl ApprovalSecurityMiddleware {
         else {
             return false;
         };
-        let gated = tool.external_effect_with_args(args)
-            || crate::agent::tinyagents::host::security_gate::strict_origin_parks(
-                dispatch,
-                tool.as_ref(),
-                name,
-                args,
-            );
-        if !gated {
+        if crate::agent::tinyagents::host::security_gate::strict_origin_parks(
+            dispatch,
+            tool.as_ref(),
+            name,
+            args,
+        ) {
+            return true;
+        }
+        if !tool.external_effect_with_args(args) {
             return false;
         }
         #[cfg(feature = "modules")]

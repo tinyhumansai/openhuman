@@ -131,6 +131,7 @@ struct FakeTool {
     name: &'static str,
     cap: Option<usize>,
     external: bool,
+    permission: tinytools::PermissionLevel,
 }
 
 #[async_trait]
@@ -152,6 +153,9 @@ impl Tool for FakeTool {
     }
     fn external_effect_with_args(&self, _args: &serde_json::Value) -> bool {
         self.external
+    }
+    fn permission_level(&self) -> tinytools::PermissionLevel {
+        self.permission
     }
 }
 

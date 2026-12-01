@@ -51,8 +51,8 @@ async fn cancel_flow_run_missing_flow_id_errs() {
 
 /// T-M3 (part b): the approval gate routes any `external_effect() == true`
 /// tool through `ApprovalGate` before `execute()` runs
-/// (`ApprovalSecurityMiddleware::has_external_effect` in
-/// `tinyagents::middleware`, keyed purely off `external_effect_with_args`).
+/// (`ApprovalSecurityMiddleware::requires_approval` in
+/// `tinyagents::middleware`, keyed off `external_effect_with_args`).
 /// `cancel_flow_run` now reports `external_effect() == true`
 /// (`phase4_write_tools_have_the_right_permissions` above pins the flag
 /// itself), so it parks on any surface with a live gate — exactly like
