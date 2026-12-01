@@ -301,7 +301,6 @@ const OAuthProviderButton = ({
       } else {
         // The backend echoes only `redirectUri`, so the nonce rides inside it.
         const nonce = registerAuthDeepLinkState();
-        params.set('state', nonce);
         if (webDevRedirectUri) {
           log('[%s] web dev loopback redirect via /__dev-auth', provider.id);
           params.set('redirectUri', appendState(webDevRedirectUri, nonce));

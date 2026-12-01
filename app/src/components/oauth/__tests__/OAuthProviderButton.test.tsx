@@ -574,7 +574,7 @@ describe('OAuthProviderButton web dev redirect', () => {
       'http://localhost:1420/__dev-auth?state=mock-state'
     );
     expect(target.searchParams.get('responseType')).toBeNull();
-    expect(target.searchParams.get('state')).toBe('mock-state');
+    expect(target.searchParams.get('state')).toBeNull();
     expect(openUrl).not.toHaveBeenCalled();
   });
 
