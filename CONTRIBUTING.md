@@ -179,7 +179,7 @@ Which mode to choose:
 - `pnpm dev`: frontend-only iteration in the browser.
 - `pnpm --filter openhuman-app dev:app`: full desktop app flow with Tauri + Wry on macOS.
 - `pnpm dev:app:win`: full desktop app flow on native Windows. This invokes the repository's Git Bash bootstrap (`scripts/run-dev-win.sh`) to configure the MSVC toolchain, Ninja, and PATH before launching the local `@tauri-apps/cli` (`tauri dev`). The script still prints a `CEF_RUNTIME_PATH` warning left over from the pre-Wry runtime; it is harmless.
-- `cargo run --bin openhuman-core`: core/RPC work when you want the Rust server without the desktop shell.
+- `cargo run --bin openhuman-core`: core/RPC work when you want the Rust server without the desktop shell. The core does not read `./.env` on its own; first run `source scripts/load-dotenv.sh` or `export OPENHUMAN_DOTENV_PATH="$PWD/.env"`.
 
 #### Windows desktop troubleshooting
 
@@ -243,7 +243,7 @@ Useful local paths during development:
 - `~/.openhuman/`: default workspace for the Rust core and local app data.
 - `~/.openhuman-staging/`: staging workspace when `OPENHUMAN_APP_ENV=staging`.
 - `app/.env.local`: browser-facing `VITE_*` overrides.
-- `.env`: Rust core, Tauri shell, and shared runtime overrides.
+- `.env`: Rust core, Tauri shell, and shared runtime overrides. The `pnpm dev:app*` scripts load it; a standalone `openhuman-core` reads it only through `OPENHUMAN_DOTENV_PATH`.
 
 Most contributor-visible configuration and state flows are documented in:
 
