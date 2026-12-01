@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -50,6 +51,23 @@ describe('WebCallbackPage', () => {
       expect(handleDeepLinkUrls).toHaveBeenCalledWith([
         'openhuman://auth?token=jwt-token&key=auth',
       ]);
+    });
+    expect(restoreStashedAuthDeepLinkState).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands an auth callback over once under StrictMode', async () => {
+    render(
+      <StrictMode>
+        <MemoryRouter initialEntries={['/auth?state=n&token=jwt-token&key=auth']}>
+          <Routes>
+            <Route path="/auth" element={<WebCallbackPage callbackKind="auth" />} />
+          </Routes>
+        </MemoryRouter>
+      </StrictMode>
+    );
+
+    await waitFor(() => {
+      expect(handleDeepLinkUrls).toHaveBeenCalledTimes(1);
     });
     expect(restoreStashedAuthDeepLinkState).toHaveBeenCalledTimes(1);
   });

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 
 import { useT } from '../lib/i18n/I18nContext';
@@ -38,9 +38,12 @@ export default function WebCallbackPage({
   const kind = callbackKind ?? routeKind;
   const status = callbackStatus ?? routeStatus;
 
+  const handledCallback = useRef<string | null>(null);
+
   useEffect(() => {
     const synthetic = buildSyntheticDeepLink(kind, status, location.search);
-    if (!synthetic) return;
+    if (!synthetic || handledCallback.current === synthetic) return;
+    handledCallback.current = synthetic;
 
     if (kind === 'auth') restoreStashedAuthDeepLinkState();
     void handleDeepLinkUrls([synthetic]);
