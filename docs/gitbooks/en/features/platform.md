@@ -19,6 +19,10 @@ OpenHuman is a native desktop app. It is not a browser extension or an Electron 
 
 Download from [tinyhumans.ai/openhuman](https://tinyhumans.ai/openhuman) or the [latest release](https://github.com/tinyhumansai/openhuman/releases/latest), or use the install scripts, which check the release's SHA-256. See [INSTALL.md](https://github.com/tinyhumansai/openhuman/blob/main/INSTALL.md).
 
+OpenHuman 0.64.15's x64 desktop `.deb` requires glibc 2.39 or later.
+On Ubuntu 22.04, glibc 2.35 prevents that app from launching even if apt
+installed the package. Check your host with `getconf GNU_LIBC_VERSION`.
+
 ### Linux AppImage notes
 
 On Debian and Ubuntu the install script picks the `.deb`. Elsewhere it picks the AppImage. On newer distributions that tighten unprivileged user namespaces or AppArmor defaults, the AppImage can fail before OpenHuman reaches its own crash reporter. Known symptoms are:
