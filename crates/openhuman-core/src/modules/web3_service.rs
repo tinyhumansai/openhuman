@@ -16,7 +16,7 @@ use tinywallet_bus::wire::{
 use crate::config::Config;
 use crate::security::approval::ApprovalGate;
 use crate::web3::wallet::ledger::SpendLedger;
-use crate::web3::wallet::policy::{wall_clock_ms, ExecutionOrigin};
+use crate::web3::wallet::policy::{wall_clock_ms, ExecutionOrigin, POLICY_REFUSED_PREFIX};
 
 use super::web3_execution::{
     approve, execution_refusal, finish_attempt, ledger_unavailable, record_refusal,
@@ -174,6 +174,7 @@ fn register_shutdown_hook() {
         }
     });
 }
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ExecuteParams {
@@ -229,13 +230,7 @@ pub(crate) async fn routes(
     wallet::call(config, methods::WEB3_ROUTES, ()).await
 }
 
-/// Execute one explicitly confirmed quote using its module-declared signer chain.
-///
-/// `origin` decides who may: the wallet UI's RPC executes on its own
-/// confirmation, an agent turn only after the person in the desktop chat
-/// approved this exact quote, and automation or channel turns never. Every
-/// attempt is recorded in the spend ledger before the module signs, and a
-/// quote is never executed twice.
+/// Execute one confirmed quote for `origin`, asking a person first when an agent is the caller.
 pub(crate) async fn execute(
     ctx: &DispatchCtx,
     config: &Config,
@@ -300,18 +295,30 @@ pub(crate) async fn execute(
         .response
         .service
         .clone();
-    let prepared = active
+    let stored = active
         .as_ref()
         .and_then(|active| active.quotes.get(&quote_id))
-        .filter(|prepared| {
-            approved
-                .as_ref()
-                .is_none_or(|approved| approved == *prepared)
-        })
-        .cloned()
-        .ok_or_else(|| {
-            wallet::WalletCallError::InvalidInput("prepared Web3 quote is unavailable".into())
-        })?;
+        .cloned();
+    let prepared = match (stored, approved) {
+        (Some(stored), Some(approved)) if stored != approved => {
+            return Err(wallet::WalletCallError::InvalidInput(format!(
+                "{POLICY_REFUSED_PREFIX} quote {quote_id} changed after it was approved; \
+                 prepare and approve a new quote"
+            )));
+        }
+        (None, Some(_)) => {
+            return Err(wallet::WalletCallError::InvalidInput(format!(
+                "{POLICY_REFUSED_PREFIX} quote {quote_id} is no longer available after it was \
+                 approved; prepare and approve a new quote"
+            )));
+        }
+        (Some(stored), _) => stored,
+        (None, None) => {
+            return Err(wallet::WalletCallError::InvalidInput(
+                "prepared Web3 quote is unavailable".into(),
+            ));
+        }
+    };
     let record = reserve_attempt(&ledger, &origin, &prepared, wall_clock_ms())?;
     active
         .as_mut()
