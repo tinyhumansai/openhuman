@@ -17,10 +17,11 @@ This is deliberate. Agents are expected to run inside a container, a platform ja
 
 ## What still holds with the policy off
 
-Three protections do not depend on `[autonomy] enabled`:
+Four protections do not depend on `[autonomy] enabled`:
 
 - Credential stores and system roots stay unreachable. `~/.ssh`, `~/.gnupg`, `~/.aws` and system roots are always refused, as are `..` traversal and null bytes in a path.
 - Hard blocks inside the tools themselves, including the tool-policy middleware, always run.
+- A turn whose origin requires approval still asks. In a flow with **Require approval** on, including every agent node a flow runs, each acting call (shell, file writes, network requests, any tool above read-only) waits for your decision.
 - Sandboxing is separate. The platform jail and the Docker backend are chosen by `[runtime]` and the session's origin, not by the autonomy tier. See [Privacy and security](privacy-and-security.md).
 
 Everything below describes the policy with `[autonomy] enabled = true`.
