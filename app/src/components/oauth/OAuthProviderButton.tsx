@@ -286,10 +286,6 @@ const OAuthProviderButton = ({
       // Only set it when we have no redirect target at all.
       const jsonDevFallback = IS_DEV && !loopback && !webDevRedirectUri;
       if (jsonDevFallback) params.set('responseType', 'json');
-      if (webDevRedirectUri) {
-        log('[%s] web dev loopback redirect via /__dev-auth', provider.id);
-        params.set('redirectUri', webDevRedirectUri);
-      }
       if (loopback) {
         params.set('redirectUri', loopback.redirectUri);
         // Bind the inbound `openhuman://auth` deep link to a per-attempt state
@@ -299,22 +295,21 @@ const OAuthProviderButton = ({
         // rejects any unsolicited deep link.
         registerAuthDeepLinkState(loopback.state);
       } else {
-        // Fallback `openhuman://auth` deep-link path (Tauri without loopback) and
-        // the web build (full-page navigation): mint an in-app nonce, pass it to
-        // the backend so it is echoed back on the callback, then verify on
-        // return. The web build navigates away and loses module memory, so the
-        // nonce is also stashed in sessionStorage and re-registered by
-        // WebCallbackPage; the desktop fallback keeps it in memory. Without this,
-        // the callback would carry no verifiable state and be rejected (C3).
+        // The backend returns to `redirectUri` verbatim, so the web build
+        // carries the nonce inside it. The page navigates away and loses module
+        // memory, so the nonce is also stashed in sessionStorage for
+        // WebCallbackPage to re-register once.
         const nonce = registerAuthDeepLinkState();
         params.set('state', nonce);
+        if (webDevRedirectUri) {
+          log('[%s] web dev loopback redirect via /__dev-auth', provider.id);
+          params.set('redirectUri', `${webDevRedirectUri}?state=${encodeURIComponent(nonce)}`);
+        }
         if (!isTauri()) {
           try {
             window.sessionStorage.setItem('openhuman:auth-deep-link-state', nonce);
           } catch {
-            // Private mode / storage disabled — WebCallbackPage will still
-            // re-register from the echoed `state`, accepting the same-origin
-            // backend redirect.
+            warnLog('[%s] sessionStorage unavailable; web sign-in cannot be verified', provider.id);
           }
         }
       }
