@@ -2,7 +2,9 @@ import { useEffect } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 
 import { useT } from '../lib/i18n/I18nContext';
-import { handleDeepLinkUrls } from '../utils/desktopDeepLinkListener';
+import { handleDeepLinkUrls, registerAuthDeepLinkState } from '../utils/desktopDeepLinkListener';
+
+const AUTH_STATE_STASH_KEY = 'openhuman:auth-deep-link-state';
 
 interface WebCallbackPageProps {
   callbackKind?: string;
@@ -25,6 +27,18 @@ function buildSyntheticDeepLink(
   return null;
 }
 
+function reregisterStashedAuthState(): void {
+  try {
+    const stashed = window.sessionStorage.getItem(AUTH_STATE_STASH_KEY);
+    if (stashed) {
+      window.sessionStorage.removeItem(AUTH_STATE_STASH_KEY);
+      registerAuthDeepLinkState(stashed);
+    }
+  } catch {
+    console.warn('[WebCallback][auth] sessionStorage unavailable; no stashed sign-in nonce');
+  }
+}
+
 export default function WebCallbackPage({
   callbackKind,
   callbackStatus,
@@ -39,12 +53,11 @@ export default function WebCallbackPage({
     const synthetic = buildSyntheticDeepLink(kind, status, location.search);
     if (!synthetic) return;
 
-    // This is the SAME-ORIGIN web callback route, reached only through the app's
-    // own routing / the backend OAuth redirect — not via the OS `openhuman://`
-    // scheme that any external app can trigger. The C3 state-nonce CSRF guard
-    // targets that custom-scheme transport, so it does not apply here; pass
-    // requireStateNonce:false. (Web-build login-CSRF hardening — binding this
-    // callback to a backend-echoed OAuth state — is tracked as a follow-up.)
+    if (kind === 'auth') {
+      reregisterStashedAuthState();
+      void handleDeepLinkUrls([synthetic]);
+      return;
+    }
     void handleDeepLinkUrls([synthetic], { requireStateNonce: false });
   }, [kind, status, location.search]);
 

@@ -2,7 +2,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { handleDeepLinkUrls } from '../../utils/desktopDeepLinkListener';
+import { handleDeepLinkUrls, registerAuthDeepLinkState } from '../../utils/desktopDeepLinkListener';
 import WebCallbackPage from '../WebCallbackPage';
 
 vi.mock('../../utils/desktopDeepLinkListener', () => ({
@@ -13,6 +13,7 @@ vi.mock('../../utils/desktopDeepLinkListener', () => ({
 describe('WebCallbackPage', () => {
   afterEach(() => {
     vi.clearAllMocks();
+    window.sessionStorage.clear();
   });
 
   function renderRoute(initialEntry: string) {
@@ -27,28 +28,42 @@ describe('WebCallbackPage', () => {
     );
   }
 
-  it('routes auth callbacks through the synthetic auth deep link handler', async () => {
+  it('routes auth callbacks through the state-checked auth deep link handler', async () => {
     renderRoute('/callback/auth?token=jwt-token&key=auth');
 
     expect(screen.getByText('Completing sign-in')).toBeInTheDocument();
     await waitFor(() => {
-      expect(handleDeepLinkUrls).toHaveBeenCalledWith(
-        ['openhuman://auth?token=jwt-token&key=auth'],
-        { requireStateNonce: false }
-      );
+      expect(handleDeepLinkUrls).toHaveBeenCalledWith([
+        'openhuman://auth?token=jwt-token&key=auth',
+      ]);
     });
+    expect(registerAuthDeepLinkState).not.toHaveBeenCalled();
   });
 
-  it('routes legacy /auth callbacks through the synthetic auth deep link handler', async () => {
+  it('routes legacy /auth callbacks through the state-checked auth deep link handler', async () => {
     renderRoute('/auth?token=jwt-token&key=auth');
 
     expect(screen.getByText('Completing sign-in')).toBeInTheDocument();
     await waitFor(() => {
-      expect(handleDeepLinkUrls).toHaveBeenCalledWith(
-        ['openhuman://auth?token=jwt-token&key=auth'],
-        { requireStateNonce: false }
-      );
+      expect(handleDeepLinkUrls).toHaveBeenCalledWith([
+        'openhuman://auth?token=jwt-token&key=auth',
+      ]);
     });
+    expect(registerAuthDeepLinkState).not.toHaveBeenCalled();
+  });
+
+  it('re-registers the stashed sign-in nonce once before checking the auth callback', async () => {
+    window.sessionStorage.setItem('openhuman:auth-deep-link-state', 'stashed-nonce');
+    renderRoute('/auth?state=stashed-nonce&token=jwt-token&key=auth');
+
+    await waitFor(() => {
+      expect(handleDeepLinkUrls).toHaveBeenCalledWith([
+        'openhuman://auth?state=stashed-nonce&token=jwt-token&key=auth',
+      ]);
+    });
+    expect(registerAuthDeepLinkState).toHaveBeenCalledTimes(1);
+    expect(registerAuthDeepLinkState).toHaveBeenCalledWith('stashed-nonce');
+    expect(window.sessionStorage.getItem('openhuman:auth-deep-link-state')).toBeNull();
   });
 
   it('routes oauth callbacks through the synthetic oauth deep link handler', async () => {
