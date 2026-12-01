@@ -148,6 +148,8 @@ mod wallet_host;
 #[cfg(feature = "web3")]
 pub(crate) mod wallet_service;
 #[cfg(feature = "web3")]
+mod web3_execution;
+#[cfg(feature = "web3")]
 pub(crate) mod web3_service;
 #[cfg(feature = "web3")]
 pub(crate) mod x402_service;
