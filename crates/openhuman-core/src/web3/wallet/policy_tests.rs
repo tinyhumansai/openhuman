@@ -467,16 +467,24 @@ fn a_plain_cron_turn_is_refused_by_the_spend_policy() {
 }
 
 #[test]
-fn program_records_never_count_against_the_primary_accounts_caps() {
+fn program_and_web3_records_never_count_against_the_primary_accounts_caps() {
     // A program execute of the same mint and amount, from either account,
     // leaves the index-0 transfer caps exactly as they were.
     let mut program = spent(100_000_000, RECIPIENT, NOW - 1_000, LedgerStatus::Broadcast);
     program.kind = LedgerKind::Program;
     let mut secondary = program.clone();
     secondary.account_index = 1;
+    let mut web3 = program.clone();
+    web3.kind = LedgerKind::Web3;
     let q = quote("q", "USDC", 50_000_000, RECIPIENT);
     assert_eq!(
-        evaluate(&policy(), &automation(), &q, &[program, secondary], NOW),
+        evaluate(
+            &policy(),
+            &automation(),
+            &q,
+            &[program, secondary, web3],
+            NOW
+        ),
         Ok(true)
     );
     // The same record as a transfer is counted, as before.
