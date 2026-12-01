@@ -22,7 +22,7 @@ pub(super) struct PreparedQuote {
 /// transaction carries no asset, amount or recipient the spend caps could
 /// hold, so only a person confirming in the wallet UI or approving in chat can
 /// let one through.
-pub(crate) fn execution_refusal(origin: &ExecutionOrigin) -> Option<PolicyRefusal> {
+pub(super) fn execution_refusal(origin: &ExecutionOrigin) -> Option<PolicyRefusal> {
     match origin {
         ExecutionOrigin::Interactive { .. } | ExecutionOrigin::Agent { .. } => None,
         ExecutionOrigin::Automation { class } | ExecutionOrigin::Refused { class } => {

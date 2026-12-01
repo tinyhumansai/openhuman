@@ -228,15 +228,6 @@ impl ModuleTool {
         chat: Option<&crate::security::approval::ApprovalChatContext>,
     ) -> anyhow::Result<ToolResult> {
         let owner = crate::modules::web3_service::owner_of(chat);
-        let origin = crate::web3::wallet::policy::ExecutionOrigin::for_turn(
-            ctx.turn_origin_or_scoped().as_ref(),
-        );
-        if self.signs_and_broadcasts() {
-            tracing::debug!(origin = ?origin, tool = self.name(), "[web3:tool] execute");
-            if let Some(refused) = crate::modules::web3_service::execution_refusal(&origin) {
-                return Ok(ToolResult::error(refused.to_string()));
-            }
-        }
         let config = match ctx.load_config().await {
             Ok(config) => config,
             Err(error) => return Ok(ToolResult::error(error)),
@@ -283,7 +274,9 @@ impl ModuleTool {
                         owner,
                         params.quote_id,
                         params.confirmed,
-                        origin,
+                        crate::web3::wallet::policy::ExecutionOrigin::for_turn(
+                            ctx.turn_origin_or_scoped().as_ref(),
+                        ),
                     )
                     .await
                     .map_err(|error| anyhow::anyhow!(error.to_string()))

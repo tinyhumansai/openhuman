@@ -18,9 +18,9 @@ use crate::security::approval::ApprovalGate;
 use crate::web3::wallet::ledger::SpendLedger;
 use crate::web3::wallet::policy::{wall_clock_ms, ExecutionOrigin};
 
-pub(crate) use super::web3_execution::execution_refusal;
 use super::web3_execution::{
-    approve, finish_attempt, ledger_unavailable, record_refusal, reserve_attempt, PreparedQuote,
+    approve, execution_refusal, finish_attempt, ledger_unavailable, record_refusal,
+    reserve_attempt, PreparedQuote,
 };
 use super::{wallet, wallet_host};
 
