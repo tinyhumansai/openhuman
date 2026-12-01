@@ -28,7 +28,6 @@ Each one meets the frontend in one of two ways:
  |  app_state_*             |   |  notifications::subscribe_    |
  |  notification_*          |   |    core_notifications         |
  |  dashboard_*             |   |                               |
- |  provider_surfaces_*     |   |                               |
  |  desktop_* (internal)    |   +-------------------------------+
  +--------------------------+               ^
                |                            | publish
@@ -80,7 +79,6 @@ action budget still apply. The agent-facing instructions are in
 | `control/` | Opt-in native desktop control: enablement and status (`ops.rs`), pending-action decisions (`confirmation.rs`), the `desktop_*` agent tools (`tools.rs`), and internal-only controllers (`schemas.rs`). `modules` feature only. Agent guidance in `WORKFLOW.md`. |
 | [`dashboard/`](dashboard/README.md) | Read-only per-model health table for Settings, built from `model_registry` and the `dashboard.model_health` thresholds. Also the `dashboard_model_health` agent tool. |
 | [`notifications/`](notifications/README.md) | Two pipelines: the event bridge that turns `DomainEvent`s into `CoreNotificationEvent`s, and the integration-notification store (SQLite) with background triage and per-provider settings. |
-| [`provider_surfaces/`](provider_surfaces/README.md) | An early scaffold: a normalized `ProviderEvent` model and an in-memory respond queue (soft cap 500) over embedded provider webviews. |
 
 ## Key types and entry points
 
@@ -104,7 +102,6 @@ Method names are `openhuman.<namespace>_<function>`.
 | `app_state` | `snapshot`, `update_local_state` | Polled by the shell every few seconds. |
 | `notification` | `ingest`, `list`, `mark_read`, `dismiss`, `mark_acted`, `settings_get`, `settings_set`, `stats`, `core_list`, `core_mark_read` | Integration notifications plus persisted core notifications. |
 | `dashboard` | `model_health` | Errors when `dashboard.model_health.enabled` is false. |
-| `provider_surfaces` | `ingest_event`, `list_queue` | In-memory only. |
 | `desktop` | `status`, `set_enabled`, `probe`, `pending`, `confirm` | Internal-only (`build_internal_only_controllers`): callable by the shell, hidden from agent tool listings. `modules` feature only. |
 
 ## Boundaries
@@ -134,8 +131,6 @@ Method names are `openhuman.<namespace>_<function>`.
   `supported: false`.
 - The notification channel drops events when no one is subscribed. It is not
   a queue.
-- `provider_surfaces` keeps its queue in process memory, so it is empty after
-  a restart.
 
 ## Tests
 
