@@ -222,11 +222,10 @@ key, offline local token) arrive through `auth.set_credential` in
 ### CLI
 
 `cli::run_from_cli_args` is the entry point for the `openhuman-core` binary.
-It loads the file named by `OPENHUMAN_DOTENV_PATH` (`load_dotenv_for_cli`;
-no `.env` is read from the working directory), applies the process-local
-`--provider` / `--model` overrides, prints the banner to stderr (except for
-`mcp`, `mcp-server`, `tui` and `chat`, which keep stdout clean), and matches
-the first argument:
+It loads the file named by `OPENHUMAN_DOTENV_PATH` (`load_dotenv_for_cli`),
+applies the process-local `--provider` / `--model` overrides, prints the
+banner to stderr (except for `mcp`, `mcp-server`, `tui` and `chat`, which
+keep stdout clean), and matches the first argument:
 
 | Subcommand | Behavior |
 | --- | --- |
