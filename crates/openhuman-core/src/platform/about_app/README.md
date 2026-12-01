@@ -22,6 +22,7 @@ The single source of truth for the OpenHuman desktop app's **user-facing capabil
 | `crates/openhuman-core/src/platform/about_app/schemas.rs` | Controller schemas + `handle_*` async handlers for the three RPC methods; param structs; the `all_about_app_controller_schemas` / `all_about_app_registered_controllers` registry pair. |
 | `crates/openhuman-core/src/platform/about_app/catalog_data.rs` | The `CAPABILITIES` data itself (`LazyLock<Vec<Capability>>`) plus the shared `CapabilityPrivacy` constants, concatenated from the [`catalog_conversation_intelligence.rs`](./catalog_conversation_intelligence.rs), [`catalog_workflows_automation.rs`](./catalog_workflows_automation.rs), [`catalog_auth_channels_team.rs`](./catalog_auth_channels_team.rs), and [`catalog_localai_settings_mobile.rs`](./catalog_localai_settings_mobile.rs) submodules. |
 | `crates/openhuman-core/src/platform/about_app/catalog_tests.rs` | Sibling test module (`#[path]`-included by `catalog.rs`) covering catalog behavior. |
+| `crates/openhuman-core/src/platform/about_app/catalog_coming_soon_tests.rs` | Nested test module (included by `catalog_tests.rs`): the `coming_soon` tracking-issue ratchet. |
 
 ## Public surface
 
@@ -74,6 +75,7 @@ No dependencies on other `openhuman` domains: capability metadata for other doma
 - **`privacy: None` means "unknown", not "safe"** (per [`types.rs`](./types.rs) doc). UI must not treat an unannotated capability as local-only.
 - Adding/renaming/removing a user-facing feature requires editing `CAPABILITIES`: this is the capability catalog that CLAUDE.md's "Capability catalog" rule points at. Keep ids stable; duplicate or empty ids panic at first catalog access via `ensure_validated`.
 - Privacy constants encode real third-party destinations (Hugging Face, GitHub Releases, Composio `backend.composio.dev`, SearXNG, configured embedding providers, ElevenLabs, etc.): the inline comments document why several were corrected away from the generic `DERIVED_TO_BACKEND` / `LOCAL_CREDENTIALS` defaults; mirror that diligence when adding network-touching capabilities.
+- **Every `coming_soon` entry needs a tracking issue.** The model reads `coming_soon` as "not available yet", so a stale one hides a shipped feature. `COMING_SOON_TRACKING` in [`catalog_coming_soon_tests.rs`](./catalog_coming_soon_tests.rs) maps each `coming_soon` id to its issue, and the test fails on an untracked id or on a row whose entry has moved on. Ship the feature, drop the row.
 - `Capability` fields are all `&'static str` / copy types, so `Capability` is `Copy` and the read APIs cheaply return owned `Vec`s by copying.
 - A capability's `domain` is a free-text label and does not always equal its `category` wire name (e.g. `embeddings`, `wallet`, `local_ai`, `devices`, `desktop_companion`, `security`, `tools`, `memory`).
 - `CapabilityCategory::FromStr` is lenient (case-insensitive, accepts `local-ai`/`local ai`/`localai` aliases); `as_str` emits the canonical snake_case wire name used by serde.

@@ -193,7 +193,7 @@ fn catalog_includes_additional_user_facing_surfaces() {
 
     for expected in [
         "workflows.open_connections_hub",
-        "workflows.connect_google",
+        "workflows.connect_apps",
         "auth.backup_recovery_phrase",
         "auth.configure_tool_access",
         "settings.manage_service",
@@ -389,7 +389,7 @@ fn catalog_how_to_uses_connections_nav_not_legacy_settings_paths() {
         how_to("channels.connect_platform"),
         "Connections > Channels"
     );
-    assert_eq!(how_to("workflows.connect_google"), "Connections > OAuth");
+    assert_eq!(how_to("workflows.connect_apps"), "Connections > OAuth");
 }
 
 /// The `Settings > Local AI Model` panel no longer exists, and six `local_ai`
@@ -598,3 +598,6 @@ fn browser_automation_discloses_the_view_only_agent_mode() {
     assert!(capability.description.contains("fresh browser profile"));
     assert!(capability.description.contains("viewing actions"));
 }
+
+#[path = "catalog_coming_soon_tests.rs"]
+mod catalog_coming_soon_tests;
