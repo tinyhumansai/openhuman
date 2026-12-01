@@ -170,8 +170,10 @@ impl OpenHumanSecurityGate {
         let is_headless_spawn_control =
             self.headless_descendant_settlement && call.tool_name == SPAWN_TOOL;
         let is_cron_denial = is_cron_turn
-            && acting_call(tool, &call.tool_name, &call.arguments)
-            && !(is_headless_spawn_control && !tool.external_effect_with_args(&call.arguments));
+            && (call.tool_name == SHELL_TOOL
+                || tool.external_effect_with_args(&call.arguments)
+                || (tool.permission_level_with_args(&call.arguments) > PermissionLevel::ReadOnly
+                    && !is_headless_spawn_control));
         if is_cron_denial {
             return Ok(GateDecision::deny(format!(
                 "{} Scheduled agent turns may use read-only tools only; '{}' needs a live user action.",
@@ -180,13 +182,12 @@ impl OpenHumanSecurityGate {
             )));
         }
 
-        let origin_review = !desktop_approval_disabled
-            && strict_origin_parks(
-                &DispatchCtx::from_weak(self.dispatch.as_ref()),
-                tool,
-                &call.tool_name,
-                &call.arguments,
-            );
+        let origin_review = strict_origin_parks(
+            &DispatchCtx::from_weak(self.dispatch.as_ref()),
+            tool,
+            &call.tool_name,
+            &call.arguments,
+        );
 
         // 3. `shell` is the one tool whose arguments carry a classifiable
         //    command, and `gate_decision` already encodes the autonomy tier —
@@ -288,6 +289,9 @@ impl OpenHumanSecurityGate {
                 "{} Security policy blocks this action.",
                 tinytools::status::POLICY_BLOCKED_MARKER
             )));
+        }
+        if self.settings_changed(&policy) {
+            return Ok(GateDecision::deny(STALE_SESSION_SETTINGS));
         }
         let mut approved = channel_approved;
         if (tier_gate == PolicyGateDecision::Prompt && !desktop_approval_disabled) || origin_review

@@ -171,3 +171,18 @@ async fn a_strict_bound_origin_parks_without_a_scoped_one() {
     assert_eq!(stub.seen().len(), 1);
     drop(bound);
 }
+
+#[tokio::test]
+async fn without_an_approval_gate_a_strict_origin_is_refused() {
+    let (gate, _packed) = strict_gate();
+    let call = req("write_file", json!({ "path": "notes.md" }));
+    for (origin, refused) in [(workflow(true), true), (AgentTurnOrigin::Cli, false)] {
+        let decision = CoreContext::scope_with_turn_origin(
+            CoreContext::for_test(DomainSet::full(), None),
+            Some(origin),
+            async { gate.without_approval_gate(&call) },
+        )
+        .await;
+        assert_eq!(!decision.is_allowed(), refused, "{decision:?}");
+    }
+}

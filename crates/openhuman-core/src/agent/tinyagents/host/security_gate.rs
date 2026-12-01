@@ -52,13 +52,14 @@
 //! 4. **An absent approval gate allows, it does not deny.** When
 //!    [`ApprovalGate::try_global`] is `None` (CLI, headless embed, tests) a
 //!    `Prompt` decision cannot be resolved by a human. This adapter warns
-//!    loudly and allows — byte-for-byte the behaviour of the
-//!    `ApprovalSecurityMiddleware` it stands in for. Changing it to a denial
-//!    here would be a *new* restriction invented by an adapter, not the
-//!    honouring of an existing guard, and would break every non-desktop host.
+//!    loudly and allows. Changing it to a denial here would be a *new*
+//!    restriction invented by an adapter, not the honouring of an existing
+//!    guard, and would break every non-desktop host.
 //!    The deterministic `Block` path is unaffected: it never consults the gate.
 //!
-//!    **One exception, and it runs the other way.** A `RequireApproval` verdict
+//!    **Two exceptions run the other way.** A turn whose origin requires
+//!    approval (a flow with `require_approval`) is refused, because that
+//!    origin asked for a person and none can answer. A `RequireApproval` verdict
 //!    from the *channel tool policy* denies when no gate is installed. That is
 //!    not an invented restriction: `agent_tool_policy::engine` already files
 //!    `RequireApproval` under `blocked_tool_names` alongside `Deny`, so the
@@ -90,24 +91,13 @@ const SPAWN_TOOL: &str = "spawn_subagent";
 /// Whether the turn `dispatch` binds, or the calling task's turn scope, comes
 /// from an origin that requires a person to approve its actions.
 pub(crate) fn origin_requires_approval(dispatch: &DispatchCtx) -> bool {
-    use crate::core::runtime::turn_origin::{AgentTurnOrigin, TrustedAutomationSource};
     [
         dispatch.turn_origin(),
         DispatchCtx::ambient_turn().turn_origin(),
     ]
     .into_iter()
     .flatten()
-    .any(|origin| {
-        matches!(
-            origin,
-            AgentTurnOrigin::TrustedAutomation {
-                source: TrustedAutomationSource::Workflow {
-                    require_approval: true
-                },
-                ..
-            }
-        )
-    })
+    .any(|origin| origin.requires_approval())
 }
 
 /// Whether a call acts rather than reads, independent of the autonomy tier:
@@ -345,7 +335,7 @@ impl OpenHumanSecurityGate {
         if Arc::ptr_eq(evaluated, &self.policy) {
             return true;
         }
-        if !self.policy.decides_tools_like(evaluated) {
+        if self.settings_changed(evaluated) {
             tracing::warn!(
                 target: "tinyagents",
                 "[tinyagents::host::security] the autonomy settings changed during this session; refusing the call"
@@ -354,6 +344,12 @@ impl OpenHumanSecurityGate {
         }
         self.policy.adopt_answers_from(evaluated);
         true
+    }
+
+    /// Whether `evaluated` sets the tools' questions differently from the
+    /// constructor policy the session's tools hold.
+    fn settings_changed(&self, evaluated: &Arc<SecurityPolicy>) -> bool {
+        !Arc::ptr_eq(evaluated, &self.policy) && !self.policy.decides_tools_like(evaluated)
     }
 
     /// The origin of the turn this gate authorizes for: the run's own context
@@ -472,19 +468,42 @@ impl OpenHumanSecurityGate {
     /// keyboard.
     async fn park_for_approval(&self, call: &ToolCallRequest) -> GateDecision {
         let Some(gate) = self.approval_gate() else {
-            // Parity with `ApprovalSecurityMiddleware`: no gate installed means
-            // no interactive approval exists in this host (CLI / headless /
-            // tests). See mismatch (4) in the module header.
+            return self.without_approval_gate(call);
+        };
+        self.park_for_approval_on(&gate, call).await
+    }
+
+    /// The answer for a call that would park when no approval gate is
+    /// installed (CLI, headless embed). A turn whose origin requires approval
+    /// is refused, since nobody can give it; any other call is allowed, as
+    /// mismatch (4) in the module header describes.
+    fn without_approval_gate(&self, call: &ToolCallRequest) -> GateDecision {
+        if origin_requires_approval(&DispatchCtx::from_weak(self.dispatch.as_ref())) {
             tracing::warn!(
                 target: "tinyagents",
                 tool = %call.tool_name,
                 agent = %call.agent_id,
-                "[tinyagents::host::security] approval gate unavailable; allowing a call that \
-                 would otherwise prompt"
+                "[tinyagents::host::security] origin requires approval but no approval gate is \
+                 installed; denying"
             );
-            return GateDecision::Allow;
-        };
-        self.park_for_approval_on(&gate, call).await
+            return GateDecision::deny(
+                PolicyDenial::ApprovalRequired {
+                    tool: &call.tool_name,
+                    policy: "flow approval",
+                    reason: "This flow requires human approval, and no approval flow is \
+                             available in this session.",
+                }
+                .render(),
+            );
+        }
+        tracing::warn!(
+            target: "tinyagents",
+            tool = %call.tool_name,
+            agent = %call.agent_id,
+            "[tinyagents::host::security] approval gate unavailable; allowing a call that \
+             would otherwise prompt"
+        );
+        GateDecision::Allow
     }
 
     /// [`Self::park_for_approval`] against an explicit gate, with this turn's
