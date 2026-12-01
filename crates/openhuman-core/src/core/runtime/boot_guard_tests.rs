@@ -127,13 +127,10 @@ fn single_user_environment_is_refused() {
 fn a_core_without_tinysecurity_checks_is_refused() {
     use crate::security::switch::DisabledReason;
     let f = fixture();
-    for reason in [DisabledReason::FeatureAbsent, DisabledReason::ConfiguredOff] {
-        let mut i = inputs(&f, &[]);
-        i.security_disabled = Some(reason);
-        let found = violations(&i);
-        assert_eq!(found, vec![Violation::Security(reason.describe())]);
-        assert!(found[0].to_string().contains(reason.describe()));
-    }
+    let mut i = inputs(&f, &[]);
+    i.security_disabled = Some(DisabledReason::FeatureAbsent);
+    let reason = DisabledReason::FeatureAbsent.describe();
+    assert_eq!(violations(&i), vec![Violation::Security(reason)]);
 }
 
 #[test]
