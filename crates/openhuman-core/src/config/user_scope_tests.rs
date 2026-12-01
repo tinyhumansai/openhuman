@@ -164,7 +164,7 @@ fn activation_refuses_an_id_that_is_not_one_path_segment_and_touches_nothing() {
     let root = crate::config::default_root_openhuman_dir().unwrap();
     let _env = env.with("OPENHUMAN_WORKSPACE", &root);
     let ctx = crate::core::runtime::DispatchCtx::unbound();
-    let sibling = crate::config::user_openhuman_dir(&root, "victim");
+    let sibling = crate::config::user_openhuman_dir(&root, "other-user");
     std::fs::create_dir_all(&sibling).unwrap();
     std::fs::write(sibling.join("keep.txt"), "profile").unwrap();
     let outside = tmp.path().join("outside");
@@ -175,7 +175,8 @@ fn activation_refuses_an_id_that_is_not_one_path_segment_and_touches_nothing() {
 
     for id in [
         "x/../../..",
-        "x/../victim",
+        "x/../other-user",
+        "C:other-user",
         outside_id.as_str(),
         "x/y",
         "x\\y",

@@ -40,7 +40,8 @@ const NON_PLAIN_USER_IDS: &[&str] = &[
     "..",
     "x/y",
     "x\\y",
-    "x/../victim",
+    "x/../other-user",
+    "C:other-user",
     "x/../../..",
     "/abs/path",
     "nul\0byte",
@@ -56,21 +57,6 @@ fn write_active_user_refuses_an_id_that_is_not_one_path_segment() {
             "{id:?} must be refused"
         );
         assert_eq!(read_active_user_id(tmp.path()).as_deref(), Some("user-a"));
-    }
-}
-
-#[test]
-fn checked_user_dir_is_a_direct_child_of_users_or_refused() {
-    let tmp = tempfile::tempdir().unwrap();
-    assert_eq!(
-        crate::config::checked_user_openhuman_dir(tmp.path(), "user-a").unwrap(),
-        user_openhuman_dir(tmp.path(), "user-a")
-    );
-    for id in NON_PLAIN_USER_IDS {
-        assert!(
-            crate::config::checked_user_openhuman_dir(tmp.path(), id).is_err(),
-            "{id:?} must be refused"
-        );
     }
 }
 

@@ -252,9 +252,12 @@ pub fn user_openhuman_dir(default_openhuman_dir: &Path, user_id: &str) -> PathBu
 }
 
 /// True when `user_id` is a single plain path segment safe to join onto the
-/// `users/` root: non-empty, not `.`/`..`, and free of path separators or NUL.
+/// `users/` root: non-empty, not `.`/`..`, and free of path separators, `:` or NUL.
 pub fn is_plain_user_id(user_id: &str) -> bool {
-    !user_id.is_empty() && user_id != "." && user_id != ".." && !user_id.contains(['/', '\\', '\0'])
+    !user_id.is_empty()
+        && user_id != "."
+        && user_id != ".."
+        && !user_id.contains(['/', '\\', '\0', ':'])
 }
 
 /// [`user_openhuman_dir`] for an id that must name exactly one directory
