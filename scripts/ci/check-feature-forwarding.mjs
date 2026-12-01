@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import {
   CHAIN_GATES_NOT_FORWARDED,
   CHAIN_LOCAL_GATES,
+  checkHostDefaultParity,
   checkLinkedModulesIsolation,
   checkTestOnlyGatesIsolation,
   TEST_ONLY_GATES,
@@ -262,8 +263,25 @@ if (testOnlyViolations.length === 0) {
   for (const violation of testOnlyViolations) console.log(`  - ${violation}`);
 }
 
+const parityViolations = checkHostDefaultParity({
+  coreDefault: coreDefaults,
+  featureTables: { 'openhuman-cli': cliFeatures, 'openhuman-tui': tuiFeatures },
+});
+console.log('');
+if (parityViolations.length === 0) {
+  console.log('Host default parity: OK (the cli and tui defaults enable every core default gate).');
+} else {
+  console.log('Host default parity: FAIL');
+  for (const violation of parityViolations) console.log(`  - ${violation}`);
+}
+
 process.exit(
-  product.ok && defaults.ok && chainOk && linkedViolations.length === 0 && testOnlyViolations.length === 0
+  product.ok &&
+    defaults.ok &&
+    chainOk &&
+    linkedViolations.length === 0 &&
+    testOnlyViolations.length === 0 &&
+    parityViolations.length === 0
     ? 0
     : 1
 );

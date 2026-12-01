@@ -9,12 +9,14 @@ import { fileURLToPath } from 'node:url';
 import {
   CHAIN_GATES_NOT_FORWARDED,
   CHAIN_LOCAL_GATES,
+  checkHostDefaultParity,
   checkLinkedModulesIsolation,
   checkProductForwarding,
   checkTestOnlyGatesIsolation,
   diffChainForwarding,
   diffForwarding,
   formatChainReport,
+  HOST_DEFAULT_EXCEPTIONS,
   INTENTIONALLY_NOT_FORWARDED,
   parseCoreDefaultFeatures,
   parseCoreFeatureGraph,
@@ -1007,4 +1009,117 @@ test('a test-only gate in the product set or reached from a default is reported'
   assert.deepEqual(checkTestOnlyGatesIsolation({ ...clean, featureTables: { core: transitive } }), [
     "core's default features enable e2e-test-support",
   ]);
+});
+
+// ── host default parity ────────────────────────────────────────────────────
+
+function runChecker({ cliToml, tuiToml }) {
+  const dir = join(tmpdir(), `feature-parity-${process.pid}`);
+  const cliPath = join(dir, 'cli.toml');
+  const tuiPath = join(dir, 'tui.toml');
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(cliPath, cliToml);
+    writeFileSync(tuiPath, tuiToml);
+    return spawnSync(
+      'node',
+      [
+        CHECKER,
+        resolve(REPO_ROOT, 'crates/openhuman-core/Cargo.toml'),
+        resolve(REPO_ROOT, 'crates/openhuman-app/Cargo.toml'),
+        resolve(REPO_ROOT, 'scripts/ci/product-features.txt'),
+        resolve(REPO_ROOT, 'crates/openhuman-embed/Cargo.toml'),
+        resolve(REPO_ROOT, 'crates/openhuman-tinyhumans/Cargo.toml'),
+        cliPath,
+        resolve(REPO_ROOT, 'crates/openhuman-rpc/Cargo.toml'),
+        tuiPath,
+      ],
+      { encoding: 'utf8' }
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('the real cli and tui defaults enable every core default gate', () => {
+  const read = rel => readFileSync(join(REPO_ROOT, rel), 'utf8');
+  assert.deepEqual(
+    checkHostDefaultParity({
+      coreDefault: parseCoreDefaultFeatures(read('crates/openhuman-core/Cargo.toml')),
+      featureTables: {
+        'openhuman-cli': parseFeatureTable(read('crates/openhuman-cli/Cargo.toml')),
+        'openhuman-tui': parseFeatureTable(read('crates/openhuman-tui/Cargo.toml')),
+      },
+    }),
+    []
+  );
+});
+
+test('a host default that drops a core default gate is reported', () => {
+  const host = new Map([
+    ['default', ['media']],
+    ['media', []],
+    ['security-module', []],
+  ]);
+  assert.deepEqual(
+    checkHostDefaultParity({
+      coreDefault: ['media', 'security-module'],
+      featureTables: { host },
+      exceptions: {},
+    }),
+    ["host's default features do not enable the core default gate security-module"]
+  );
+});
+
+test('a core default gate reached through another host default gate passes', () => {
+  const host = new Map([
+    ['default', ['bundle']],
+    ['bundle', ['media', 'security-module']],
+  ]);
+  assert.deepEqual(
+    checkHostDefaultParity({ coreDefault: ['media', 'security-module'], featureTables: { host }, exceptions: {} }),
+    []
+  );
+});
+
+test('a host with no default table is reported', () => {
+  assert.deepEqual(
+    checkHostDefaultParity({ coreDefault: ['media'], featureTables: { host: new Map([['media', []]]) }, exceptions: {} }),
+    ['host declares no default features']
+  );
+});
+
+test('a host default exception passes only while it is still needed', () => {
+  const coreDefault = ['media', 'http-server'];
+  const exceptions = { host: { 'http-server': 'never serves HTTP' } };
+  const without = new Map([['default', ['media']]]);
+  assert.deepEqual(checkHostDefaultParity({ coreDefault, featureTables: { host: without }, exceptions }), []);
+  const withIt = new Map([['default', ['media', 'http-server']]]);
+  assert.deepEqual(checkHostDefaultParity({ coreDefault, featureTables: { host: withIt }, exceptions }), [
+    "host's exception for http-server is stale: its default enables it",
+  ]);
+  assert.deepEqual(
+    checkHostDefaultParity({ coreDefault: ['media'], featureTables: { host: without }, exceptions }),
+    ["host's exception for http-server is stale: http-server is not a core default gate"]
+  );
+});
+
+test('every host default exception carries a reason', () => {
+  for (const entries of Object.values(HOST_DEFAULT_EXCEPTIONS)) {
+    for (const reason of Object.values(entries)) assert.ok(reason.trim().length > 0);
+  }
+});
+
+test('the checker fails when a host default drops security-module', () => {
+  const cliToml = readFileSync(resolve(REPO_ROOT, 'crates/openhuman-cli/Cargo.toml'), 'utf8');
+  const tuiToml = readFileSync(resolve(REPO_ROOT, 'crates/openhuman-tui/Cargo.toml'), 'utf8');
+  const clean = runChecker({ cliToml, tuiToml });
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  assert.match(clean.stdout, /Host default parity: OK/);
+
+  const dropped = runChecker({ cliToml, tuiToml: tuiToml.replace(/^[ \t]*"security-module",\n/m, '') });
+  assert.notEqual(dropped.stdout, clean.stdout);
+  assert.equal(dropped.status, 1, dropped.stdout + dropped.stderr);
+  assert.match(dropped.stdout, /Host default parity: FAIL/);
+  assert.match(dropped.stdout, /openhuman-tui's default features do not enable the core default gate security-module/);
 });
