@@ -68,6 +68,32 @@ export const registerAuthDeepLinkState = (state?: string): string => {
   return nonce;
 };
 
+const AUTH_DEEP_LINK_STATE_STASH_KEY = 'openhuman:auth-deep-link-state';
+
+/**
+ * Keep a sign-in nonce across a full-page navigation (the web build), for
+ * {@link restoreStashedAuthDeepLinkState} to register once on return.
+ */
+export const stashAuthDeepLinkState = (nonce: string): void => {
+  try {
+    window.sessionStorage.setItem(AUTH_DEEP_LINK_STATE_STASH_KEY, nonce);
+  } catch {
+    console.warn('[DeepLink][auth] sessionStorage unavailable; sign-in nonce not stashed');
+  }
+};
+
+export const restoreStashedAuthDeepLinkState = (): void => {
+  try {
+    const stashed = window.sessionStorage.getItem(AUTH_DEEP_LINK_STATE_STASH_KEY);
+    if (stashed) {
+      window.sessionStorage.removeItem(AUTH_DEEP_LINK_STATE_STASH_KEY);
+      registerAuthDeepLinkState(stashed);
+    }
+  } catch {
+    console.warn('[DeepLink][auth] sessionStorage unavailable; no stashed sign-in nonce');
+  }
+};
+
 const generateAuthDeepLinkState = (): string => {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
@@ -209,16 +235,8 @@ const applySessionToken = async (install: () => Promise<void>): Promise<void> =>
   window.dispatchEvent(new CustomEvent(SESSION_TOKEN_UPDATED_EVENT, { detail: { sessionToken } }));
 };
 
-/**
- * Handle an `openhuman://auth?token=...` deep link for login.
- *
- * `requireStateNonce` defaults to true for genuine OS-registered custom-scheme
- * deep links (the finding C3 vector — any external app can trigger
- * `openhuman://`). The same-origin web callback route (`WebCallbackPage`) passes
- * `false`: it is reached only through the app's own routing / the backend OAuth
- * redirect on the same origin, not via the OS scheme, so it is outside C3's scope.
- */
-const handleAuthDeepLink = async (parsed: URL, requireStateNonce = true) => {
+/** Handle an `openhuman://auth?token=...` deep link for login. */
+const handleAuthDeepLink = async (parsed: URL) => {
   const token = parsed.searchParams.get('token');
   const key = parsed.searchParams.get('key');
   const state = parsed.searchParams.get('state');
@@ -234,7 +252,7 @@ const handleAuthDeepLink = async (parsed: URL, requireStateNonce = true) => {
   // `openhuman://auth?token=<attacker_jwt>&key=auth` and silently logging the
   // victim into the attacker's account. The `key=auth` raw-JWT path in
   // particular is ONLY safe behind this check on the custom-scheme transport.
-  if (requireStateNonce && !verifyAndConsumeAuthDeepLinkState(state)) {
+  if (!verifyAndConsumeAuthDeepLinkState(state)) {
     console.warn('[DeepLink][auth] rejecting auth deep link: missing or unrecognized state nonce');
     failDeepLinkAuthProcessing('Sign-in could not be verified. Please start sign-in again.');
     return;
@@ -680,10 +698,7 @@ const handleWaitlistDeepLink = async (parsed: URL) => {
  *   - `openhuman://payment/cancel` → Stripe payment cancellation
  *   - `openhuman://waitlist?token=...` → tokenmaxxxing download confirmation
  */
-export const handleDeepLinkUrls = async (
-  urls: string[] | null | undefined,
-  options?: { requireStateNonce?: boolean }
-) => {
+export const handleDeepLinkUrls = async (urls: string[] | null | undefined) => {
   if (!urls || urls.length === 0) {
     return;
   }
@@ -699,7 +714,7 @@ export const handleDeepLinkUrls = async (
 
     switch (parsed.hostname) {
       case 'auth':
-        await handleAuthDeepLink(parsed, options?.requireStateNonce ?? true);
+        await handleAuthDeepLink(parsed);
         break;
       case 'oauth':
         await handleOAuthDeepLink(parsed);

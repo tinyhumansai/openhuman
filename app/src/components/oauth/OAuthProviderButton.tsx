@@ -12,8 +12,12 @@ import {
 } from '../../store/deepLinkAuthState';
 import type { OAuthProviderConfig } from '../../types/oauth';
 import { IS_DEV } from '../../utils/config';
-import { handleDeepLinkUrls, registerAuthDeepLinkState } from '../../utils/desktopDeepLinkListener';
-import { startLoopbackOauthListener } from '../../utils/loopbackOauthListener';
+import {
+  handleDeepLinkUrls,
+  registerAuthDeepLinkState,
+  stashAuthDeepLinkState,
+} from '../../utils/desktopDeepLinkListener';
+import { appendState, startLoopbackOauthListener } from '../../utils/loopbackOauthListener';
 import { prepareOAuthLoginLaunch } from '../../utils/oauthAppVersionGate';
 import { openUrl } from '../../utils/openUrl';
 import { isTauri } from '../../utils/tauriCommands';
@@ -295,23 +299,14 @@ const OAuthProviderButton = ({
         // rejects any unsolicited deep link.
         registerAuthDeepLinkState(loopback.state);
       } else {
-        // The backend returns to `redirectUri` verbatim, so the web build
-        // carries the nonce inside it. The page navigates away and loses module
-        // memory, so the nonce is also stashed in sessionStorage for
-        // WebCallbackPage to re-register once.
+        // The backend echoes only `redirectUri`, so the nonce rides inside it.
         const nonce = registerAuthDeepLinkState();
         params.set('state', nonce);
         if (webDevRedirectUri) {
           log('[%s] web dev loopback redirect via /__dev-auth', provider.id);
-          params.set('redirectUri', `${webDevRedirectUri}?state=${encodeURIComponent(nonce)}`);
+          params.set('redirectUri', appendState(webDevRedirectUri, nonce));
         }
-        if (!isTauri()) {
-          try {
-            window.sessionStorage.setItem('openhuman:auth-deep-link-state', nonce);
-          } catch {
-            warnLog('[%s] sessionStorage unavailable; web sign-in cannot be verified', provider.id);
-          }
-        }
+        if (!isTauri()) stashAuthDeepLinkState(nonce);
       }
       const loginUrl = params.toString() ? `${loginUrlBase}?${params}` : loginUrlBase;
 

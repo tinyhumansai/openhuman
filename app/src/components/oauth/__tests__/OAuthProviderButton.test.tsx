@@ -27,11 +27,15 @@ vi.mock('../../../utils/oauthAppVersionGate', () => ({
 
 vi.mock('../../../utils/tauriCommands', () => ({ isTauri: vi.fn() }));
 
-vi.mock('../../../utils/loopbackOauthListener', () => ({ startLoopbackOauthListener: vi.fn() }));
+vi.mock('../../../utils/loopbackOauthListener', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../utils/loopbackOauthListener')>()),
+  startLoopbackOauthListener: vi.fn(),
+}));
 
 vi.mock('../../../utils/desktopDeepLinkListener', () => ({
   handleDeepLinkUrls: vi.fn(),
   registerAuthDeepLinkState: vi.fn((state?: string) => state ?? 'mock-state'),
+  stashAuthDeepLinkState: vi.fn(),
 }));
 
 vi.mock('../../../store/deepLinkAuthState', () => ({

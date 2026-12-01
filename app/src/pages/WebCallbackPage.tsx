@@ -2,9 +2,10 @@ import { useEffect } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 
 import { useT } from '../lib/i18n/I18nContext';
-import { handleDeepLinkUrls, registerAuthDeepLinkState } from '../utils/desktopDeepLinkListener';
-
-const AUTH_STATE_STASH_KEY = 'openhuman:auth-deep-link-state';
+import {
+  handleDeepLinkUrls,
+  restoreStashedAuthDeepLinkState,
+} from '../utils/desktopDeepLinkListener';
 
 interface WebCallbackPageProps {
   callbackKind?: string;
@@ -27,18 +28,6 @@ function buildSyntheticDeepLink(
   return null;
 }
 
-function reregisterStashedAuthState(): void {
-  try {
-    const stashed = window.sessionStorage.getItem(AUTH_STATE_STASH_KEY);
-    if (stashed) {
-      window.sessionStorage.removeItem(AUTH_STATE_STASH_KEY);
-      registerAuthDeepLinkState(stashed);
-    }
-  } catch {
-    console.warn('[WebCallback][auth] sessionStorage unavailable; no stashed sign-in nonce');
-  }
-}
-
 export default function WebCallbackPage({
   callbackKind,
   callbackStatus,
@@ -53,12 +42,8 @@ export default function WebCallbackPage({
     const synthetic = buildSyntheticDeepLink(kind, status, location.search);
     if (!synthetic) return;
 
-    if (kind === 'auth') {
-      reregisterStashedAuthState();
-      void handleDeepLinkUrls([synthetic]);
-      return;
-    }
-    void handleDeepLinkUrls([synthetic], { requireStateNonce: false });
+    if (kind === 'auth') restoreStashedAuthDeepLinkState();
+    void handleDeepLinkUrls([synthetic]);
   }, [kind, status, location.search]);
 
   return (
