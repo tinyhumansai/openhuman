@@ -34,6 +34,7 @@ fn inputs<'a>(f: &'a Fixture, env: &'a [(String, String)]) -> BootInputs<'a> {
         env,
         home: Some(PathBuf::from("/home/nobody")),
         sandbox_available: false,
+        security_disabled: None,
     }
 }
 
@@ -120,6 +121,19 @@ fn single_user_environment_is_refused() {
     let found = violations(&inputs(&f, &vars));
     assert_eq!(found.len(), 5, "{found:?}");
     assert!(found.iter().all(|v| matches!(v, Violation::Env { .. })));
+}
+
+#[test]
+fn a_core_without_tinysecurity_checks_is_refused() {
+    use crate::security::switch::DisabledReason;
+    let f = fixture();
+    for reason in [DisabledReason::FeatureAbsent, DisabledReason::ConfiguredOff] {
+        let mut i = inputs(&f, &[]);
+        i.security_disabled = Some(reason);
+        let found = violations(&i);
+        assert_eq!(found, vec![Violation::Security(reason.describe())]);
+        assert!(found[0].to_string().contains(reason.describe()));
+    }
 }
 
 #[test]
