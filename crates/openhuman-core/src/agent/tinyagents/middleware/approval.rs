@@ -79,6 +79,7 @@ impl ApprovalSecurityMiddleware {
     }
 
     /// Whether the named tool declares an external effect for these args.
+    #[cfg(test)]
     pub(crate) fn has_external_effect(&self, name: &str, args: &serde_json::Value) -> bool {
         self.tool_sets
             .iter()
@@ -94,21 +95,30 @@ impl ApprovalSecurityMiddleware {
         name: &str,
         args: &serde_json::Value,
     ) -> bool {
-        #[cfg(feature = "modules")]
-        let desktop_approval_disabled = match self
+        let Some(tool) = self
             .tool_sets
             .iter()
             .flat_map(|set| set.iter())
             .find(|tool| tool.name() == name)
-        {
-            Some(tool) => {
-                crate::desktop::control::approvals_disabled_for(dispatch, tool.as_ref()).await
-            }
-            None => false,
+        else {
+            return false;
         };
+        let gated = tool.external_effect_with_args(args)
+            || crate::agent::tinyagents::host::security_gate::strict_origin_parks(
+                dispatch,
+                tool.as_ref(),
+                name,
+                args,
+            );
+        if !gated {
+            return false;
+        }
+        #[cfg(feature = "modules")]
+        {
+            !crate::desktop::control::approvals_disabled_for(dispatch, tool.as_ref()).await
+        }
         #[cfg(not(feature = "modules"))]
-        let desktop_approval_disabled = false;
-        self.has_external_effect(name, args) && !desktop_approval_disabled
+        true
     }
 
     /// Resolve one call against an explicit gate. Tests and embedded runners
@@ -172,17 +182,16 @@ impl ApprovalResolver<crate::agent::tinyagents::host::OpenHumanRunContext>
         ctx: &RunContext<crate::agent::tinyagents::host::OpenHumanRunContext>,
         call: &TaToolCall,
     ) -> bool {
-        // Resolve external-effect up front so no tool borrow is held across the
-        // approval await.
-        let has_ext = self
+        // Resolve up front so no tool borrow is held across the approval await.
+        let required = self
             .requires_approval(&ctx.data.dispatch_ctx(), &call.name, &call.arguments)
             .await;
         tracing::debug!(
             tool = %call.name,
-            has_external_effect = has_ext,
+            requires_approval = required,
             "[tinyagents::mw] checking tool for approval"
         );
-        has_ext
+        required
     }
 
     async fn resolve(

@@ -113,3 +113,63 @@ fn approval_identity_scopes_composio_dispatcher_grants_to_one_action() {
         "send_email"
     );
 }
+
+struct WriteTool;
+
+#[async_trait]
+impl Tool for WriteTool {
+    fn name(&self) -> &str {
+        "write_file"
+    }
+    fn description(&self) -> &str {
+        "write"
+    }
+    fn parameters_schema(&self) -> serde_json::Value {
+        json!({ "type": "object" })
+    }
+    fn permission_level(&self) -> tinytools::PermissionLevel {
+        tinytools::PermissionLevel::Write
+    }
+    async fn execute(&self, _args: serde_json::Value) -> anyhow::Result<tinytools::ToolResult> {
+        Ok(tinytools::ToolResult::success("ok"))
+    }
+}
+
+#[tokio::test]
+async fn a_strict_origin_routes_acting_calls_through_approval() {
+    use crate::core::runtime::turn_origin::{AgentTurnOrigin, TrustedAutomationSource};
+    use crate::core::runtime::{CoreContext, DispatchCtx, DomainSet};
+
+    let tools: Arc<Vec<Box<dyn Tool>>> = Arc::new(vec![
+        Box::new(WriteTool),
+        Box::new(FakeTool {
+            name: "read_file",
+            cap: None,
+            external: false,
+        }),
+    ]);
+    let mw = ApprovalSecurityMiddleware::new(vec![tools]);
+    let ask = |origin: AgentTurnOrigin, name: &'static str| {
+        let mw = &mw;
+        async move {
+            CoreContext::scope_with_turn_origin(
+                CoreContext::for_test(DomainSet::full(), None),
+                Some(origin),
+                async {
+                    mw.requires_approval(&DispatchCtx::ambient_turn(), name, &json!({}))
+                        .await
+                },
+            )
+            .await
+        }
+    };
+    let workflow = |require_approval| AgentTurnOrigin::TrustedAutomation {
+        job_id: "flow-1".into(),
+        source: TrustedAutomationSource::Workflow { require_approval },
+    };
+
+    assert!(ask(workflow(true), "write_file").await);
+    assert!(!ask(workflow(true), "read_file").await);
+    assert!(!ask(workflow(false), "write_file").await);
+    assert!(!ask(AgentTurnOrigin::Cli, "write_file").await);
+}
