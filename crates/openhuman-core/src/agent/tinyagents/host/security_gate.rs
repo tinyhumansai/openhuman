@@ -85,6 +85,51 @@ use tinytools::{PermissionLevel, Tool};
 use tinytools::{ToolPolicyAction, ToolPolicySession};
 
 const SHELL_TOOL: &str = "shell";
+const SPAWN_TOOL: &str = "spawn_subagent";
+
+/// Whether the turn `dispatch` binds, or the calling task's turn scope, comes
+/// from an origin that requires a person to approve its actions.
+pub(crate) fn origin_requires_approval(dispatch: &DispatchCtx) -> bool {
+    use crate::core::runtime::turn_origin::{AgentTurnOrigin, TrustedAutomationSource};
+    [
+        dispatch.turn_origin(),
+        DispatchCtx::ambient_turn().turn_origin(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|origin| {
+        matches!(
+            origin,
+            AgentTurnOrigin::TrustedAutomation {
+                source: TrustedAutomationSource::Workflow {
+                    require_approval: true
+                },
+                ..
+            }
+        )
+    })
+}
+
+/// Whether a call acts rather than reads, independent of the autonomy tier:
+/// `shell`, a declared external effect, or a permission level above read-only.
+pub(crate) fn acting_call(tool: &dyn Tool, tool_name: &str, args: &serde_json::Value) -> bool {
+    tool_name == SHELL_TOOL
+        || tool.external_effect_with_args(args)
+        || tool.permission_level_with_args(args) > PermissionLevel::ReadOnly
+}
+
+/// Whether a strict origin must park this call. The spawn tool is exempt: the
+/// sub-agent it starts authorizes its own calls under the inherited origin.
+pub(crate) fn strict_origin_parks(
+    dispatch: &DispatchCtx,
+    tool: &dyn Tool,
+    tool_name: &str,
+    args: &serde_json::Value,
+) -> bool {
+    tool_name != SPAWN_TOOL
+        && acting_call(tool, tool_name, args)
+        && origin_requires_approval(dispatch)
+}
 
 /// The channel tool-policy's verdict for one tool, as three explicit outcomes.
 ///
@@ -164,6 +209,8 @@ pub struct OpenHumanSecurityGate {
     /// re-checks at execution and refuses again if the command would land on
     /// the host after all.
     sandboxed_shell: bool,
+    #[cfg(test)]
+    approval_gate: Option<Arc<ApprovalGate>>,
 }
 
 impl OpenHumanSecurityGate {
@@ -187,7 +234,24 @@ impl OpenHumanSecurityGate {
             headless_descendant_settlement: false,
             scheduled_actions: false,
             sandboxed_shell: false,
+            #[cfg(test)]
+            approval_gate: None,
         }
+    }
+
+    /// Parks on `gate` instead of the process-global approval gate.
+    #[cfg(test)]
+    pub(crate) fn with_approval_gate(mut self, gate: Arc<ApprovalGate>) -> Self {
+        self.approval_gate = Some(gate);
+        self
+    }
+
+    fn approval_gate(&self) -> Option<Arc<ApprovalGate>> {
+        #[cfg(test)]
+        if let Some(gate) = &self.approval_gate {
+            return Some(Arc::clone(gate));
+        }
+        ApprovalGate::try_global()
     }
 
     /// Marks the gate as a run whose shell is jailed (its definition's sandbox
@@ -357,6 +421,25 @@ impl OpenHumanSecurityGate {
         }
     }
 
+    /// The allow-shaped answer for a call that passed every stage, parked first
+    /// when its turn's origin requires approval.
+    async fn finish(
+        &self,
+        call: &ToolCallRequest,
+        channel_approved: bool,
+        origin_review: bool,
+    ) -> GateDecision {
+        if origin_review {
+            tracing::debug!(
+                target: "tinyagents",
+                tool = %call.tool_name,
+                "[tinyagents::host::security] origin requires approval; parking"
+            );
+            return self.park_once(call, channel_approved).await;
+        }
+        self.settled(channel_approved)
+    }
+
     /// Parks for approval unless this call was already approved.
     ///
     /// The channel policy and a later stage can both want a prompt for the same
@@ -388,7 +471,7 @@ impl OpenHumanSecurityGate {
     /// had, while still never hinting that a human was (or was not) at the
     /// keyboard.
     async fn park_for_approval(&self, call: &ToolCallRequest) -> GateDecision {
-        let Some(gate) = ApprovalGate::try_global() else {
+        let Some(gate) = self.approval_gate() else {
             // Parity with `ApprovalSecurityMiddleware`: no gate installed means
             // no interactive approval exists in this host (CLI / headless /
             // tests). See mismatch (4) in the module header.
