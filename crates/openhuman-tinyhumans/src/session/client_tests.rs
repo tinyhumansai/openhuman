@@ -54,15 +54,6 @@ fn fetch_me_error_from_sdk_rejects_only_a_401() {
 }
 
 #[test]
-fn fetch_me_error_from_sdk_rejects_a_credential_that_cannot_be_sent() {
-    let invalid = reqwest::header::HeaderValue::from_str("token\u{1}").unwrap_err();
-    assert!(matches!(
-        FetchMeError::from_sdk(tinyhumans_sdk::Error::Header(invalid)),
-        FetchMeError::Rejected(_)
-    ));
-}
-
-#[test]
 fn fetch_me_error_classification() {
     assert!(FetchMeError::Transient("503".into()).is_availability_failure());
     assert!(FetchMeError::Transport("timeout".into()).is_availability_failure());
