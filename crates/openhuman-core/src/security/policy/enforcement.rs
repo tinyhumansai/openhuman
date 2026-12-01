@@ -320,8 +320,15 @@ impl SecurityPolicy {
             autonomy_config.auto_approve_all
         );
         if !autonomy_config.enabled {
+            let floor = match crate::security::switch::disabled() {
+                None => "TinySecurity's protected-path floor remains active".to_string(),
+                Some(reason) => format!(
+                    "TinySecurity's protected-path floor is off too ({})",
+                    reason.describe()
+                ),
+            };
             log::info!(
-                "[openhuman:policy] autonomy policy DISABLED ([autonomy] enabled = false) — command classification, approvals, allowlist, action budget and workspace containment are inert. TinySecurity's protected-path floor remains active."
+                "[openhuman:policy] autonomy policy DISABLED ([autonomy] enabled = false) — command classification, approvals, allowlist, action budget and workspace containment are inert. {floor}."
             );
         }
 

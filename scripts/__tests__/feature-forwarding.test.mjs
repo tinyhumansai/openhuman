@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import {
   CHAIN_GATES_NOT_FORWARDED,
   CHAIN_LOCAL_GATES,
+  checkHostDefaultParity,
   checkLinkedModulesIsolation,
   checkProductForwarding,
   checkTestOnlyGatesIsolation,
@@ -861,47 +862,45 @@ test('session testkit stays local to the embed facade', () => {
   assert.match(CHAIN_GATES_NOT_FORWARDED['openhuman-tinyhumans'].testkit, /test scaffolding/i);
 });
 
-test('the checker reports the chain and fails when a layer drops a gate', () => {
-  // End-to-end through the CLI: a core gate that embed never took must exit 1
-  // with the crate and gate named.
-  const dir = join(tmpdir(), `feature-chain-${process.pid}`);
-  const corePath = join(dir, 'core.toml');
-  const embedPath = join(dir, 'embed.toml');
+const CHECKER_INPUTS = [
+  'crates/openhuman-core/Cargo.toml',
+  'crates/openhuman-app/Cargo.toml',
+  'scripts/ci/product-features.txt',
+  'crates/openhuman-embed/Cargo.toml',
+  'crates/openhuman-tinyhumans/Cargo.toml',
+  'crates/openhuman-cli/Cargo.toml',
+  'crates/openhuman-rpc/Cargo.toml',
+  'crates/openhuman-tui/Cargo.toml',
+];
+
+// Runs the checker on the real inputs, with `edits[path]` applied to the
+// contents of the named ones.
+function runChecker(edits) {
+  const dir = join(tmpdir(), `feature-checker-${process.pid}`);
   try {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      corePath,
-      readFileSync(resolve(REPO_ROOT, 'crates/openhuman-core/Cargo.toml'), 'utf8')
-    );
-    writeFileSync(
-      embedPath,
-      readFileSync(resolve(REPO_ROOT, 'crates/openhuman-embed/Cargo.toml'), 'utf8').replace(
-        /^voice = .*$/m,
-        ''
-      )
-    );
-    const result = spawnSync(
-      'node',
-      [
-        CHECKER,
-        corePath,
-        resolve(REPO_ROOT, 'crates/openhuman-app/Cargo.toml'),
-        resolve(REPO_ROOT, 'scripts/ci/product-features.txt'),
-        embedPath,
-        resolve(REPO_ROOT, 'crates/openhuman-tinyhumans/Cargo.toml'),
-        resolve(REPO_ROOT, 'crates/openhuman-cli/Cargo.toml'),
-        resolve(REPO_ROOT, 'crates/openhuman-rpc/Cargo.toml'),
-        resolve(REPO_ROOT, 'crates/openhuman-tui/Cargo.toml'),
-      ],
-      { encoding: 'utf8' }
-    );
-    assert.equal(result.status, 1, result.stdout + result.stderr);
-    assert.match(result.stdout, /Library chain/);
-    assert.match(result.stdout, /openhuman-embed/);
-    assert.match(result.stdout, /voice \(declared by openhuman-core\)/);
+    const args = CHECKER_INPUTS.map((rel, i) => {
+      if (!edits[rel]) return resolve(REPO_ROOT, rel);
+      const path = join(dir, `${i}.toml`);
+      writeFileSync(path, edits[rel](readFileSync(resolve(REPO_ROOT, rel), 'utf8')));
+      return path;
+    });
+    return spawnSync('node', [CHECKER, ...args], { encoding: 'utf8' });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+test('the checker reports the chain and fails when a layer drops a gate', () => {
+  // End-to-end through the CLI: a core gate that embed never took must exit 1
+  // with the crate and gate named.
+  const result = runChecker({
+    'crates/openhuman-embed/Cargo.toml': toml => toml.replace(/^voice = .*$/m, ''),
+  });
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /Library chain/);
+  assert.match(result.stdout, /openhuman-embed/);
+  assert.match(result.stdout, /voice \(declared by openhuman-core\)/);
 });
 
 test('product gates may be owned by a host crate while still requiring shell forwarding', () => {
@@ -1007,4 +1006,61 @@ test('a test-only gate in the product set or reached from a default is reported'
   assert.deepEqual(checkTestOnlyGatesIsolation({ ...clean, featureTables: { core: transitive } }), [
     "core's default features enable e2e-test-support",
   ]);
+});
+
+// ── host default parity ────────────────────────────────────────────────────
+
+test('a host default that drops a core default gate is reported', () => {
+  const host = new Map([
+    ['default', ['media']],
+    ['media', []],
+    ['security-module', []],
+  ]);
+  assert.deepEqual(
+    checkHostDefaultParity({
+      coreDefault: ['media', 'security-module'],
+      featureTables: { host },
+      exceptions: {},
+    }),
+    ["host's default features do not enable the core default gate security-module"]
+  );
+});
+
+test('a core default gate reached through another host default gate passes', () => {
+  const host = new Map([
+    ['default', ['bundle']],
+    ['bundle', ['media', 'security-module']],
+  ]);
+  assert.deepEqual(
+    checkHostDefaultParity({ coreDefault: ['media', 'security-module'], featureTables: { host }, exceptions: {} }),
+    []
+  );
+});
+
+test('a host default exception passes only while it is still needed', () => {
+  const coreDefault = ['media', 'http-server'];
+  const exceptions = { host: { 'http-server': 'never serves HTTP' } };
+  const without = new Map([['default', ['media']]]);
+  assert.deepEqual(checkHostDefaultParity({ coreDefault, featureTables: { host: without }, exceptions }), []);
+  const withIt = new Map([['default', ['media', 'http-server']]]);
+  assert.deepEqual(checkHostDefaultParity({ coreDefault, featureTables: { host: withIt }, exceptions }), [
+    "host's exception for http-server is stale: its default enables it",
+  ]);
+  assert.deepEqual(
+    checkHostDefaultParity({ coreDefault: ['media'], featureTables: { host: without }, exceptions }),
+    ["host's exception for http-server is stale: http-server is not a core default gate"]
+  );
+});
+
+test('the checker fails when a host default drops security-module', () => {
+  const clean = runChecker({});
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  assert.match(clean.stdout, /Host default parity: OK/);
+
+  const dropped = runChecker({
+    'crates/openhuman-tui/Cargo.toml': toml => toml.replace(/^[ \t]*"security-module",\n/m, ''),
+  });
+  assert.equal(dropped.status, 1, dropped.stdout + dropped.stderr);
+  assert.match(dropped.stdout, /Host default parity: FAIL/);
+  assert.match(dropped.stdout, /openhuman-tui's default features do not enable the core default gate security-module/);
 });
