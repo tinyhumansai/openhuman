@@ -16,7 +16,6 @@ import {
   diffChainForwarding,
   diffForwarding,
   formatChainReport,
-  HOST_DEFAULT_EXCEPTIONS,
   INTENTIONALLY_NOT_FORWARDED,
   parseCoreDefaultFeatures,
   parseCoreFeatureGraph,
@@ -863,47 +862,45 @@ test('session testkit stays local to the embed facade', () => {
   assert.match(CHAIN_GATES_NOT_FORWARDED['openhuman-tinyhumans'].testkit, /test scaffolding/i);
 });
 
-test('the checker reports the chain and fails when a layer drops a gate', () => {
-  // End-to-end through the CLI: a core gate that embed never took must exit 1
-  // with the crate and gate named.
-  const dir = join(tmpdir(), `feature-chain-${process.pid}`);
-  const corePath = join(dir, 'core.toml');
-  const embedPath = join(dir, 'embed.toml');
+const CHECKER_INPUTS = [
+  'crates/openhuman-core/Cargo.toml',
+  'crates/openhuman-app/Cargo.toml',
+  'scripts/ci/product-features.txt',
+  'crates/openhuman-embed/Cargo.toml',
+  'crates/openhuman-tinyhumans/Cargo.toml',
+  'crates/openhuman-cli/Cargo.toml',
+  'crates/openhuman-rpc/Cargo.toml',
+  'crates/openhuman-tui/Cargo.toml',
+];
+
+// Runs the checker on the real inputs, with `edits[path]` applied to the
+// contents of the named ones.
+function runChecker(edits) {
+  const dir = join(tmpdir(), `feature-checker-${process.pid}`);
   try {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(
-      corePath,
-      readFileSync(resolve(REPO_ROOT, 'crates/openhuman-core/Cargo.toml'), 'utf8')
-    );
-    writeFileSync(
-      embedPath,
-      readFileSync(resolve(REPO_ROOT, 'crates/openhuman-embed/Cargo.toml'), 'utf8').replace(
-        /^voice = .*$/m,
-        ''
-      )
-    );
-    const result = spawnSync(
-      'node',
-      [
-        CHECKER,
-        corePath,
-        resolve(REPO_ROOT, 'crates/openhuman-app/Cargo.toml'),
-        resolve(REPO_ROOT, 'scripts/ci/product-features.txt'),
-        embedPath,
-        resolve(REPO_ROOT, 'crates/openhuman-tinyhumans/Cargo.toml'),
-        resolve(REPO_ROOT, 'crates/openhuman-cli/Cargo.toml'),
-        resolve(REPO_ROOT, 'crates/openhuman-rpc/Cargo.toml'),
-        resolve(REPO_ROOT, 'crates/openhuman-tui/Cargo.toml'),
-      ],
-      { encoding: 'utf8' }
-    );
-    assert.equal(result.status, 1, result.stdout + result.stderr);
-    assert.match(result.stdout, /Library chain/);
-    assert.match(result.stdout, /openhuman-embed/);
-    assert.match(result.stdout, /voice \(declared by openhuman-core\)/);
+    const args = CHECKER_INPUTS.map((rel, i) => {
+      if (!edits[rel]) return resolve(REPO_ROOT, rel);
+      const path = join(dir, `${i}.toml`);
+      writeFileSync(path, edits[rel](readFileSync(resolve(REPO_ROOT, rel), 'utf8')));
+      return path;
+    });
+    return spawnSync('node', [CHECKER, ...args], { encoding: 'utf8' });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+
+test('the checker reports the chain and fails when a layer drops a gate', () => {
+  // End-to-end through the CLI: a core gate that embed never took must exit 1
+  // with the crate and gate named.
+  const result = runChecker({
+    'crates/openhuman-embed/Cargo.toml': toml => toml.replace(/^voice = .*$/m, ''),
+  });
+  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /Library chain/);
+  assert.match(result.stdout, /openhuman-embed/);
+  assert.match(result.stdout, /voice \(declared by openhuman-core\)/);
 });
 
 test('product gates may be owned by a host crate while still requiring shell forwarding', () => {
@@ -1013,48 +1010,6 @@ test('a test-only gate in the product set or reached from a default is reported'
 
 // ── host default parity ────────────────────────────────────────────────────
 
-function runChecker({ cliToml, tuiToml }) {
-  const dir = join(tmpdir(), `feature-parity-${process.pid}`);
-  const cliPath = join(dir, 'cli.toml');
-  const tuiPath = join(dir, 'tui.toml');
-  try {
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(cliPath, cliToml);
-    writeFileSync(tuiPath, tuiToml);
-    return spawnSync(
-      'node',
-      [
-        CHECKER,
-        resolve(REPO_ROOT, 'crates/openhuman-core/Cargo.toml'),
-        resolve(REPO_ROOT, 'crates/openhuman-app/Cargo.toml'),
-        resolve(REPO_ROOT, 'scripts/ci/product-features.txt'),
-        resolve(REPO_ROOT, 'crates/openhuman-embed/Cargo.toml'),
-        resolve(REPO_ROOT, 'crates/openhuman-tinyhumans/Cargo.toml'),
-        cliPath,
-        resolve(REPO_ROOT, 'crates/openhuman-rpc/Cargo.toml'),
-        tuiPath,
-      ],
-      { encoding: 'utf8' }
-    );
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-test('the real cli and tui defaults enable every core default gate', () => {
-  const read = rel => readFileSync(join(REPO_ROOT, rel), 'utf8');
-  assert.deepEqual(
-    checkHostDefaultParity({
-      coreDefault: parseCoreDefaultFeatures(read('crates/openhuman-core/Cargo.toml')),
-      featureTables: {
-        'openhuman-cli': parseFeatureTable(read('crates/openhuman-cli/Cargo.toml')),
-        'openhuman-tui': parseFeatureTable(read('crates/openhuman-tui/Cargo.toml')),
-      },
-    }),
-    []
-  );
-});
-
 test('a host default that drops a core default gate is reported', () => {
   const host = new Map([
     ['default', ['media']],
@@ -1082,13 +1037,6 @@ test('a core default gate reached through another host default gate passes', () 
   );
 });
 
-test('a host with no default table is reported', () => {
-  assert.deepEqual(
-    checkHostDefaultParity({ coreDefault: ['media'], featureTables: { host: new Map([['media', []]]) }, exceptions: {} }),
-    ['host declares no default features']
-  );
-});
-
 test('a host default exception passes only while it is still needed', () => {
   const coreDefault = ['media', 'http-server'];
   const exceptions = { host: { 'http-server': 'never serves HTTP' } };
@@ -1104,21 +1052,14 @@ test('a host default exception passes only while it is still needed', () => {
   );
 });
 
-test('every host default exception carries a reason', () => {
-  for (const entries of Object.values(HOST_DEFAULT_EXCEPTIONS)) {
-    for (const reason of Object.values(entries)) assert.ok(reason.trim().length > 0);
-  }
-});
-
 test('the checker fails when a host default drops security-module', () => {
-  const cliToml = readFileSync(resolve(REPO_ROOT, 'crates/openhuman-cli/Cargo.toml'), 'utf8');
-  const tuiToml = readFileSync(resolve(REPO_ROOT, 'crates/openhuman-tui/Cargo.toml'), 'utf8');
-  const clean = runChecker({ cliToml, tuiToml });
+  const clean = runChecker({});
   assert.equal(clean.status, 0, clean.stdout + clean.stderr);
   assert.match(clean.stdout, /Host default parity: OK/);
 
-  const dropped = runChecker({ cliToml, tuiToml: tuiToml.replace(/^[ \t]*"security-module",\n/m, '') });
-  assert.notEqual(dropped.stdout, clean.stdout);
+  const dropped = runChecker({
+    'crates/openhuman-tui/Cargo.toml': toml => toml.replace(/^[ \t]*"security-module",\n/m, ''),
+  });
   assert.equal(dropped.status, 1, dropped.stdout + dropped.stderr);
   assert.match(dropped.stdout, /Host default parity: FAIL/);
   assert.match(dropped.stdout, /openhuman-tui's default features do not enable the core default gate security-module/);

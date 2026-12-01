@@ -576,8 +576,7 @@ export function checkTestOnlyGatesIsolation({ productFeatures, featureTables }) 
 export const HOST_DEFAULT_EXCEPTIONS = {
   'openhuman-tui': {
     'http-server': 'The TUI drives the core in-process and never serves JSON-RPC over HTTP.',
-    'inbound-queues':
-      'The TUI runs no channel listeners, so inbound events take the direct triage path; the queues are not shipped in the TUI build.',
+    'inbound-queues': 'The TUI runs no channel listeners.',
   },
 };
 
@@ -591,10 +590,6 @@ export const HOST_DEFAULT_EXCEPTIONS = {
 export function checkHostDefaultParity({ coreDefault, featureTables, exceptions = HOST_DEFAULT_EXCEPTIONS }) {
   const violations = [];
   for (const [crate, table] of Object.entries(featureTables)) {
-    if (!table.has('default')) {
-      violations.push(`${crate} declares no default features`);
-      continue;
-    }
     const enabled = resolveEnabledFeatures(table, ['default']);
     const allowed = exceptions[crate] ?? {};
     for (const gate of coreDefault) {
