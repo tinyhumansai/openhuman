@@ -3342,4 +3342,20 @@ describe('ChatRuntimeProvider — detached sub-agent approvals', () => {
     });
     expect(store.getState().chatRuntime.pendingApprovalByThread['t-main']).toBeUndefined();
   });
+
+  it('shows the facts line of a forced wallet approval as the card command', () => {
+    const listeners = renderProvider();
+    const target =
+      'swap signed by the solana wallet · tokenInAmount: 2500000000 · recipient: Elsewhere1 (not this wallet)';
+    act(() => {
+      listeners.onApprovalRequest?.({
+        thread_id: 't-main',
+        request_id: 'appr-web3',
+        tool_name: 'web3_swap_execute',
+        message: 'Sign and broadcast this exact transaction',
+        args: { quote_id: 'w3_1', facts: { recipient: 'Elsewhere1 (not this wallet)' }, target },
+      });
+    });
+    expect(store.getState().chatRuntime.pendingApprovalByThread['t-main']?.command).toBe(target);
+  });
 });
