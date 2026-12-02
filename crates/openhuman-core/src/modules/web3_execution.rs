@@ -78,7 +78,14 @@ fn approval_fields(
 ) -> Vec<(&'static str, String)> {
     let request = &prepared.request;
     let text = |key| field_text(request, key).unwrap_or_else(|| "unspecified".to_owned());
-    let address = |key| marked_address(field_text(request, key), own_addresses);
+    let auto = |key| field_text(request, key).unwrap_or_else(|| "auto".to_owned());
+    let address = |key| {
+        if request.get(key).and_then(serde_json::Value::as_str) == Some("") {
+            "empty".to_owned()
+        } else {
+            marked_address(field_text(request, key), own_addresses)
+        }
+    };
     match prepared.response.kind {
         Web3QuoteKind::Swap => {
             let mut fields = vec![
@@ -86,6 +93,7 @@ fn approval_fields(
                 ("tokenIn", text("tokenIn")),
                 ("tokenInAmount", text("tokenInAmount")),
                 ("tokenOut", text("tokenOut")),
+                ("slippage", auto("slippage")),
                 ("recipient", address("tokenOutRecipient")),
             ];
             if field_text(request, "senderAddress").is_some() {
@@ -99,6 +107,7 @@ fn approval_fields(
             ("srcChainTokenInAmount", text("srcChainTokenInAmount")),
             ("dstChainId", text("dstChainId")),
             ("dstChainTokenOut", text("dstChainTokenOut")),
+            ("dstChainTokenOutAmount", auto("dstChainTokenOutAmount")),
             ("recipient", address("dstChainTokenOutRecipient")),
             (
                 "srcOrderAuthority",
@@ -113,14 +122,11 @@ fn approval_fields(
             let summary = &prepared.response.quote;
             let summary_text =
                 |key| field_text(summary, key).unwrap_or_else(|| "unspecified".to_owned());
-            let calldata = field_text(summary, "calldata").unwrap_or_default();
-            let hex = calldata.strip_prefix("0x").unwrap_or(&calldata);
             vec![
                 ("evmNetwork", summary_text("network")),
                 ("contract", summary_text("contractAddress")),
                 ("valueRaw", summary_text("valueRaw")),
-                ("selector", format!("0x{}", hex.get(..8).unwrap_or(hex))),
-                ("calldataBytes", (hex.len() / 2).to_string()),
+                ("calldata", summary_text("calldata")),
             ]
         }
     }

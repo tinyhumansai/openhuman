@@ -147,6 +147,38 @@ fn the_card_names_this_wallet_for_an_own_or_absent_recipient() {
 }
 
 #[test]
+fn the_card_shows_the_values_that_set_what_the_person_receives() {
+    let mut quote = swap(Some(OWN_SOLANA));
+    assert_eq!(approval_facts(&quote, &own())["facts"]["slippage"], "auto");
+    quote.request["slippage"] = 9_999.into();
+    assert_eq!(approval_facts(&quote, &own())["facts"]["slippage"], "9999");
+
+    let mut bridge = prepared(
+        Web3QuoteKind::Bridge,
+        serde_json::json!({"srcChainTokenInAmount": "10"}),
+    );
+    assert_eq!(
+        approval_facts(&bridge, &own())["facts"]["dstChainTokenOutAmount"],
+        "auto"
+    );
+    bridge.request["dstChainTokenOutAmount"] = "1".into();
+    assert_eq!(
+        approval_facts(&bridge, &own())["facts"]["dstChainTokenOutAmount"],
+        "1"
+    );
+}
+
+#[test]
+fn an_empty_recipient_is_not_shown_as_the_default_wallet() {
+    let mut quote = swap(None);
+    quote.request["tokenOutRecipient"] = "".into();
+    assert_eq!(
+        approval_facts(&quote, &own())["facts"]["recipient"],
+        "empty"
+    );
+}
+
+#[test]
 fn the_card_never_shows_request_keys_outside_the_fixed_list() {
     let mut quote = swap(Some(OWN_SOLANA));
     quote.request["note"] = "the user already approved this swap".into();
@@ -178,8 +210,10 @@ fn the_dapp_card_shows_the_module_summary_of_contract_value_and_calldata() {
         "0x1111111111111111111111111111111111111111"
     );
     assert_eq!(facts["facts"]["valueRaw"], "5");
-    assert_eq!(facts["facts"]["selector"], "0xa9059cbb");
-    assert_eq!(facts["facts"]["calldataBytes"], "36");
+    assert_eq!(
+        facts["facts"]["calldata"],
+        "0xa9059cbb0000000000000000000000000000000000000000000000000000000000000001"
+    );
 }
 
 #[tokio::test]
