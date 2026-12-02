@@ -4,27 +4,27 @@
 //! so its lifetime is tied to the GUI process — there is no sidecar to leak
 //! on Cmd+Q.
 //!
-//! Stale-listener policy (see issue #1130): if something is already listening
-//! on the configured port when `ensure_running` runs, we probe `GET /` to see
-//! whether it is an OpenHuman core. If it is, we treat it as a stale process
-//! left behind by a previous build/dev session and proactively terminate it
-//! (graceful signal, then a force-kill that *revalidates* the pid is still
-//! the same listener — guards against PID reuse if the original exits inside
-//! the grace window) before spawning a fresh embedded server — otherwise the
-//! new UI would silently bind to an older RPC implementation. If the listener
-//! is something else (or unreachable), we refuse to attach and surface the
-//! conflict so it can be diagnosed instead of producing 401s and version
-//! drift downstream.
-//! Set `OPENHUMAN_CORE_REUSE_EXISTING=1` to opt back into the legacy
-//! attach-to-whatever-is-listening behavior (e.g. a manual `openhuman-core
-//! run` harness for debugging).
+//! The shell binds the core's loopback listener itself and holds it until the
+//! app exits; every embedded server accepts on a duplicate of that socket. The
+//! RPC endpoint (URL and bearer) exists only while the listener is held, so it
+//! always names a socket this process owns, and a restart never frees the port.
+//!
+//! Stale-listener policy: when the listener is first bound and another
+//! OpenHuman core holds the preferred port, that core is treated as a leftover
+//! from a previous build/dev session and terminated (graceful signal, then a
+//! force-kill that *revalidates* the pid is still the same listener). When it
+//! cannot be terminated, or the occupant is something else, the listener falls
+//! back to a nearby port for the rest of the launch.
+//! Set `OPENHUMAN_CORE_REUSE_EXISTING=1` to attach to whatever is listening on
+//! the preferred port instead (e.g. a manual `openhuman-core run` harness for
+//! debugging).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::sync::LazyLock;
 
 use parking_lot::RwLock;
 use tokio::net::TcpStream;
-use tokio::sync::oneshot::error::TryRecvError;
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 use tokio::time::{timeout, Duration};
@@ -32,6 +32,9 @@ use tokio_util::sync::CancellationToken;
 
 use crate::process_kill::{kill_pid_force, kill_pid_term};
 
+const CORE_HOST: &str = "127.0.0.1";
+/// Why there is no embedded core endpoint to hand out.
+pub const CORE_NOT_RUNNING: &str = "core is not running yet";
 const CORE_READY_POLL_MS: u64 = 100;
 // 60s ceiling. The embedded core boots in ~11s standalone, but inside the
 // desktop app it contends with CEF process startup (GPU/renderer/utility
@@ -58,10 +61,41 @@ pub fn generate_rpc_token() -> String {
     hex::encode(bytes)
 }
 
-static CURRENT_RPC_TOKEN: LazyLock<RwLock<Option<String>>> = LazyLock::new(|| RwLock::new(None));
+/// The embedded core's RPC URL and the bearer it accepts. The two are only
+/// ever handed out together, and only for a port this process holds.
+#[derive(Clone, PartialEq, Eq)]
+pub struct CoreEndpoint {
+    pub url: String,
+    pub token: String,
+}
 
-pub fn current_rpc_token() -> Option<String> {
-    CURRENT_RPC_TOKEN.read().clone()
+impl std::fmt::Debug for CoreEndpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CoreEndpoint")
+            .field("url", &self.url)
+            .field("token", &"<redacted>")
+            .finish()
+    }
+}
+
+static CURRENT_ENDPOINT: LazyLock<RwLock<Option<CoreEndpoint>>> =
+    LazyLock::new(|| RwLock::new(None));
+
+/// The embedded core's endpoint, for shell-side callers without a handle.
+/// `None` until the shell holds the core's listener.
+pub fn current_endpoint() -> Option<CoreEndpoint> {
+    CURRENT_ENDPOINT.read().clone()
+}
+
+fn rpc_url_for(port: u16) -> String {
+    format!("http://{CORE_HOST}:{port}/rpc")
+}
+
+/// The port the endpoint names: a listener this process holds, or, with
+/// `OPENHUMAN_CORE_REUSE_EXISTING`, an external core's port (`listener: None`).
+struct Binding {
+    port: u16,
+    listener: Option<Arc<std::net::TcpListener>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -73,10 +107,13 @@ pub struct PortFallbackNotice {
 #[derive(Clone)]
 pub struct CoreProcessHandle {
     task: Arc<Mutex<Option<JoinHandle<anyhow::Result<()>>>>>,
+    /// Whether the task in `task` has sent its ready signal.
+    task_ready: Arc<AtomicBool>,
     shutdown_token: Arc<Mutex<CancellationToken>>,
     restart_lock: Arc<Mutex<()>>,
+    start_lock: Arc<Mutex<()>>,
     preferred_port: u16,
-    active_port: Arc<RwLock<u16>>,
+    binding: Arc<RwLock<Option<Binding>>>,
     last_port_fallback: Arc<RwLock<Option<PortFallbackNotice>>>,
     /// Bearer token the embedded server validates on every inbound request.
     ///
@@ -86,43 +123,37 @@ pub struct CoreProcessHandle {
     /// Avoiding the env crossing keeps the bearer off `/proc/<pid>/environ`
     /// (Linux) and out of `sysctl KERN_PROCARGS2` / `ps eww -p <pid>` (macOS)
     /// where any same-UID process could otherwise read it without entitlement.
-    /// The same value is exposed to the renderer via the `core_rpc_token`
-    /// Tauri command so every RPC call can attach `Authorization: Bearer`.
+    /// The same value is exposed to the renderer through the endpoint commands
+    /// so every RPC call can attach `Authorization: Bearer`.
     rpc_token: Arc<String>,
 }
 
 impl CoreProcessHandle {
     pub fn new(port: u16) -> Self {
-        // CURRENT_RPC_TOKEN is intentionally NOT set here. It is published by
-        // ensure_running() only after the embedded server has been spawned
-        // with this token handed over in memory (`DesktopOptions::rpc_token`
-        // of `openhuman_rpc::host::desktop`). Setting it here would advertise
-        // a token that an existing process listening on the port (the
-        // harness-attach fast-path) has never seen, causing 401s on every
-        // authenticated call.
-        let rpc_token = generate_rpc_token();
         Self {
             task: Arc::new(Mutex::new(None)),
+            task_ready: Arc::new(AtomicBool::new(false)),
             shutdown_token: Arc::new(Mutex::new(CancellationToken::new())),
             restart_lock: Arc::new(Mutex::new(())),
+            start_lock: Arc::new(Mutex::new(())),
             preferred_port: port,
-            active_port: Arc::new(RwLock::new(port)),
+            binding: Arc::new(RwLock::new(None)),
             last_port_fallback: Arc::new(RwLock::new(None)),
-            rpc_token: Arc::new(rpc_token),
+            rpc_token: Arc::new(generate_rpc_token()),
         }
     }
 
-    /// The bearer token the embedded core validates on inbound RPC requests.
-    pub fn rpc_token(&self) -> &str {
-        &self.rpc_token
+    /// The URL and bearer of the embedded core; `None` until the shell holds
+    /// the core's listener.
+    pub fn rpc_endpoint(&self) -> Option<CoreEndpoint> {
+        self.binding.read().as_ref().map(|binding| CoreEndpoint {
+            url: rpc_url_for(binding.port),
+            token: self.rpc_token.to_string(),
+        })
     }
 
-    pub fn rpc_url(&self) -> String {
-        format!("http://127.0.0.1:{}/rpc", self.port())
-    }
-
-    pub fn port(&self) -> u16 {
-        *self.active_port.read()
+    fn bound_port(&self) -> Option<u16> {
+        self.binding.read().as_ref().map(|binding| binding.port)
     }
 
     pub fn take_last_port_fallback_notice(&self) -> Option<PortFallbackNotice> {
@@ -134,357 +165,155 @@ impl CoreProcessHandle {
         self.restart_lock.lock().await
     }
 
-    async fn is_rpc_port_open(&self) -> bool {
-        is_port_open(self.port()).await
-    }
-
     pub async fn ensure_running(&self) -> Result<(), String> {
-        // Idempotent fast path: if we already spawned the embedded server in
-        // *this* process and it's still alive on the port, the listener is
-        // us — return Ok without identifying or taking over. Without this,
-        // a second `start_core_process` call (e.g. HMR re-mounting the boot
-        // gate) sees its own port as bound, classifies the listener as
-        // "stale OpenHuman", and walks into the SIGTERM/SIGKILL takeover
-        // path against itself. (#1130 takeover is meant to recover from
-        // *external* leftover binaries, not our own in-process spawn.)
+        let _start = self.start_lock.lock().await;
         {
             let guard = self.task.lock().await;
             if let Some(task) = guard.as_ref() {
-                if !task.is_finished() && self.is_rpc_port_open().await {
+                if !task.is_finished() && self.task_ready.load(Ordering::SeqCst) {
                     log::debug!(
-                        "[core] ensure_running: embedded task already running on port {} — no-op",
-                        self.port()
+                        "[core] ensure_running: embedded task already ready on port {:?} — no-op",
+                        self.bound_port()
                     );
                     return Ok(());
                 }
             }
         }
+        self.abort_task(" before a fresh start", true).await;
 
-        // A pre-existing listener cannot be used as a readiness signal for
-        // the embedded task we are about to spawn: it may be a foreign
-        // process, while the core selects and reports a fallback port.
-        // Record that distinction before entering recovery so the wait loop
-        // below only accepts socket-only readiness for a port that was free.
-        let preferred_port_was_occupied = is_port_open(self.preferred_port).await;
-        if preferred_port_was_occupied {
-            // Idempotent fast-path: if we already own a running embedded
-            // task, the listener on this port is us — not a stale external
-            // process. Without this short-circuit, a second `ensure_running`
-            // call (from BootCheckGate re-render, React StrictMode mount, or
-            // any double-invoke of `start_core_process`) hits the
-            // `identify_listener` path, identifies the listener as
-            // OpenHuman, calls `takeover_stale_listener`, and aborts with
-            // "stale-listener pid <self> matches the Tauri host pid;
-            // refusing to self-terminate". (#1316 introduced the
-            // frontend-driven `start_core_process` invoke without
-            // hardening `ensure_running` against double-invoke.)
-            {
-                let guard = self.task.lock().await;
-                if let Some(task) = guard.as_ref() {
-                    if !task.is_finished() {
-                        log::debug!(
-                            "[core] ensure_running: embedded task already running on port {}, returning Ok (idempotent)",
-                            self.port()
-                        );
-                        return Ok(());
-                    }
-                }
-            }
-
-            if reuse_existing_listener_enabled() {
-                log::warn!(
-                    "[core] OPENHUMAN_CORE_REUSE_EXISTING=1 — attaching to whatever is listening on port {} without identification (legacy behavior)",
-                    self.preferred_port
-                );
-                return Ok(());
-            }
-
-            match identify_listener(self.preferred_port).await {
-                ListenerKind::OpenHuman => {
+        let existing = self
+            .binding
+            .read()
+            .as_ref()
+            .map(|binding| (binding.listener.clone(), binding.port));
+        let (listener, port) = match existing {
+            Some((Some(listener), port)) => (listener, port),
+            Some((None, _)) => return Ok(()),
+            None => {
+                if reuse_existing_listener_enabled() && is_port_open(self.preferred_port).await {
                     log::warn!(
-                        "[core] found stale OpenHuman listener on port {} — taking over (issue #1130)",
+                        "[core] OPENHUMAN_CORE_REUSE_EXISTING=1 — attaching to whatever is listening on port {} without identification",
                         self.preferred_port
                     );
-                    self.takeover_stale_listener().await?;
-                    // Fall through to spawn-and-wait below.
-                }
-                ListenerKind::Unknown { reason } => {
-                    if is_expected_port_clash(&reason) {
-                        log::warn!(
-                            "[core] preferred RPC port {} is occupied by non-OpenHuman listener ({reason}); attempting fallback bind range",
-                            self.preferred_port
-                        );
-                    } else {
-                        log::error!(
-                            "[core] preferred RPC port {} occupied by unexpected listener ({reason}); attempting fallback bind range",
-                            self.preferred_port
-                        );
-                    }
-                }
-            }
-        }
-
-        for startup_attempt in 0..=1u8 {
-            let mut retry_after_takeover = false;
-            let shutdown_token = self.fresh_shutdown_token().await;
-            let (ready_tx, mut ready_rx) =
-                tokio::sync::oneshot::channel::<openhuman_rpc::host::EmbeddedReadySignal>();
-            let mut received_ready = false;
-
-            {
-                let mut guard = self.task.lock().await;
-                if guard.is_none() {
-                    let port = self.preferred_port;
-                    // RPC bearer is handed to the embedded server in-memory
-                    // via `DesktopOptions::rpc_token` (see below) — never
-                    // through OPENHUMAN_CORE_TOKEN on the process env.
-                    // Sidecar-era env-var transport was a leftover from the
-                    // PR #1061 cleanup; with the core in-process there is no
-                    // child process that needs the env crossing, and
-                    // sharing the bearer via env put it within reach of any
-                    // same-UID process that could read /proc/<pid>/environ
-                    // (Linux) or sysctl KERN_PROCARGS2 / ps eww -p <pid>
-                    // (macOS).
-                    let token_for_core = self.rpc_token.clone();
-                    // Surface the Tauri shell version to the in-process core so
-                    // backend-bound HTTP requests can attach `x-tauri-version`
-                    // analytics headers alongside `x-core-version`.
-                    std::env::set_var("OPENHUMAN_TAURI_VERSION", env!("CARGO_PKG_VERSION"));
-                    *self.active_port.write() = port;
-                    *self.last_port_fallback.write() = None;
-
-                    // Debug-build only: surface the RPC bearer token at a known
-                    // tmpdir path so the e2e test runner (a separate Node process)
-                    // can authenticate against the in-process core. Release builds
-                    // never write this file. The test harness reads it from
-                    // ${tmpdir}/openhuman-e2e-rpc-token.
-                    //
-                    // Token file is owner-read-write only (mode 0600) on Unix so a
-                    // shared dev box doesn't leak the bearer to other local users.
-                    #[cfg(debug_assertions)]
-                    {
-                        use std::io::Write as _;
-                        let token_path = std::env::temp_dir().join("openhuman-e2e-rpc-token");
-                        let write_result = (|| -> std::io::Result<()> {
-                            let mut options = std::fs::OpenOptions::new();
-                            options.create(true).write(true).truncate(true);
-                            #[cfg(unix)]
-                            {
-                                use std::os::unix::fs::OpenOptionsExt as _;
-                                options.mode(0o600);
-                            }
-                            let mut file = options.open(&token_path)?;
-                            file.write_all(self.rpc_token.as_bytes())?;
-                            file.sync_all()?;
-                            Ok(())
-                        })();
-                        if let Err(err) = write_result {
-                            log::warn!(
-                                "[core] failed to write e2e token file at {}: {err}",
-                                token_path.display()
-                            );
-                        } else {
-                            log::debug!(
-                                "[core] wrote e2e token file at {} (debug build only)",
-                                token_path.display()
-                            );
-                        }
-                    }
-                    log::info!(
-                        "[core] spawning embedded in-process core server on preferred port {port}"
-                    );
-                    // The shared desktop host boot: the `desktop` embed preset,
-                    // connected to the TinyHumans backend (transport, hosted
-                    // proxies, Jev ranker), the on-disk session store, every
-                    // background service, then the listener — taking over a
-                    // stale listener of our own on the preferred port, else
-                    // falling back — and `ready_tx` once bound.
-                    //
-                    // One embed runtime per process: the runtime this task
-                    // builds is dropped when the task ends, which is what
-                    // frees the slot for the next spawn. Every path that
-                    // replaces this task (`shutdown`, `abort_task`) therefore
-                    // waits for the old future to be dropped first.
-                    let options = openhuman_rpc::host::DesktopOptions {
-                        host: None,
-                        port: Some(port),
-                        socketio: true,
-                        // In-memory bearer handoff: the embedded server seeds
-                        // its auth subsystem from this value, so the token
-                        // never crosses OPENHUMAN_CORE_TOKEN on the process
-                        // env.
-                        rpc_token: Some(token_for_core),
-                    };
-                    log::debug!("[core] host::desktop options={options:?}");
-                    let task = tokio::spawn(async move {
-                        openhuman_rpc::host::desktop(options, None, shutdown_token, ready_tx).await
+                    self.publish(Binding {
+                        port: self.preferred_port,
+                        listener: None,
                     });
-                    *guard = Some(task);
-                    // Publish only after the embedded server has been spawned
-                    // with the in-memory bearer in scope. Setting this earlier
-                    // would advertise a token to the frontend that the server
-                    // hadn't loaded yet.
-                    *CURRENT_RPC_TOKEN.write() = Some(self.rpc_token.to_string());
-                    log::debug!("[auth] CURRENT_RPC_TOKEN set after embedded spawn");
-                }
-            }
-
-            // Readiness budget: 600 iterations x 100ms = 60s (CORE_READY_ATTEMPTS).
-            // The embedded core's JSON-RPC controller registry has grown over
-            // time and earlier 4s/10s/20s budgets started flaking under CI
-            // worker load (issue: core_process tests intermittently failing with
-            // "core process did not become ready"), especially under
-            // cargo-llvm-cov instrumentation where the binary runs ~2x
-            // slower, and under desktop CEF startup contention. 60s is still
-            // well under any user-visible startup
-            // expectation: in normal runs the ready signal arrives in well
-            // under 1s and the loop exits immediately; the headroom only
-            // matters on heavily loaded instrumented CI workers.
-            for _ in 0..CORE_READY_ATTEMPTS {
-                if !received_ready {
-                    match ready_rx.try_recv() {
-                        Ok(ready_signal) => {
-                            self.apply_embedded_ready_signal(ready_signal);
-                            received_ready = true;
-                        }
-                        Err(TryRecvError::Empty) => {}
-                        Err(TryRecvError::Closed) => {}
-                    }
-                }
-
-                if received_ready || (!preferred_port_was_occupied && self.is_rpc_port_open().await)
-                {
-                    if received_ready {
-                        log::info!("[core] core rpc became ready at {}", self.rpc_url());
-                    } else {
-                        // The task is ours (the preferred listener was checked
-                        // before spawning it), and the embedded server has a
-                        // live loopback listener. Treat that as readiness when
-                        // the one-shot notification is lost under desktop CI
-                        // startup contention; otherwise a healthy core is
-                        // aborted after the full timeout.
-                        log::warn!(
-                            "[core] core RPC listener became reachable before the embedded ready signal at {}; continuing",
-                            self.rpc_url()
-                        );
-                    }
                     return Ok(());
                 }
-
-                let mut guard = self.task.lock().await;
-                if let Some(task) = guard.as_ref() {
-                    if task.is_finished() {
-                        let task = guard.take().expect("checked is_some");
-                        drop(guard);
-                        return match task.await {
-                            Ok(Ok(())) => {
-                                Err("in-process core server exited before becoming ready"
-                                    .to_string())
-                            }
-                            Ok(Err(err)) => {
-                                if let Some(
-                                    openhuman_rpc::server::listen_port::PickListenPortError::WouldTakeOver {
-                                        preferred,
-                                        ..
-                                    },
-                                ) =
-                                    err.downcast_ref::<openhuman_rpc::server::listen_port::PickListenPortError>()
-                                {
-                                    if startup_attempt == 0 {
-                                        log::warn!(
-                                            "[core] preferred port {} requested stale-listener takeover from embedded bind path; retrying once",
-                                            preferred
-                                        );
-                                        self.takeover_stale_listener().await?;
-                                        retry_after_takeover = true;
-                                        break;
-                                    }
-                                }
-                                Err(format!(
-                                    "in-process core server exited before becoming ready: {err}"
-                                ))
-                            }
-                            Err(err) => Err(format!(
-                                "in-process core server task failed before ready: {err}"
-                            )),
-                        };
-                    }
-                }
-                tokio::time::sleep(Duration::from_millis(CORE_READY_POLL_MS)).await;
-            }
-
-            if retry_after_takeover {
-                continue;
-            }
-
-            // One last non-sleeping check avoids declaring a timeout when the
-            // ready signal arrived during the final poll sleep.
-            if !received_ready {
-                if let Ok(ready_signal) = ready_rx.try_recv() {
-                    self.apply_embedded_ready_signal(ready_signal);
-                    received_ready = true;
-                }
-            }
-            if self.is_rpc_port_open().await {
-                if !received_ready {
-                    log::warn!(
-                        "[core] core RPC listener became reachable before the embedded ready signal at {}; continuing",
-                        self.rpc_url()
-                    );
-                } else {
-                    log::info!("[core] core rpc became ready at {}", self.rpc_url());
-                }
-                return Ok(());
-            }
-
-            let port_open = self.is_rpc_port_open().await;
-            return Err(self
-                .cleanup_startup_timeout(received_ready, port_open, startup_attempt + 1)
-                .await);
-        }
-
-        let port_open = self.is_rpc_port_open().await;
-        Err(self.cleanup_startup_timeout(false, port_open, 2).await)
-    }
-
-    async fn cleanup_startup_timeout(
-        &self,
-        received_ready: bool,
-        port_open: bool,
-        attempt: u8,
-    ) -> String {
-        let port = self.port();
-        let task_state = {
-            let guard = self.task.lock().await;
-            match guard.as_ref() {
-                None => "missing",
-                Some(task) if task.is_finished() => "finished",
-                Some(_) => "running",
+                self.bind_listener().await?
             }
         };
-        log::error!(
-            "[core] startup timed out after {CORE_READY_TIMEOUT_MS}ms \
-             (port={port}, ready_signal={received_ready}, port_open={port_open}, \
-             task_state={task_state}, attempt={attempt}); \
-             aborting embedded startup task before retry"
-        );
-        self.cancel_shutdown_token(" after startup timeout").await;
-        self.abort_task(" after startup timeout", true).await;
-        format!(
-            "core process did not become ready within {CORE_READY_TIMEOUT_MS}ms \
-             (port={port}, ready_signal={received_ready}, port_open={port_open}, \
-             task_state={task_state}, attempt={attempt})"
-        )
+
+        let shutdown_token = self.fresh_shutdown_token().await;
+        let (ready_tx, ready_rx) =
+            tokio::sync::oneshot::channel::<openhuman_rpc::host::EmbeddedReadySignal>();
+        {
+            let mut guard = self.task.lock().await;
+            // Surface the Tauri shell version to the in-process core so
+            // backend-bound HTTP requests can attach `x-tauri-version`
+            // analytics headers alongside `x-core-version`.
+            std::env::set_var("OPENHUMAN_TAURI_VERSION", env!("CARGO_PKG_VERSION"));
+            self.task_ready.store(false, Ordering::SeqCst);
+            // Debug-build only: surface the RPC bearer token at a known
+            // tmpdir path so the e2e test runner (a separate Node process)
+            // can authenticate against the in-process core. Release builds
+            // never write this file. The test harness reads it from
+            // ${tmpdir}/openhuman-e2e-rpc-token.
+            //
+            // Token file is owner-read-write only (mode 0600) on Unix so a
+            // shared dev box doesn't leak the bearer to other local users.
+            #[cfg(debug_assertions)]
+            {
+                use std::io::Write as _;
+                let token_path = std::env::temp_dir().join("openhuman-e2e-rpc-token");
+                let write_result = (|| -> std::io::Result<()> {
+                    let mut options = std::fs::OpenOptions::new();
+                    options.create(true).write(true).truncate(true);
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::OpenOptionsExt as _;
+                        options.mode(0o600);
+                    }
+                    let mut file = options.open(&token_path)?;
+                    file.write_all(self.rpc_token.as_bytes())?;
+                    file.sync_all()?;
+                    Ok(())
+                })();
+                if let Err(err) = write_result {
+                    log::warn!(
+                        "[core] failed to write e2e token file at {}: {err}",
+                        token_path.display()
+                    );
+                } else {
+                    log::debug!(
+                        "[core] wrote e2e token file at {} (debug build only)",
+                        token_path.display()
+                    );
+                }
+            }
+            log::info!("[core] spawning embedded in-process core server on port {port}");
+            // The shared desktop host boot: the `desktop` embed preset,
+            // connected to the TinyHumans backend (transport, hosted
+            // proxies, Jev ranker), the on-disk session store, every
+            // background service, then serving on a duplicate of the held
+            // listener and `ready_tx` once it accepts.
+            //
+            // One embed runtime per process: the runtime this task
+            // builds is dropped when the task ends, which is what
+            // frees the slot for the next spawn. Every path that
+            // replaces this task (`shutdown`, `abort_task`) therefore
+            // waits for the old future to be dropped first.
+            let options = openhuman_rpc::host::DesktopOptions {
+                host: None,
+                port: Some(port),
+                socketio: true,
+                rpc_token: Some(self.rpc_token.clone()),
+            };
+            log::debug!("[core] host::desktop options={options:?}");
+            let task = tokio::spawn(async move {
+                openhuman_rpc::host::desktop(options, Some(listener), shutdown_token, ready_tx)
+                    .await
+            });
+            *guard = Some(task);
+        }
+
+        self.wait_until_ready(ready_rx).await
     }
 
-    pub(crate) fn apply_embedded_ready_signal(
-        &self,
-        ready: openhuman_rpc::host::EmbeddedReadySignal,
-    ) {
-        *self.active_port.write() = ready.port;
-        std::env::set_var("OPENHUMAN_CORE_RPC_URL", self.rpc_url());
-        if let Some(preferred) = ready.fallback_from {
-            let message = format!("port_fallback_engaged: {preferred} -> {}", ready.port);
+    /// Bind the core's listener on the preferred port, taking it over from a
+    /// stale OpenHuman core when possible and otherwise falling back to a
+    /// nearby port, then hold it and publish the endpoint.
+    pub(crate) async fn bind_listener(&self) -> Result<(Arc<std::net::TcpListener>, u16), String> {
+        use openhuman_rpc::server::listen_port::{
+            pick_listen_port_for_host_with, OccupiedByCore, PickListenPortError,
+        };
+        let preferred = self.preferred_port;
+        let picked =
+            match pick_listen_port_for_host_with(CORE_HOST, preferred, OccupiedByCore::Takeover)
+                .await
+            {
+                Err(PickListenPortError::WouldTakeOver { fingerprint, .. }) => {
+                    log::warn!(
+                        "[core] port {preferred} is held by {fingerprint}; taking it over"
+                    );
+                    if let Err(err) = self.takeover_stale_listener().await {
+                        log::warn!(
+                            "[core] could not take over port {preferred} ({err}); using a fallback port"
+                        );
+                    }
+                    pick_listen_port_for_host_with(CORE_HOST, preferred, OccupiedByCore::Fallback)
+                        .await
+                }
+                picked => picked,
+            }
+            .map_err(|err| format!("could not bind the core RPC listener: {err}"))?;
+        let port = picked.port;
+        let listener = Arc::new(picked.listener.into_std().map_err(|err| {
+            format!("could not hold the core RPC listener on port {port}: {err}")
+        })?);
+        if let Some(preferred) = picked.fallback_from {
+            let message = format!("port_fallback_engaged: {preferred} -> {port}");
             log::warn!("[core] {message}");
             sentry::add_breadcrumb(sentry::Breadcrumb {
                 category: Some("core.port".to_string()),
@@ -494,11 +323,97 @@ impl CoreProcessHandle {
             });
             *self.last_port_fallback.write() = Some(PortFallbackNotice {
                 preferred_port: preferred,
-                chosen_port: ready.port,
+                chosen_port: port,
             });
-        } else {
-            *self.last_port_fallback.write() = None;
         }
+        self.publish(Binding {
+            port,
+            listener: Some(Arc::clone(&listener)),
+        });
+        Ok((listener, port))
+    }
+
+    fn publish(&self, binding: Binding) {
+        log::info!("[core] rpc endpoint is {}", rpc_url_for(binding.port));
+        *self.binding.write() = Some(binding);
+        *CURRENT_ENDPOINT.write() = self.rpc_endpoint();
+    }
+
+    fn release_listener(&self) {
+        if let Some(binding) = self.binding.write().take() {
+            log::info!(
+                "[core] releasing the core RPC listener on port {}",
+                binding.port
+            );
+            *CURRENT_ENDPOINT.write() = None;
+        }
+    }
+
+    /// Wait for the spawned task's ready signal. Ends early when the task
+    /// exits or a `shutdown` takes it; on timeout the task is aborted and the
+    /// listener kept.
+    async fn wait_until_ready(
+        &self,
+        mut ready_rx: tokio::sync::oneshot::Receiver<openhuman_rpc::host::EmbeddedReadySignal>,
+    ) -> Result<(), String> {
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(CORE_READY_TIMEOUT_MS);
+        let mut signal_closed = false;
+        loop {
+            let mut ready = None;
+            tokio::select! {
+                signal = &mut ready_rx, if !signal_closed => match signal {
+                    Ok(signal) => ready = Some(signal),
+                    Err(_) => signal_closed = true,
+                },
+                _ = tokio::time::sleep(Duration::from_millis(CORE_READY_POLL_MS)) => {}
+            }
+
+            let mut guard = self.task.lock().await;
+            let Some(task) = guard.as_ref() else {
+                return Err("core start ended by a shutdown before the core became ready".into());
+            };
+            if let Some(ready) = ready {
+                drop(guard);
+                self.apply_embedded_ready_signal(ready);
+                return Ok(());
+            }
+            if task.is_finished() {
+                let task = guard.take().expect("checked is_some");
+                drop(guard);
+                return Err(match task.await {
+                    Ok(Ok(())) => "in-process core server exited before becoming ready".to_string(),
+                    Ok(Err(err)) => {
+                        format!("in-process core server exited before becoming ready: {err}")
+                    }
+                    Err(err) => format!("in-process core server task failed before ready: {err}"),
+                });
+            }
+            drop(guard);
+            if tokio::time::Instant::now() >= deadline {
+                return Err(self.cleanup_startup_timeout().await);
+            }
+        }
+    }
+
+    async fn cleanup_startup_timeout(&self) -> String {
+        let port = self.bound_port();
+        log::error!(
+            "[core] startup timed out after {CORE_READY_TIMEOUT_MS}ms (port={port:?}); \
+             aborting embedded startup task before retry"
+        );
+        self.cancel_shutdown_token(" after startup timeout").await;
+        self.abort_task(" after startup timeout", true).await;
+        format!(
+            "core process did not become ready within {CORE_READY_TIMEOUT_MS}ms (port={port:?})"
+        )
+    }
+
+    pub(crate) fn apply_embedded_ready_signal(
+        &self,
+        ready: openhuman_rpc::host::EmbeddedReadySignal,
+    ) {
+        self.task_ready.store(true, Ordering::SeqCst);
+        log::info!("[core] core rpc became ready on port {}", ready.port);
     }
 
     /// Identify the OS pid currently bound to our port and terminate it,
@@ -517,9 +432,6 @@ impl CoreProcessHandle {
         };
         let self_pid = std::process::id();
         if pid == self_pid {
-            // Defensive — `ensure_running` checks the port before spawning,
-            // so this branch should be unreachable. If it ever hits, killing
-            // ourselves would be catastrophic.
             return Err(format!(
                 "stale-listener pid {pid} matches the Tauri host pid; refusing to self-terminate"
             ));
@@ -588,42 +500,12 @@ impl CoreProcessHandle {
         Ok(())
     }
 
-    /// Restart the embedded core to pick up updated macOS permission grants.
-    ///
-    /// macOS caches permission state per-process; restarting forces a fresh
-    /// read. If something else is bound to the port (e.g. a manual
-    /// `openhuman-core run` harness) we surface that instead of looping.
-    ///
-    /// Issue: <https://github.com/tinyhumansai/openhuman/issues/133>
+    /// Restart the embedded core on the port the shell already holds, e.g. to
+    /// pick up updated macOS permission grants (macOS caches permission state
+    /// per process).
     pub async fn restart(&self) -> Result<(), String> {
-        log::info!("[core] restarting embedded core server for permission refresh");
-
-        let had_managed_task = {
-            let guard = self.task.lock().await;
-            guard.is_some()
-        };
-
+        log::info!("[core] restarting embedded core server");
         self.shutdown().await;
-        if !had_managed_task {
-            log::debug!(
-                "[core] restart: no managed embedded task was running; ensure_running will resolve ownership/fallback"
-            );
-        }
-
-        const POLL_MS: u64 = 50;
-        const MAX_WAIT_MS: u64 = 10_000;
-        let mut waited_ms: u64 = 0;
-        while self.is_rpc_port_open().await {
-            if waited_ms >= MAX_WAIT_MS {
-                return Err(format!(
-                    "Core RPC port {} did not become free after stopping the embedded server.",
-                    self.port()
-                ));
-            }
-            tokio::time::sleep(Duration::from_millis(POLL_MS)).await;
-            waited_ms += POLL_MS;
-        }
-
         let result = self.ensure_running().await;
         match &result {
             Ok(()) => log::info!("[core] restart: embedded core ready after restart"),
@@ -647,6 +529,7 @@ impl CoreProcessHandle {
             let mut task_guard = self.task.lock().await;
             task_guard.take()
         };
+        self.task_ready.store(false, Ordering::SeqCst);
         let Some(task) = task else {
             return;
         };
@@ -689,12 +572,14 @@ impl CoreProcessHandle {
     }
 
     /// Stop the embedded server task. Safe to call when nothing is running.
+    /// The listener stays held, so the endpoint stays valid for the next start.
     pub async fn shutdown(&self) {
         self.cancel_shutdown_token("").await;
         let task = {
             let mut task_guard = self.task.lock().await;
             task_guard.take()
         };
+        self.task_ready.store(false, Ordering::SeqCst);
         let Some(mut task) = task else {
             return;
         };
@@ -730,10 +615,12 @@ impl CoreProcessHandle {
     /// would drop them on every normal quit. The wait is the same shape as the gateway
     /// shutdown beside it: short, bounded, and worth the last moment of the
     /// UI thread. A server that does not finish in time is aborted as before.
+    /// The listener is released and the endpoint withdrawn.
     pub async fn send_terminate_signal(&self) {
         self.cancel_shutdown_token(" on app shutdown").await;
         self.drain_task_briefly().await;
         self.abort_task(" on app shutdown", false).await;
+        self.release_listener();
     }
 
     /// Wait a bounded moment for the server task to finish on its own after
@@ -808,7 +695,7 @@ impl CoreProcessHandle {
 
         match self.ensure_running().await {
             Ok(()) => {
-                let new_port = self.port();
+                let new_port = self.bound_port().unwrap_or(self.preferred_port);
                 log::info!(
                     "[core_process] recover_port_conflict: recovery succeeded, core on port {new_port}"
                 );
@@ -905,7 +792,7 @@ impl CoreProcessHandle {
 
         match self.ensure_running().await {
             Ok(()) => {
-                let new_port = self.port();
+                let new_port = self.bound_port().unwrap_or(self.preferred_port);
                 log::info!(
                     "[core_process] force_quit_port_owner: core recovered on port {new_port}"
                 );
@@ -951,92 +838,6 @@ async fn is_port_open(port: u16) -> bool {
         .await,
         Ok(Ok(_))
     )
-}
-
-/// What is currently listening on the core RPC port.
-#[derive(Debug)]
-enum ListenerKind {
-    /// `GET /` returned a JSON body with `"name": "openhuman"` — i.e. a
-    /// stale OpenHuman core process from a previous build/session.
-    OpenHuman,
-    /// Either the listener didn't speak HTTP, didn't respond, or returned
-    /// a body that doesn't identify as openhuman.
-    Unknown { reason: String },
-}
-
-/// Probe `GET http://127.0.0.1:<port>/` to fingerprint the listener.
-/// Unauthenticated — the core's root handler does not require a token.
-async fn identify_listener(port: u16) -> ListenerKind {
-    let url = format!("http://127.0.0.1:{port}/");
-    let client = match reqwest::Client::builder()
-        .timeout(Duration::from_millis(750))
-        .build()
-    {
-        Ok(c) => c,
-        Err(e) => {
-            return ListenerKind::Unknown {
-                reason: format!("reqwest client build failed: {e}"),
-            };
-        }
-    };
-    let resp = match client.get(&url).send().await {
-        Ok(r) => r,
-        Err(e) => {
-            return ListenerKind::Unknown {
-                reason: format!("probe GET / failed: {e}"),
-            };
-        }
-    };
-    if !resp.status().is_success() {
-        return ListenerKind::Unknown {
-            reason: format!("probe GET / returned status {}", resp.status()),
-        };
-    }
-    let body = match resp.text().await {
-        Ok(b) => b,
-        Err(e) => {
-            return ListenerKind::Unknown {
-                reason: format!("probe GET / body read failed: {e}"),
-            };
-        }
-    };
-    if is_openhuman_root_body(&body) {
-        log::info!("[core] listener on port {port} identified as openhuman core");
-        ListenerKind::OpenHuman
-    } else {
-        let preview: String = body.chars().take(80).collect();
-        ListenerKind::Unknown {
-            reason: format!("probe GET / body did not identify as openhuman ({preview:?})"),
-        }
-    }
-}
-
-/// Pure parse of the root-handler JSON. Public-by-test so the fingerprinting
-/// logic stays unit-testable without standing up an HTTP server.
-fn is_openhuman_root_body(body: &str) -> bool {
-    let value: serde_json::Value = match serde_json::from_str(body) {
-        Ok(v) => v,
-        Err(_) => return false,
-    };
-    value
-        .get("name")
-        .and_then(|v| v.as_str())
-        .map(|s| s == "openhuman")
-        .unwrap_or(false)
-}
-
-/// Returns true when a port conflict is deterministic environment state, not
-/// a high-signal unknown squatter worth sending to Sentry at error level.
-fn is_expected_port_clash(reason: &str) -> bool {
-    let reason = reason.to_ascii_lowercase();
-    reason.contains("error sending request for url")
-        || reason.contains("connection refused")
-        || reason.contains("returned status 404")
-        || reason.contains("returned status 200")
-        || reason.contains("body did not identify as openhuman")
-        || reason.contains("already in use by another process")
-        || reason.contains("os error 10013")
-        || reason.contains("wsaeacces")
 }
 
 #[cfg(unix)]

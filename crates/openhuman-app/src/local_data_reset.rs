@@ -297,7 +297,6 @@ fn schedule_reboot_delete_or_describe(
 /// `reset_local_data` and issue #4950. Passing `null` preserves the legacy
 /// marker-based resolution for pre-login recovery.
 async fn fetch_data_paths(user_id: Option<String>) -> Result<ResolvedDataPaths, String> {
-    let url = crate::core_rpc::core_rpc_url_value();
     // Only include `user_id` when present so the pre-login recovery path sends
     // the exact same empty `params: {}` it always has (marker-based resolution).
     let mut params = serde_json::Map::new();
@@ -313,7 +312,7 @@ async fn fetch_data_paths(user_id: Option<String>) -> Result<ResolvedDataPaths, 
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e| format!("config_get_data_paths client build failed: {e}"))?;
-    let req = crate::core_rpc::apply_auth(client.post(&url))?;
+    let req = crate::core_rpc::local_rpc_post(&client)?;
     let res = req
         .json(&body)
         .send()

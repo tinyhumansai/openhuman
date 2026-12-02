@@ -6,20 +6,14 @@ pub(crate) use openhuman_rpc::{
     bearer_header as relay_bearer_header, redact_url_for_log, HttpRpcResponse as RelayHttpResponse,
 };
 
-const CORE_RPC_URL_ENV: &str = "OPENHUMAN_CORE_RPC_URL";
-pub(crate) fn core_rpc_url_value() -> String {
-    std::env::var(CORE_RPC_URL_ENV).unwrap_or_else(|_| {
-        format!(
-            "http://127.0.0.1:{}/rpc",
-            crate::core_process::default_core_port()
-        )
-    })
-}
-
-pub(crate) fn apply_auth(builder: RequestBuilder) -> Result<RequestBuilder, String> {
-    let token = crate::core_process::current_rpc_token()
-        .ok_or_else(|| "core RPC token is not initialized".to_string())?;
-    Ok(builder.header("Authorization", format!("Bearer {token}")))
+/// A POST to the embedded core's `/rpc` carrying its bearer. Fails while the
+/// shell does not hold the core's listener.
+pub(crate) fn local_rpc_post(client: &reqwest::Client) -> Result<RequestBuilder, String> {
+    let endpoint = crate::core_process::current_endpoint()
+        .ok_or_else(|| crate::core_process::CORE_NOT_RUNNING.to_string())?;
+    Ok(client
+        .post(&endpoint.url)
+        .header("Authorization", format!("Bearer {}", endpoint.token)))
 }
 
 /// POST a JSON-RPC body to an arbitrary self-hosted runtime URL from the Rust

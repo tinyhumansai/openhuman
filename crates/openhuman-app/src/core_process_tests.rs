@@ -1,7 +1,6 @@
 use super::{
-    current_rpc_token, default_core_port, generate_rpc_token, is_expected_port_clash,
-    is_openhuman_root_body, parse_netstat_pid, parse_ps_comm, parse_tasklist_name,
-    validate_kill_target, CoreProcessHandle, PortOwner, RecoveryOutcome,
+    current_endpoint, default_core_port, generate_rpc_token, parse_netstat_pid, parse_ps_comm,
+    parse_tasklist_name, validate_kill_target, CoreProcessHandle, PortOwner, RecoveryOutcome,
 };
 // lsof is a unix tool, so its parser is only compiled there.
 #[cfg(unix)]
@@ -89,32 +88,31 @@ fn default_core_port_env_and_fallback() {
 }
 
 #[test]
-fn core_process_handle_new_creates_instance() {
-    let handle = CoreProcessHandle::new(9999);
-    assert_eq!(handle.port(), 9999);
-    assert_eq!(handle.rpc_url(), "http://127.0.0.1:9999/rpc");
-}
-
-#[test]
-fn ready_signal_updates_runtime_port_and_fallback_notice() {
+fn endpoint_is_absent_until_the_shell_holds_the_port() {
     let _env_lock = env_lock();
-    let _rpc_url = EnvGuard::unset("OPENHUMAN_CORE_RPC_URL");
-    let handle = CoreProcessHandle::new(7788);
-    handle.apply_embedded_ready_signal(openhuman_rpc::host::EmbeddedReadySignal {
-        port: 7789,
-        fallback_from: Some(7788),
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let port = free_port();
+        let handle = CoreProcessHandle::new(port);
+        assert_eq!(handle.rpc_endpoint(), None);
+
+        handle
+            .bind_listener()
+            .await
+            .expect("hold the core listener");
+        let endpoint = handle
+            .rpc_endpoint()
+            .expect("an endpoint while the port is held");
+        assert_eq!(endpoint.url, format!("http://127.0.0.1:{port}/rpc"));
+        assert_eq!(endpoint.token, *handle.rpc_token);
+        assert_eq!(current_endpoint(), Some(endpoint));
+        assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_err());
+
+        handle.send_terminate_signal().await;
+        assert_eq!(handle.rpc_endpoint(), None);
+        assert_eq!(current_endpoint(), None);
+        assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
     });
-    assert_eq!(handle.port(), 7789);
-    assert_eq!(handle.rpc_url(), "http://127.0.0.1:7789/rpc");
-    let notice = handle
-        .take_last_port_fallback_notice()
-        .expect("fallback notice should be present");
-    assert_eq!(notice.preferred_port, 7788);
-    assert_eq!(notice.chosen_port, 7789);
-    assert!(
-        handle.take_last_port_fallback_notice().is_none(),
-        "fallback notice should be consumed once"
-    );
 }
 
 /// Regression: `ensure_running` must NOT publish the per-launch RPC bearer
@@ -187,7 +185,7 @@ fn ensure_running_preserves_an_inherited_token_without_publishing_its_bearer() {
         let port = listener.local_addr().expect("local addr").port();
         drop(listener);
         let handle = CoreProcessHandle::new(port);
-        assert_ne!(handle.rpc_token(), "inherited-test-token");
+        assert_ne!(handle.rpc_token.as_str(), "inherited-test-token");
         let result = handle.ensure_running().await;
         let inherited_preserved = std::env::var("OPENHUMAN_CORE_TOKEN")
             .is_ok_and(|value| value == "inherited-test-token");
@@ -218,7 +216,7 @@ fn ensure_running_falls_back_for_unknown_listener_on_port() {
         let port = listener.local_addr().expect("local addr").port();
         let handle = CoreProcessHandle::new(port);
         let result = handle.ensure_running().await;
-        let chosen_port = handle.port();
+        let chosen_port = handle.bound_port().expect("a bound port");
         let notice = handle.take_last_port_fallback_notice();
         handle.shutdown().await;
         (result, chosen_port, notice)
@@ -268,7 +266,7 @@ fn ensure_running_falls_back_to_7789_when_7788_is_busy() {
         // Accept any port in the configured fallback range 7789..=7798 — a
         // parallel test or environmental squatter on a single fallback port
         // shouldn't fail the broader contract that fallback recovery works.
-        let chosen = handle.port();
+        let chosen = handle.bound_port().expect("a bound port");
         assert!(
             (7789..=7798).contains(&chosen),
             "with 7788 occupied, core should bind to a fallback in 7789..=7798, got {chosen}"
@@ -310,68 +308,6 @@ fn ensure_running_reuses_unknown_listener_when_override_set() {
         result.is_ok(),
         "override should restore legacy fast-path: {result:?}"
     );
-}
-
-// ---------------------------------------------------------------------------
-// Listener fingerprinting (issue #1130)
-// ---------------------------------------------------------------------------
-
-#[test]
-fn is_openhuman_root_body_matches_canonical_root_response() {
-    // Mirrors the JSON shape produced by `openhuman-rpc/src/server/http/mod.rs::root_handler`.
-    let body = r#"{
-        "name": "openhuman",
-        "ok": true,
-        "endpoints": {"health": "/health", "rpc": "/rpc"}
-    }"#;
-    assert!(is_openhuman_root_body(body));
-}
-
-#[test]
-fn is_openhuman_root_body_rejects_other_services() {
-    assert!(!is_openhuman_root_body(r#"{"name": "something-else"}"#));
-    assert!(!is_openhuman_root_body(r#"{"ok": true}"#));
-    assert!(!is_openhuman_root_body("not json at all"));
-    assert!(!is_openhuman_root_body(""));
-    // Wrong type for `name`.
-    assert!(!is_openhuman_root_body(r#"{"name": 42}"#));
-}
-
-#[test]
-fn expected_port_clash_classifier_matches_benign_probe_shapes() {
-    assert!(is_expected_port_clash(
-        "probe GET / failed: error sending request for url (http://127.0.0.1:7788/)"
-    ));
-    assert!(is_expected_port_clash(
-        "probe GET / failed: connection refused"
-    ));
-    assert!(is_expected_port_clash(
-        "probe GET / returned status 404 Not Found"
-    ));
-    assert!(is_expected_port_clash("probe GET / returned status 200 OK"));
-    assert!(is_expected_port_clash(
-        "probe GET / body did not identify as openhuman (\"hello\")"
-    ));
-}
-
-#[test]
-fn expected_port_clash_classifier_matches_windows_acl_bind_shapes() {
-    assert!(is_expected_port_clash(
-        "Failed to bind to 127.0.0.1:7788: access denied (os error 10013)"
-    ));
-    assert!(is_expected_port_clash(
-        "Failed to bind to 127.0.0.1:7788: WSAEACCES"
-    ));
-}
-
-#[test]
-fn expected_port_clash_classifier_rejects_unknown_probe_shapes() {
-    assert!(!is_expected_port_clash(
-        "probe GET / failed: TLS handshake failed: protocol error"
-    ));
-    assert!(!is_expected_port_clash(
-        "probe GET / body read failed: unexpected eof"
-    ));
 }
 
 #[cfg(unix)]
@@ -592,7 +528,7 @@ fn generate_rpc_token_is_not_constant() {
 #[test]
 fn core_process_handle_new_token_is_valid() {
     let handle = CoreProcessHandle::new(19001);
-    let token = handle.rpc_token();
+    let token = handle.rpc_token.as_str();
     assert_eq!(token.len(), 64, "handle token must be 64 hex chars");
     assert!(
         token.chars().all(|c| c.is_ascii_hexdigit()),
@@ -600,26 +536,14 @@ fn core_process_handle_new_token_is_valid() {
     );
 }
 
-/// `CoreProcessHandle::new()` must NOT publish the token to the global
-/// `CURRENT_RPC_TOKEN`. The global is set only after `ensure_running()`
-/// successfully spawns the embedded server with its in-memory bearer. Advertising the token before spawn would 401 against any process
-/// already listening on the port that never received this token.
+/// `CoreProcessHandle::new()` must not publish an endpoint: one exists only
+/// once the shell holds the core's listener.
 #[test]
-fn new_does_not_publish_global_token() {
+fn new_does_not_publish_global_endpoint() {
     let _env_lock = env_lock();
-    let before = current_rpc_token();
-    let handle = CoreProcessHandle::new(19002);
-    let after = current_rpc_token();
-
-    assert_ne!(
-        after.as_deref(),
-        Some(handle.rpc_token()),
-        "new() must not publish its token to CURRENT_RPC_TOKEN before ensure_running() spawns"
-    );
-    assert_eq!(
-        before, after,
-        "new() must leave CURRENT_RPC_TOKEN unchanged"
-    );
+    let before = current_endpoint();
+    let _handle = CoreProcessHandle::new(19002);
+    assert_eq!(before, current_endpoint());
 }
 
 /// Two handles constructed sequentially must each have a unique token.
@@ -629,8 +553,7 @@ fn each_handle_has_unique_token() {
     let h2 = CoreProcessHandle::new(19004);
 
     assert_ne!(
-        h1.rpc_token(),
-        h2.rpc_token(),
+        h1.rpc_token, h2.rpc_token,
         "each handle must have a unique token"
     );
 }
@@ -666,7 +589,7 @@ fn startup_timeout_cleanup_aborts_task_and_clears_slot() {
             *guard = Some(task);
         }
 
-        let message = handle.cleanup_startup_timeout(false, false, 2).await;
+        let message = handle.cleanup_startup_timeout().await;
 
         // One loose check that the human-readable diagnostic names the failure,
         // instead of pinning six exact substrings of its formatting (plan.md
@@ -844,4 +767,170 @@ fn recover_port_conflict_succeeds_when_port_is_free() {
         outcome.new_port.is_some(),
         "new_port should be set on success"
     );
+}
+
+fn endpoint(handle: &CoreProcessHandle) -> (String, String) {
+    let endpoint = handle.rpc_endpoint().expect("an endpoint");
+    (endpoint.url, endpoint.token)
+}
+
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0")
+        .expect("bind ephemeral port")
+        .local_addr()
+        .expect("local addr")
+        .port()
+}
+
+#[test]
+fn restart_keeps_the_port_bound() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let _workspace = test_workspace();
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let handle = CoreProcessHandle::new(free_port());
+        handle.ensure_running().await.expect("core starts");
+        let before = endpoint(&handle);
+        let port: u16 = before
+            .0
+            .trim_start_matches("http://127.0.0.1:")
+            .trim_end_matches("/rpc")
+            .parse()
+            .expect("port in url");
+
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let prober = tokio::spawn({
+            let stop = stop.clone();
+            async move {
+                let mut bound_elsewhere = 0;
+                while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                    if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+                        bound_elsewhere += 1;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+                bound_elsewhere
+            }
+        });
+        let restarted = handle.restart().await;
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        let bound_elsewhere = prober.await.expect("prober");
+        let after = endpoint(&handle);
+        handle.shutdown().await;
+
+        assert!(restarted.is_ok(), "restart succeeds: {restarted:?}");
+        assert_eq!(
+            bound_elsewhere, 0,
+            "no other socket may bind the core's port"
+        );
+        assert_eq!(after, before, "the endpoint survives a restart");
+    });
+}
+
+#[test]
+fn overlapping_starts_report_only_the_bound_port() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let _workspace = test_workspace();
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let occupant = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind occupant");
+        let preferred = occupant.local_addr().expect("addr").port();
+        let handle = CoreProcessHandle::new(preferred);
+
+        let first = tokio::spawn({
+            let handle = handle.clone();
+            async move { handle.ensure_running().await }
+        });
+        while handle.task.lock().await.is_none() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let second = handle.ensure_running().await;
+        let (url, _) = endpoint(&handle);
+        let first = first.await.expect("first start");
+        handle.shutdown().await;
+
+        assert!(first.is_ok(), "first start: {first:?}");
+        assert!(second.is_ok(), "second start: {second:?}");
+        assert_ne!(
+            url,
+            format!("http://127.0.0.1:{preferred}/rpc"),
+            "a start never reports a port the core does not hold"
+        );
+        drop(occupant);
+    });
+}
+
+#[test]
+fn openhuman_listener_that_cannot_be_taken_over_falls_back() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let _workspace = test_workspace();
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let occupant = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind occupant");
+        let preferred = occupant.local_addr().expect("addr").port();
+        let answering = tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+            let body = r#"{"name":"openhuman"}"#;
+            loop {
+                let Ok((mut stream, _)) = occupant.accept().await else {
+                    return;
+                };
+                let mut request = [0u8; 1024];
+                let _ = stream.read(&mut request).await;
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes()).await;
+            }
+        });
+
+        let handle = CoreProcessHandle::new(preferred);
+        let result = handle.ensure_running().await;
+        let (url, _) = endpoint(&handle);
+        let notice = handle.take_last_port_fallback_notice();
+        handle.shutdown().await;
+        answering.abort();
+
+        assert!(result.is_ok(), "start falls back: {result:?}");
+        assert_ne!(url, format!("http://127.0.0.1:{preferred}/rpc"));
+        assert_eq!(
+            notice.map(|notice| notice.preferred_port),
+            Some(preferred),
+            "the fallback is reported"
+        );
+    });
+}
+
+#[test]
+fn shutdown_during_startup_ends_the_start() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let _workspace = test_workspace();
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let handle = CoreProcessHandle::new(free_port());
+        let start = tokio::spawn({
+            let handle = handle.clone();
+            async move { handle.ensure_running().await }
+        });
+        while handle.task.lock().await.is_none() {
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+        handle.shutdown().await;
+        let result = tokio::time::timeout(std::time::Duration::from_secs(15), start).await;
+
+        let result = result
+            .expect("the start ends soon after the shutdown")
+            .expect("start task");
+        assert!(result.is_err(), "a shut-down start is not reported ready");
+    });
 }

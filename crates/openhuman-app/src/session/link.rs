@@ -23,7 +23,7 @@ impl HttpCoreLink {
 #[async_trait]
 impl CoreLink for HttpCoreLink {
     async fn invoke(&self, method: &str, params: Value) -> Result<Value, String> {
-        let (url, token) = crate::active_rpc_endpoint(&self.desktop).await;
+        let (url, token) = crate::active_rpc_endpoint(&self.desktop).await?;
         let body = openhuman_rpc::request_body(1, method, params).to_string();
         log::debug!(
             "[session][link] {method} -> {}",

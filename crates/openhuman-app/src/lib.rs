@@ -155,7 +155,7 @@ const APP_QUIT_MENU_ID: &str = "app_quit";
 async fn core_rpc_url(
     desktop: tauri::State<'_, core_process::CoreProcessHandle>,
 ) -> Result<String, String> {
-    Ok(active_rpc_endpoint(desktop.inner()).await.0)
+    Ok(active_rpc_endpoint(desktop.inner()).await?.0)
 }
 
 /// Tauri command: return the bearer that must be sent with every core RPC
@@ -169,7 +169,7 @@ async fn core_rpc_url(
 async fn core_rpc_token(
     state: tauri::State<'_, core_process::CoreProcessHandle>,
 ) -> Result<String, String> {
-    Ok(active_rpc_endpoint(state.inner()).await.1)
+    Ok(active_rpc_endpoint(state.inner()).await?.1)
 }
 
 /// The `(url, token)` pair, answered atomically so the two halves can never
@@ -191,7 +191,7 @@ struct CoreRpcEndpoint {
 async fn core_rpc_endpoint(
     state: tauri::State<'_, core_process::CoreProcessHandle>,
 ) -> Result<CoreRpcEndpoint, String> {
-    let (url, token) = active_rpc_endpoint(state.inner()).await;
+    let (url, token) = active_rpc_endpoint(state.inner()).await?;
     Ok(CoreRpcEndpoint { url, token })
 }
 
@@ -199,12 +199,15 @@ async fn core_rpc_endpoint(
 ///
 /// Returned as a pair from one function rather than resolved twice, so the two
 /// commands above cannot answer about different cores — which is the failure
-/// mode that produces a working URL with the wrong bearer.
+/// mode that produces a working URL with the wrong bearer. Fails while the
+/// embedded core is selected and the shell does not hold its listener yet.
 #[cfg(feature = "gateways")]
-async fn active_rpc_endpoint(desktop: &core_process::CoreProcessHandle) -> (String, String) {
-    let active = gateway::registry::current(desktop).await;
+async fn active_rpc_endpoint(
+    desktop: &core_process::CoreProcessHandle,
+) -> Result<(String, String), String> {
+    let active = gateway::registry::current(desktop).await?;
     log::debug!("[auth] core rpc endpoint from gateway {}", active.id);
-    (active.rpc_url, active.token.unwrap_or_default())
+    Ok((active.rpc_url, active.token.unwrap_or_default()))
 }
 
 /// The embedded core's `(url, token)`.
@@ -212,12 +215,14 @@ async fn active_rpc_endpoint(desktop: &core_process::CoreProcessHandle) -> (Stri
 /// The whole gateway surface is compiled out, so there is only ever one core to
 /// answer about.
 #[cfg(not(feature = "gateways"))]
-async fn active_rpc_endpoint(desktop: &core_process::CoreProcessHandle) -> (String, String) {
+async fn active_rpc_endpoint(
+    desktop: &core_process::CoreProcessHandle,
+) -> Result<(String, String), String> {
     log::debug!("[auth] core rpc endpoint from the embedded core");
-    (
-        crate::core_rpc::core_rpc_url_value(),
-        desktop.rpc_token().to_string(),
-    )
+    let endpoint = desktop
+        .rpc_endpoint()
+        .ok_or_else(|| core_process::CORE_NOT_RUNNING.to_string())?;
+    Ok((endpoint.url, endpoint.token))
 }
 
 #[tauri::command]
@@ -2670,7 +2675,6 @@ pub fn run() {
 
             let core_handle =
                 core_process::CoreProcessHandle::new(core_process::default_core_port());
-            std::env::set_var("OPENHUMAN_CORE_RPC_URL", core_handle.rpc_url());
 
             // Cookie databases are implementation-private in the native
             // WebView runtime and are deliberately not exposed to the core.

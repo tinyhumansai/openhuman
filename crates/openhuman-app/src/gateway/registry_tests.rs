@@ -28,17 +28,36 @@ fn unreachable() -> Gateway {
     }
 }
 
-#[tokio::test]
-async fn before_anything_is_activated_rpc_goes_to_the_core_in_this_process() {
-    // The state at launch, and the state after a failed activation. There is
-    // always a working answer because this core is always reachable.
-    let desktop = crate::core_process::CoreProcessHandle::new(7788);
+#[test]
+fn rpc_goes_to_the_core_in_this_process_once_it_holds_its_port() {
+    let _env_lock = crate::test_env::env_lock();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    runtime.block_on(async {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .expect("free port")
+            .port();
+        let desktop = crate::core_process::CoreProcessHandle::new(port);
+        assert_eq!(
+            registry::current(&desktop).await.err().as_deref(),
+            Some(crate::core_process::CORE_NOT_RUNNING)
+        );
 
-    let active = registry::current(&desktop).await;
+        desktop
+            .bind_listener()
+            .await
+            .expect("hold the core listener");
+        let active = registry::current(&desktop).await.expect("an endpoint");
+        let endpoint = desktop.rpc_endpoint().expect("an endpoint");
+        desktop.send_terminate_signal().await;
 
-    assert_eq!(active.id, DESKTOP_ID);
-    assert_eq!(active.rpc_url, desktop.rpc_url());
-    assert_eq!(active.token.as_deref(), Some(desktop.rpc_token()));
+        assert_eq!(active.id, DESKTOP_ID);
+        assert_eq!(active.rpc_url, endpoint.url);
+        assert_eq!(active.token, Some(endpoint.token));
+    });
 }
 
 #[tokio::test]
@@ -64,7 +83,10 @@ async fn a_failed_activation_leaves_rpc_pointing_somewhere_that_works() {
 
     assert!(outcome.is_err(), "example.invalid must not activate");
     let after = registry::current(&desktop).await;
-    assert_eq!(after.rpc_url, before.rpc_url);
+    assert_eq!(
+        after.map(|active| active.rpc_url),
+        before.map(|active| active.rpc_url)
+    );
 }
 
 #[test]

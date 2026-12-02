@@ -194,14 +194,13 @@ fn chat_allowed(chat_id: &str, allowed: &[String]) -> bool {
 /// - `Err(_)` on transport or parse errors (caller should retry next tick)
 #[cfg(target_os = "macos")]
 async fn fetch_imessage_gate() -> anyhow::Result<Option<Vec<String>>> {
-    let url = crate::core_rpc::core_rpc_url_value();
     let body = json!({
         "jsonrpc": "2.0",
         "id": 1,
         "method": "openhuman.config_get",
         "params": {}
     });
-    let req = crate::core_rpc::apply_auth(http_client().post(&url)).map_err(anyhow::Error::msg)?;
+    let req = crate::core_rpc::local_rpc_post(http_client()).map_err(anyhow::Error::msg)?;
     let res = req.json(&body).send().await?;
     if !res.status().is_success() {
         anyhow::bail!("config_get http {}", res.status());
@@ -422,7 +421,6 @@ fn message_body(m: &chatdb::Message) -> String {
 #[cfg(target_os = "macos")]
 async fn ingest_group(_account_id: &str, key: &str, transcript: String) -> anyhow::Result<()> {
     let (chat_id, day) = key.split_once(':').unwrap_or((key, ""));
-    let url = crate::core_rpc::core_rpc_url_value();
 
     let body = json!({
         "jsonrpc": "2.0",
@@ -435,7 +433,7 @@ async fn ingest_group(_account_id: &str, key: &str, transcript: String) -> anyho
         }
     });
 
-    let req = crate::core_rpc::apply_auth(http_client().post(&url)).map_err(anyhow::Error::msg)?;
+    let req = crate::core_rpc::local_rpc_post(http_client()).map_err(anyhow::Error::msg)?;
     let res = req.json(&body).send().await?;
 
     if !res.status().is_success() {
