@@ -18,8 +18,9 @@ use tinytools::Tool;
 
 pub(super) fn approval_resolution_without_gate(
     state: Option<crate::security::approval::gate::ApprovalGateBootState>,
+    origin_requires_approval: bool,
 ) -> ApprovalResolution {
-    if state.is_some_and(|state| state.disabled_by_env) {
+    if !origin_requires_approval && state.is_some_and(|state| state.disabled_by_env) {
         ApprovalResolution::Allow { ticket: None }
     } else {
         ApprovalResolution::Deny {
@@ -190,8 +191,12 @@ impl ApprovalResolver<crate::agent::tinyagents::host::OpenHumanRunContext>
         call: &TaToolCall,
     ) -> ApprovalResolution {
         let Some(gate) = ApprovalGate::try_global() else {
-            let resolution =
-                approval_resolution_without_gate(crate::security::approval::gate::try_boot_state());
+            let resolution = approval_resolution_without_gate(
+                crate::security::approval::gate::try_boot_state(),
+                crate::agent::tinyagents::host::security_gate::origin_requires_approval(
+                    &ctx.data.dispatch_ctx(),
+                ),
+            );
             if matches!(resolution, ApprovalResolution::Allow { .. }) {
                 tracing::info!(
                     tool = %call.name,
