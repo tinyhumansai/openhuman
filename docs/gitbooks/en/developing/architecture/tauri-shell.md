@@ -32,7 +32,7 @@ The shell is one of three hosts on top of a strict crate chain, and
 
 | Shell code | Goes through |
 | --- | --- |
-| Embedded server (`core_process.rs`) | `openhuman_rpc::host::desktop(DesktopOptions { port, rpc_token, .. }, shutdown, ready_tx)` |
+| Embedded server (`core_process.rs`) | `openhuman_rpc::host::desktop(DesktopOptions { rpc_token, .. }, listener, shutdown, ready_tx)` |
 | `OpenHuman core …` / `mcp` subcommands (`lib.rs::run_core_from_args`) | `openhuman_rpc::host::cli(args)` |
 | Tauri async runtime sizing (`lib.rs::run`) | `openhuman_rpc::embed::process::tokio_runtime()` |
 | Sentry client (`lib.rs::run`) | `openhuman_rpc::embed::process::sentry::client_options` (the shared `before_send` chain; fallback user id from `session::peek_user_id`) |
@@ -122,7 +122,7 @@ React (fetch)
 
 The renderer talks to the local core directly over HTTP: `app/src/services/coreRpcClient.ts` invokes `core_rpc_url` / `core_rpc_token` once, then issues plain `fetch()` calls. The `relay_http_rpc` Tauri command is a host-side fallback used only when the RPC URL is not a trustworthy origin for the secure `tauri://localhost` webview (for example a self-hosted runtime on a LAN IP, blocked as mixed content). In that case the Rust host delegates to `openhuman_rpc::post_json_rpc` from the shared `crates/openhuman-rpc` crate (feature `http-client`): 30 s timeout, redirects disabled when a bearer is present, status + body mirrored back verbatim as `HttpRpcResponse`. The shell adds only the gateway transport guard (`validate_remote_transport`, feature `gateways`) before delegating.
 
-`CoreProcessHandle` in `core_process.rs` owns the embedded server task (started via `openhuman_rpc::host::desktop` with a per-launch random bearer token) and handles stale-listener/port-conflict recovery.
+`CoreProcessHandle` in `core_process.rs` owns the core's loopback listener and the embedded server task (started via `openhuman_rpc::host::desktop` with a per-launch random bearer token), and handles stale-listener/port-conflict recovery. The shell holds the listener for the life of the app and publishes the RPC endpoint only while it does, so before the core has started the endpoint commands return an error.
 
 ### Window and tray behavior
 
@@ -319,11 +319,12 @@ The Tauri crate does not embed a duplicate Socket.io server or Telegram client; 
 ### `CoreProcessHandle` (`core_process.rs`)
 
 - Runs the core's HTTP/JSON-RPC server as a tokio task inside the Tauri host via `openhuman_rpc::host::desktop`: no sidecar binary. The runtime the task builds is dropped when the task ends; `shutdown` and the startup-timeout abort wait for that before a respawn, because a process holds one embed runtime at a time.
-- Generates a per-launch 256-bit hex bearer token (`generate_rpc_token`) and hands it to the embedded server; the renderer reads it via the `core_rpc_token` command.
-- Stale-listener policy: if the core port is already occupied, probes whether the listener is an old OpenHuman core (terminate + respawn) or something foreign (surface the conflict). `OPENHUMAN_CORE_REUSE_EXISTING=1` opts back into attach-to-existing for debugging.
+- Generates a per-launch 256-bit hex bearer token (`generate_rpc_token`) and hands it to the embedded server; the renderer reads it via the `core_rpc_endpoint` command.
+- Binds the core's loopback listener itself on the first start and holds it until the app exits. Each embedded server accepts on a duplicate of that socket, so a restart (`restart_core_process`, a data reset) never frees the port and the core keeps its port for the whole launch. The URL and bearer are published only while the listener is held.
+- Stale-listener policy: if the preferred port is held by an old OpenHuman core, it is terminated and the port reused; if it cannot be terminated or the occupant is something else, the listener falls back to a nearby port (7789-7798) and the shell shows a notice. `OPENHUMAN_CORE_REUSE_EXISTING=1` attaches to an existing listener instead, for debugging.
 - Managed as Tauri state in `lib.rs` (`app.manage(core_handle)`).
 
 ### `core_rpc` (`core_rpc.rs`)
 
-- Shared auth helpers for host-side calls to the local core (URL from `OPENHUMAN_CORE_RPC_URL` or the default port; bearer from `core_process::current_rpc_token`).
+- `local_rpc_post` for host-side calls to the local core: the URL and bearer come together from `core_process::current_endpoint`, and the call fails while the core's listener is not held.
 - `relay_http_rpc` Tauri command: a thin wrapper over `openhuman_rpc::post_json_rpc` (`crates/openhuman-rpc`, feature `http-client`) for self-hosted runtimes on non-trustworthy origins; `bearer_header`, `redact_url_for_log` and `HttpRpcResponse` are re-exported from that crate (see [Core RPC and diagnostics](#core-rpc-and-diagnostics)).

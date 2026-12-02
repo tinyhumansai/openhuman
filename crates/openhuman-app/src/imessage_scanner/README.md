@@ -52,9 +52,9 @@ nanoseconds since 2001-01-01; `apple_ns_to_unix` and
 `local_day_bounds_apple_ns` convert them and compute local-day boundaries.
 
 Both RPC calls go to the embedded core over HTTP, using
-`core_rpc::core_rpc_url_value` and `core_rpc::apply_auth` with one shared
-`reqwest::Client` (10 s timeout). A JSON-RPC error inside a 200 response (for
-example memory turned off) counts as a failed group.
+`core_rpc::local_rpc_post` with one shared `reqwest::Client` (10 s timeout).
+A JSON-RPC error inside a 200 response (for example memory turned off) counts
+as a failed group.
 
 ## Layout
 
@@ -84,10 +84,10 @@ example memory turned off) counts as a failed group.
 
 ## Gotchas
 
-- The scanner always talks to the embedded core through
-  `OPENHUMAN_CORE_RPC_URL`, not the active gateway. If the embedded core is not
-  running (for example a remote gateway is in use), `apply_auth` fails with
-  "core RPC token is not initialized" and the tick is skipped at debug level.
+- The scanner always talks to the embedded core, not the active gateway. If
+  the embedded core is not running (for example a remote gateway is in use),
+  `local_rpc_post` fails with "core is not running yet" and the tick is
+  skipped at debug level.
 - `lib.rs` stops the scanner during exit teardown (`shutdown_imessage_scanner`)
   so the task does not outlive the core.
 - The allowlist match is exact (case-insensitive, trimmed) against
