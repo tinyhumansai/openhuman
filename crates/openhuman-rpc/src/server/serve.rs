@@ -323,7 +323,7 @@ async fn pick_listener(
     // Safety check: refuse to bind on a non-loopback address without an
     // explicit operator-supplied RPC token. Without this, the entire RPC
     // surface (tool execution, file access, credentials) is unauthenticated
-    // and reachable from the network. See issue #1919. The self-generated
+    // and reachable from the network. The self-generated
     // {workspace}/core.token does NOT count — remote clients cannot read it,
     // so treating it as "explicit" would be fail-open.
     if super::public_bind::is_public_bind(&resolved_host) && !runtime.has_operator_token() {
@@ -350,8 +350,8 @@ async fn pick_listener(
 
     let preferred_port = resolved_port;
     let host = resolved_host;
-    // The desktop shell hands in `ready_tx` and owns the stale-listener
-    // takeover (#1130) for its own leftover core. A headless `serve` has
+    // An embedded server asks its host for the stale-listener takeover of
+    // its own leftover core. A headless `serve` has
     // nothing to take over: another live core on the port (the desktop
     // app's, another checkout's) is a neighbour, so move to a free port.
     let occupied_by_core = if embedded {
