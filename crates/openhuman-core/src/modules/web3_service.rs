@@ -14,7 +14,14 @@ use tinywallet_bus::wire::{
 };
 
 use crate::config::Config;
+use crate::security::approval::ApprovalGate;
+use crate::web3::wallet::ledger::SpendLedger;
+use crate::web3::wallet::policy::{wall_clock_ms, ExecutionOrigin, POLICY_REFUSED_PREFIX};
 
+use super::web3_execution::{
+    approve, execution_refusal, finish_attempt, ledger_unavailable, record_refusal,
+    reserve_attempt, PreparedQuote,
+};
 use super::{wallet, wallet_host};
 
 struct Web3Service {
@@ -22,7 +29,7 @@ struct Web3Service {
     accounts: tinywallet_bus::wire::WalletAccountsResponse,
     configuration: Web3ConfigureRequest,
     response: Web3ConfigureResponse,
-    quotes: HashMap<String, Web3QuoteResponse>,
+    quotes: HashMap<String, PreparedQuote>,
 }
 
 static WEB3_SERVICE: OnceLock<tokio::sync::Mutex<Option<Web3Service>>> = OnceLock::new();
@@ -197,14 +204,18 @@ pub(crate) async fn quote(
         Web3QuoteRequest {
             service: service_handle,
             owner,
-            params,
+            params: params.clone(),
         },
     )
     .await?;
     if let Some(current) = active.as_mut() {
-        current
-            .quotes
-            .insert(response.quote_id.clone(), response.clone());
+        current.quotes.insert(
+            response.quote_id.clone(),
+            PreparedQuote {
+                request: params,
+                response: response.clone(),
+            },
+        );
     }
     Ok(response)
 }
@@ -219,19 +230,63 @@ pub(crate) async fn routes(
     wallet::call(config, methods::WEB3_ROUTES, ()).await
 }
 
-/// Execute one explicitly confirmed quote using its module-declared signer chain.
+/// Execute one confirmed quote for `origin`, asking a person first when an agent is the caller.
 pub(crate) async fn execute(
     ctx: &DispatchCtx,
     config: &Config,
     owner: Option<QuoteOwner>,
     quote_id: String,
     confirmed: bool,
+    origin: ExecutionOrigin,
 ) -> Result<serde_json::Value, wallet::WalletCallError> {
     if !confirmed {
         return Err(wallet::WalletCallError::InvalidInput(
             "Web3 execution requires confirmed: true".into(),
         ));
     }
+    if let Some(refused) = execution_refusal(&origin) {
+        tracing::info!(
+            origin = origin.class(),
+            "[modules:web3] execute refused for this origin"
+        );
+        return Err(wallet::WalletCallError::InvalidInput(refused.to_string()));
+    }
+    let ledger = SpendLedger::open(&config.workspace_dir).map_err(ledger_unavailable)?;
+    let approved = if matches!(origin, ExecutionOrigin::Agent { .. }) {
+        let (prepared, own_addresses) = {
+            let mut active = service().lock().await;
+            ensure_service(ctx, config, &mut active).await?;
+            let current = active.as_ref().expect("ensure_service installs a handle");
+            let prepared = current.quotes.get(&quote_id).cloned().ok_or_else(|| {
+                wallet::WalletCallError::InvalidInput("prepared Web3 quote is unavailable".into())
+            })?;
+            let own_addresses: Vec<String> = current
+                .accounts
+                .accounts
+                .iter()
+                .map(|account| account.address.clone())
+                .collect();
+            (prepared, own_addresses)
+        };
+        tracing::debug!(
+            quote_id = %quote_id,
+            origin = origin.class(),
+            "[modules:web3] asking for approval of an agent execute"
+        );
+        if let Err(error) = approve(
+            ApprovalGate::try_global().as_deref(),
+            &prepared,
+            &own_addresses,
+        )
+        .await
+        {
+            record_refusal(&ledger, &origin, &prepared, &error);
+            return Err(error);
+        }
+        Some(prepared)
+    } else {
+        None
+    };
     let mut active = service().lock().await;
     ensure_service(ctx, config, &mut active).await?;
     let service_handle = active
@@ -240,14 +295,52 @@ pub(crate) async fn execute(
         .response
         .service
         .clone();
-    let quote = active
+    let stored = active
         .as_ref()
         .and_then(|active| active.quotes.get(&quote_id))
-        .cloned()
-        .ok_or_else(|| {
-            wallet::WalletCallError::InvalidInput("prepared Web3 quote is unavailable".into())
-        })?;
-    let chain = match quote.signing_chain {
+        .cloned();
+    let prepared = match (stored, approved) {
+        (Some(stored), Some(approved)) if stored != approved => {
+            return Err(wallet::WalletCallError::InvalidInput(format!(
+                "{POLICY_REFUSED_PREFIX} quote {quote_id} changed after it was approved; \
+                 prepare and approve a new quote"
+            )));
+        }
+        (None, Some(_)) => {
+            return Err(wallet::WalletCallError::InvalidInput(format!(
+                "{POLICY_REFUSED_PREFIX} quote {quote_id} is no longer available after it was \
+                 approved; prepare and approve a new quote"
+            )));
+        }
+        (Some(stored), _) => stored,
+        (None, None) => {
+            return Err(wallet::WalletCallError::InvalidInput(
+                "prepared Web3 quote is unavailable".into(),
+            ));
+        }
+    };
+    let mut secret = signing_secret(ctx, config, prepared.response.signing_chain).await?;
+    let record = match reserve_attempt(&ledger, &origin, &prepared, wall_clock_ms()) {
+        Ok(record) => record,
+        Err(error) => {
+            zeroize::Zeroize::zeroize(&mut secret.mnemonic);
+            return Err(error);
+        }
+    };
+    active
+        .as_mut()
+        .map(|active| active.quotes.remove(&quote_id));
+    let result = sign_and_broadcast(config, service_handle, owner, prepared.response, secret).await;
+    finish_attempt(&ledger, record, &result);
+    result
+}
+
+async fn signing_secret(
+    ctx: &DispatchCtx,
+    config: &Config,
+    signing_chain: WalletChain,
+) -> Result<tinywallet_bus::wire::SecretMaterial, wallet::WalletCallError> {
+    let chain = match signing_chain {
         WalletChain::Evm => crate::web3::wallet::WalletChain::Evm,
         WalletChain::Btc => crate::web3::wallet::WalletChain::Btc,
         WalletChain::Solana => crate::web3::wallet::WalletChain::Solana,
@@ -260,16 +353,27 @@ pub(crate) async fn execute(
         .await
         .map_err(|error| wallet::WalletCallError::Failed(error.to_string()))?
         .value;
+    Ok(tinywallet_bus::wire::SecretMaterial {
+        mnemonic,
+        derivation_path: stored.derivation_path,
+        chain: signing_chain.to_chain(),
+    })
+}
+
+async fn sign_and_broadcast(
+    config: &Config,
+    service: tinywallet_bus::wire::Web3ServiceHandle,
+    owner: Option<QuoteOwner>,
+    quote: Web3QuoteResponse,
+    secret: tinywallet_bus::wire::SecretMaterial,
+) -> Result<serde_json::Value, wallet::WalletCallError> {
+    let quote_id = quote.quote_id.clone();
     let mut request = Web3ExecuteRequest {
-        service: service_handle,
+        service,
         owner,
         quote_id: quote_id.clone(),
-        confirmed,
-        secret: tinywallet_bus::wire::SecretMaterial {
-            mnemonic,
-            derivation_path: stored.derivation_path,
-            chain: quote.signing_chain.to_chain(),
-        },
+        confirmed: true,
+        secret,
     };
     let result = wallet_host::with_confirmed_execution(
         wallet_host::ApprovalKind::Web3,
@@ -280,10 +384,9 @@ pub(crate) async fn execute(
     )
     .await;
     zeroize::Zeroize::zeroize(&mut request.secret.mnemonic);
-    if result.is_ok() {
-        active
-            .as_mut()
-            .map(|active| active.quotes.remove(&quote_id));
-    }
     result
 }
+
+#[cfg(test)]
+#[path = "web3_service_tests.rs"]
+mod tests;

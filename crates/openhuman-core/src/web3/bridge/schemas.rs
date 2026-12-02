@@ -10,6 +10,7 @@ use crate::core::{ControllerSchema, FieldSchema, Outcome, TypeSchema};
 use super::super::{execute_inputs, json_result, req_json};
 use crate::modules::web3_service;
 use crate::util::params::optional_string;
+use crate::web3::wallet::policy::ExecutionOrigin;
 use tinywallet_bus::names::methods;
 
 pub fn schemas() -> Vec<ControllerSchema> {
@@ -113,9 +114,16 @@ fn handle_execute(ctx: DispatchCtx, params: Map<String, Value>) -> ControllerFut
         let parsed: web3_service::ExecuteParams = serde_json::from_value(Value::Object(params))
             .map_err(|e| format!("invalid params: {e}"))?;
         let config = ctx.load_config().await?;
-        let result = web3_service::execute(&ctx, &config, None, parsed.quote_id, parsed.confirmed)
-            .await
-            .map_err(|error| error.to_string())?;
+        let result = web3_service::execute(
+            &ctx,
+            &config,
+            None,
+            parsed.quote_id,
+            parsed.confirmed,
+            ExecutionOrigin::rpc(),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
         Outcome::new(result, vec!["web3 transaction broadcast".to_string()])
             .into_cli_compatible_json()
     })
