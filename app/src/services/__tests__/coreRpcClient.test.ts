@@ -552,7 +552,7 @@ describe('coreRpcClient', () => {
     const { callCoreRpc: callFreshCoreRpc } = await import('../coreRpcClient');
 
     await expect(callFreshCoreRpc({ method: 'openhuman.threads_list' })).rejects.toThrow(
-      'Core RPC token unavailable in Tauri; local RPC auth cannot be satisfied'
+      'Core is not running yet'
     );
     expect(fetch).not.toHaveBeenCalled();
   });
@@ -567,10 +567,10 @@ describe('coreRpcClient', () => {
     const { callCoreRpc: callFreshCoreRpc } = await import('../coreRpcClient');
 
     await expect(callFreshCoreRpc({ method: 'openhuman.threads_list' })).rejects.toThrow(
-      'Core RPC token unavailable in Tauri; local RPC auth cannot be satisfied'
+      'Core is not running yet'
     );
     await expect(callFreshCoreRpc({ method: 'openhuman.threads_list' })).rejects.toThrow(
-      'Core RPC token unavailable in Tauri; local RPC auth cannot be satisfied'
+      'Core is not running yet'
     );
 
     const tokenCalls = vi
@@ -1327,19 +1327,63 @@ describe('getCoreRpcUrl', () => {
     expect(vi.mocked(invoke)).not.toHaveBeenCalled();
   });
 
-  test('in Tauri mode falls back to CORE_RPC_URL when invoke fails and no stored URL', async () => {
+  test('in Tauri mode rejects while the shell has no endpoint and no stored URL', async () => {
     vi.doMock('../../utils/configPersistence', () => ({
       peekStoredRpcUrl: () => null,
       getStoredCoreToken: () => null,
       normalizeRpcUrl: normalizeMockRpcUrl,
     }));
     vi.mocked(isTauri).mockReturnValue(true);
-    vi.mocked(invoke).mockRejectedValue(new Error('invoke failed'));
+    vi.mocked(invoke).mockRejectedValue(new Error('core is not running yet'));
 
     const { getCoreRpcUrl: freshGetCoreRpcUrl } = await import('../coreRpcClient');
-    const url = await freshGetCoreRpcUrl();
-    // Should fall back to the default
-    expect(url).toBe('http://127.0.0.1:7788/rpc');
+    await expect(freshGetCoreRpcUrl()).rejects.toThrow('Core is not running yet');
+  });
+
+  test('in Tauri mode an empty shell answer is not cached', async () => {
+    vi.doMock('../../utils/configPersistence', () => ({
+      peekStoredRpcUrl: () => null,
+      getStoredCoreToken: () => null,
+      normalizeRpcUrl: normalizeMockRpcUrl,
+    }));
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke)
+      .mockResolvedValueOnce({ url: '', token: '' })
+      .mockResolvedValueOnce({ url: 'http://127.0.0.1:7791/rpc', token: 'launch-token' });
+
+    const { getCoreRpcUrl: freshGetCoreRpcUrl } = await import('../coreRpcClient');
+    await expect(freshGetCoreRpcUrl()).rejects.toThrow('Core is not running yet');
+    await expect(freshGetCoreRpcUrl()).resolves.toBe('http://127.0.0.1:7791/rpc');
+  });
+
+  test('in Tauri mode the bearer only goes to the URL the shell answered with', async () => {
+    vi.doMock('../../utils/configPersistence', () => ({
+      peekStoredRpcUrl: () => null,
+      getStoredCoreToken: () => null,
+      normalizeRpcUrl: normalizeMockRpcUrl,
+    }));
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(invoke)
+      .mockRejectedValueOnce(new Error('core is not running yet'))
+      .mockResolvedValue({ url: 'http://127.0.0.1:7791/rpc', token: 'launch-token' });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue({
+        ok: true,
+        json: async () => ({ jsonrpc: '2.0', id: 1, result: { ok: true } }),
+      } as Response);
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      const { callCoreRpc: freshCallCoreRpc } = await import('../coreRpcClient');
+      await expect(freshCallCoreRpc({ method: 'openhuman.ping' })).rejects.toThrow();
+      await freshCallCoreRpc({ method: 'openhuman.ping' });
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:7791/rpc');
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

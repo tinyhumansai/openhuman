@@ -418,8 +418,9 @@ function coreRpcErrorMessage(err: unknown): string {
  * but resolving them independently is racy: if a gateway activation lands
  * between the two invokes, the renderer caches A's URL next to B's bearer. This
  * instead asks for both halves once, via the atomic `core_rpc_endpoint`
- * command, and shares the snapshot. A failure resolves to null so callers keep
- * their existing fallback behaviour.
+ * command, and shares the snapshot. The shell has no endpoint until it holds
+ * the core's listener; that, an empty answer or a failure resolves to null and
+ * is asked again on the next call.
  */
 async function resolveShellEndpoint(): Promise<{ url: string; token: string } | null> {
   if (shellEndpoint) return shellEndpoint;
@@ -428,7 +429,9 @@ async function resolveShellEndpoint(): Promise<{ url: string; token: string } | 
   resolvingShellEndpoint = (async () => {
     try {
       const endpoint = await invoke<{ url: string; token: string }>('core_rpc_endpoint');
-      shellEndpoint = { url: endpoint?.url ?? '', token: endpoint?.token ?? '' };
+      const url = endpoint?.url?.trim() ?? '';
+      if (!url) return null;
+      shellEndpoint = { url, token: endpoint?.token ?? '' };
       return shellEndpoint;
     } catch (err) {
       coreRpcError('failed to resolve core RPC endpoint', sanitizeError(err));
@@ -474,25 +477,10 @@ export async function getCoreRpcUrl(): Promise<string> {
       }
 
       const endpoint = await resolveShellEndpoint();
-      const trimmed = String(endpoint?.url || '').trim();
-      if (!trimmed) {
-        coreRpcError('core_rpc_url returned empty; using build-time default', {
-          fallback: CORE_RPC_URL,
-        });
+      if (!endpoint) {
+        throw new CoreRpcError('Core is not running yet', 'transport');
       }
-      resolvedCoreRpcUrl = normalizeRpcUrl(trimmed || CORE_RPC_URL);
-      return resolvedCoreRpcUrl || CORE_RPC_URL;
-    } catch (err) {
-      // Tauri invoke failed — fall back to stored URL if any, then the
-      // build-time default. Keep the underlying invoke failure visible so
-      // port mismatches and shell misconfiguration are diagnosable.
-      const storedUrl = peekStoredRpcUrl();
-      resolvedCoreRpcUrl = normalizeRpcUrl(storedUrl ?? CORE_RPC_URL);
-      coreRpcError('core_rpc_url invoke failed; using fallback RPC URL', {
-        fallback: redactRpcUrlForLog(resolvedCoreRpcUrl),
-        usedStoredUrl: Boolean(storedUrl),
-        error: sanitizeError(err),
-      });
+      resolvedCoreRpcUrl = normalizeRpcUrl(endpoint.url);
       return resolvedCoreRpcUrl;
     } finally {
       resolvingCoreRpcUrl = null;
@@ -873,17 +861,11 @@ export async function callCoreRpc<T>({
       const text = responseBody as string;
       const httpMessage = `Core RPC HTTP ${response.status}: ${text || response.statusText}`;
       const kind = classifyRpcError(text || response.statusText, response.status);
-      // The local core rejected our bearer. `getCoreRpcToken` caches the
-      // resolved value "for the lifetime of the frontend process", so an
-      // in-process core restart — which mints a fresh per-launch bearer —
-      // leaves this renderer holding the old one and EVERY subsequent RPC
-      // 401s, with no way back short of a page reload. Observed in the wild as
-      // a window that looks signed out while a sibling window, loaded after the
-      // restart, works fine.
-      //
-      // Drop the cache and try once more with a freshly-read bearer. Bounded to
-      // a single attempt: if the core is rejecting us for any other reason the
-      // retry fails and the error surfaces normally.
+      // The core rejected our bearer: the cached endpoint may describe a
+      // different core (a gateway switch). Drop the cache and try once more
+      // with a freshly-read bearer. Bounded to a single attempt: if the core
+      // is rejecting us for any other reason the retry fails and the error
+      // surfaces normally.
       if (kind === 'core_auth' && !_retriedAfterTokenRefresh) {
         coreRpcLog('core rejected the RPC bearer for %s — refreshing it and retrying once', method);
         clearCoreRpcTokenCache();
