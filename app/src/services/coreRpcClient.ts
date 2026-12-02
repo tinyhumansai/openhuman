@@ -497,11 +497,10 @@ export async function getCoreRpcUrl(): Promise<string> {
  * Resolution order:
  *   1. `getStoredCoreToken()` — token entered by the user in the cloud-mode
  *      picker. When set, the desktop is talking to a remote core and the
- *      local-sidecar token would be wrong. Takes priority so cloud mode
+ *      embedded core's token would be wrong. Takes priority so cloud mode
  *      always sends the user's own token.
- *   2. Tauri `core_rpc_token` command — the embedded sidecar's per-process
- *      token, written by the core binary to `~/.openhuman/core.token` at
- *      startup. Cached for the lifetime of the frontend process.
+ *   2. The embedded core's per-launch bearer, from the endpoint the shell
+ *      answers with while it holds the core's listener. Cached once resolved.
  *   3. `null` in non-Tauri environments (e.g. Vitest, web preview) when no
  *      stored token is set so existing tests remain unaffected.
  */
