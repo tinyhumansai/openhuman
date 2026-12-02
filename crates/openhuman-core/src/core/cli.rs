@@ -361,7 +361,7 @@ pub fn load_dotenv_for_cli() -> Result<()> {
                 );
             }
         }
-        _ => {}
+        _ => log::debug!("[dotenv] OPENHUMAN_DOTENV_PATH unset or blank; skipping dotenv load"),
     }
     Ok(())
 }
