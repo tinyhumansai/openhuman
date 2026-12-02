@@ -69,17 +69,107 @@ pub async fn serve(
         return Ok(());
     }
 
-    let (listener, fallback_from) = match listener {
-        Some(held) => (adopt_listener(&runtime, &held)?, None),
+    let (listener, listen_port, bind_addr, fallback_from) = match listener {
+        Some(held) => {
+            let local_addr = held.local_addr()?;
+            let clone = held.try_clone()?;
+            clone.set_nonblocking(true)?;
+            runtime.listener_bound(local_addr);
+            log::debug!("[core] serving on the host's listener {local_addr}");
+            (
+                tokio::net::TcpListener::from_std(clone)?,
+                local_addr.port(),
+                local_addr.to_string(),
+                None,
+            )
+        }
         None => {
-            let pick = pick_listener(&runtime, ready_tx.is_some()).await?;
-            (pick.listener, pick.fallback_from)
+            let (resolved_port, port_source) = match runtime.port() {
+                Some(p) => (p, "builder port"),
+                None => (
+                    super::shims::core_port(),
+                    if std::env::var("OPENHUMAN_CORE_PORT").is_ok() {
+                        "env OPENHUMAN_CORE_PORT"
+                    } else {
+                        "default"
+                    },
+                ),
+            };
+            let (resolved_host, host_source) = match runtime.host() {
+                Some(h) => (h.to_string(), "builder host"),
+                None => (
+                    super::shims::core_host(),
+                    if std::env::var("OPENHUMAN_CORE_HOST")
+                        .ok()
+                        .filter(|s| !s.is_empty())
+                        .is_some()
+                    {
+                        "env OPENHUMAN_CORE_HOST"
+                    } else {
+                        "default"
+                    },
+                ),
+            };
+
+            log::debug!(
+                "[core] Bind resolution: host={resolved_host} (from {host_source}), port={resolved_port} (from {port_source})"
+            );
+
+            // Safety check: refuse to bind on a non-loopback address without an
+            // explicit operator-supplied RPC token. Without this, the entire RPC
+            // surface (tool execution, file access, credentials) is unauthenticated
+            // and reachable from the network. See issue #1919. The self-generated
+            // {workspace}/core.token does NOT count — remote clients cannot read it,
+            // so treating it as "explicit" would be fail-open.
+            if super::public_bind::is_public_bind(&resolved_host) && !runtime.has_operator_token() {
+                log::error!(
+                "[core] SECURITY: refusing to bind on public address {resolved_host} without an \
+                     explicit operator-supplied RPC token. Set {} in your environment (or hand the \
+                     bearer in-memory via the embedded core handle) to secure the RPC endpoint.",
+                crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
+            );
+                eprintln!(
+                "\n\x1b[1;31m[SECURITY]\x1b[0m Refusing to bind on {resolved_host} without {}.\n\
+                     The auto-generated {{workspace}}/core.token does NOT secure a public bind —\n\
+                     remote clients cannot read it. Set {} in your environment to secure the\n\
+                     RPC endpoint, or bind on a loopback address.\n",
+                crate::core_host::core::auth::CORE_TOKEN_ENV_VAR,
+                crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
+            );
+                anyhow::bail!(
+                    "refusing to bind on non-loopback address {resolved_host} without an explicit \
+                     operator-supplied RPC token ({})",
+                    crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
+                );
+            }
+
+            let preferred_port = resolved_port;
+            let host = resolved_host;
+            // A headless `serve` has nothing to take over: another live core on the
+            // port is a neighbour, so move to a free port.
+            let occupied_by_core = if ready_tx.is_some() {
+                super::listen_port::OccupiedByCore::Takeover
+            } else {
+                super::listen_port::OccupiedByCore::Fallback
+            };
+            let pick = super::listen_port::pick_listen_port_for_host_with(
+                host.as_str(),
+                preferred_port,
+                occupied_by_core,
+            )
+            .await
+            .map_err(|err| {
+                log::error!("[core] Failed to bind to {host}:{preferred_port}: {err}");
+                anyhow::Error::new(err)
+            })?;
+            let listen_port = pick.port;
+            let bind_addr = format!("{host}:{listen_port}");
+            if let Ok(local_addr) = pick.listener.local_addr() {
+                runtime.listener_bound(local_addr);
+            }
+            (pick.listener, listen_port, bind_addr, pick.fallback_from)
         }
     };
-    let local_addr = listener.local_addr()?;
-    let listen_port = local_addr.port();
-    let bind_addr = local_addr.to_string();
-    runtime.listener_bound(local_addr);
 
     // Synchronize OPENHUMAN_CORE_RPC_URL with the actual bound port so
     // connectivity::rpc::resolve_listen_port() reports the live listener
@@ -261,112 +351,4 @@ pub async fn serve(
 
     served?;
     Ok(())
-}
-
-/// Accept on a duplicate of a socket the host already holds.
-fn adopt_listener(
-    runtime: &CoreRuntime,
-    held: &std::net::TcpListener,
-) -> anyhow::Result<tokio::net::TcpListener> {
-    let addr = held.local_addr()?;
-    if super::public_bind::is_public_bind(&addr.ip().to_string()) && !runtime.has_operator_token() {
-        anyhow::bail!(
-            "refusing to serve on non-loopback address {addr} without an explicit \
-             operator-supplied RPC token ({})",
-            crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
-        );
-    }
-    let listener = held.try_clone()?;
-    listener.set_nonblocking(true)?;
-    log::debug!("[core] serving on the host's listener {addr}");
-    Ok(tokio::net::TcpListener::from_std(listener)?)
-}
-
-/// Resolve the host and port and bind them. `embedded` is the desktop
-/// shell's server, which asks for the stale-listener takeover instead of
-/// moving away from another OpenHuman core.
-async fn pick_listener(
-    runtime: &CoreRuntime,
-    embedded: bool,
-) -> anyhow::Result<super::listen_port::PickListenPortResult> {
-    let (resolved_port, port_source) = match runtime.port() {
-        Some(p) => (p, "builder port"),
-        None => (
-            super::shims::core_port(),
-            if std::env::var("OPENHUMAN_CORE_PORT").is_ok() {
-                "env OPENHUMAN_CORE_PORT"
-            } else {
-                "default"
-            },
-        ),
-    };
-    let (resolved_host, host_source) = match runtime.host() {
-        Some(h) => (h.to_string(), "builder host"),
-        None => (
-            super::shims::core_host(),
-            if std::env::var("OPENHUMAN_CORE_HOST")
-                .ok()
-                .filter(|s| !s.is_empty())
-                .is_some()
-            {
-                "env OPENHUMAN_CORE_HOST"
-            } else {
-                "default"
-            },
-        ),
-    };
-
-    log::debug!(
-            "[core] Bind resolution: host={resolved_host} (from {host_source}), port={resolved_port} (from {port_source})"
-        );
-
-    // Safety check: refuse to bind on a non-loopback address without an
-    // explicit operator-supplied RPC token. Without this, the entire RPC
-    // surface (tool execution, file access, credentials) is unauthenticated
-    // and reachable from the network. The self-generated
-    // {workspace}/core.token does NOT count — remote clients cannot read it,
-    // so treating it as "explicit" would be fail-open.
-    if super::public_bind::is_public_bind(&resolved_host) && !runtime.has_operator_token() {
-        log::error!(
-            "[core] SECURITY: refusing to bind on public address {resolved_host} without an \
-                 explicit operator-supplied RPC token. Set {} in your environment (or hand the \
-                 bearer in-memory via the embedded core handle) to secure the RPC endpoint.",
-            crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
-        );
-        eprintln!(
-            "\n\x1b[1;31m[SECURITY]\x1b[0m Refusing to bind on {resolved_host} without {}.\n\
-                 The auto-generated {{workspace}}/core.token does NOT secure a public bind —\n\
-                 remote clients cannot read it. Set {} in your environment to secure the\n\
-                 RPC endpoint, or bind on a loopback address.\n",
-            crate::core_host::core::auth::CORE_TOKEN_ENV_VAR,
-            crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
-        );
-        anyhow::bail!(
-            "refusing to bind on non-loopback address {resolved_host} without an explicit \
-                 operator-supplied RPC token ({})",
-            crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
-        );
-    }
-
-    let preferred_port = resolved_port;
-    let host = resolved_host;
-    // An embedded server asks its host for the stale-listener takeover of
-    // its own leftover core. A headless `serve` has
-    // nothing to take over: another live core on the port (the desktop
-    // app's, another checkout's) is a neighbour, so move to a free port.
-    let occupied_by_core = if embedded {
-        super::listen_port::OccupiedByCore::Takeover
-    } else {
-        super::listen_port::OccupiedByCore::Fallback
-    };
-    super::listen_port::pick_listen_port_for_host_with(
-        host.as_str(),
-        preferred_port,
-        occupied_by_core,
-    )
-    .await
-    .map_err(|err| {
-        log::error!("[core] Failed to bind to {host}:{preferred_port}: {err}");
-        anyhow::Error::new(err)
-    })
 }
