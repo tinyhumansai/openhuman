@@ -319,23 +319,28 @@ pub(crate) async fn execute(
             ));
         }
     };
-    let record = reserve_attempt(&ledger, &origin, &prepared, wall_clock_ms())?;
+    let mut secret = signing_secret(ctx, config, prepared.response.signing_chain).await?;
+    let record = match reserve_attempt(&ledger, &origin, &prepared, wall_clock_ms()) {
+        Ok(record) => record,
+        Err(error) => {
+            zeroize::Zeroize::zeroize(&mut secret.mnemonic);
+            return Err(error);
+        }
+    };
     active
         .as_mut()
         .map(|active| active.quotes.remove(&quote_id));
-    let result = sign_and_broadcast(ctx, config, service_handle, owner, prepared.response).await;
+    let result = sign_and_broadcast(config, service_handle, owner, prepared.response, secret).await;
     finish_attempt(&ledger, record, &result);
     result
 }
 
-async fn sign_and_broadcast(
+async fn signing_secret(
     ctx: &DispatchCtx,
     config: &Config,
-    service: tinywallet_bus::wire::Web3ServiceHandle,
-    owner: Option<QuoteOwner>,
-    quote: Web3QuoteResponse,
-) -> Result<serde_json::Value, wallet::WalletCallError> {
-    let chain = match quote.signing_chain {
+    signing_chain: WalletChain,
+) -> Result<tinywallet_bus::wire::SecretMaterial, wallet::WalletCallError> {
+    let chain = match signing_chain {
         WalletChain::Evm => crate::web3::wallet::WalletChain::Evm,
         WalletChain::Btc => crate::web3::wallet::WalletChain::Btc,
         WalletChain::Solana => crate::web3::wallet::WalletChain::Solana,
@@ -348,17 +353,27 @@ async fn sign_and_broadcast(
         .await
         .map_err(|error| wallet::WalletCallError::Failed(error.to_string()))?
         .value;
+    Ok(tinywallet_bus::wire::SecretMaterial {
+        mnemonic,
+        derivation_path: stored.derivation_path,
+        chain: signing_chain.to_chain(),
+    })
+}
+
+async fn sign_and_broadcast(
+    config: &Config,
+    service: tinywallet_bus::wire::Web3ServiceHandle,
+    owner: Option<QuoteOwner>,
+    quote: Web3QuoteResponse,
+    secret: tinywallet_bus::wire::SecretMaterial,
+) -> Result<serde_json::Value, wallet::WalletCallError> {
     let quote_id = quote.quote_id.clone();
     let mut request = Web3ExecuteRequest {
         service,
         owner,
         quote_id: quote_id.clone(),
         confirmed: true,
-        secret: tinywallet_bus::wire::SecretMaterial {
-            mnemonic,
-            derivation_path: stored.derivation_path,
-            chain: quote.signing_chain.to_chain(),
-        },
+        secret,
     };
     let result = wallet_host::with_confirmed_execution(
         wallet_host::ApprovalKind::Web3,
