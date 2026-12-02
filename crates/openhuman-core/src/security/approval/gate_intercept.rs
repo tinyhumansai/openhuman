@@ -205,13 +205,7 @@ impl ApprovalGate {
                 // decision can still arrive via the thread card before the TTL.
                 (Variant::Standard, None)
             }
-            AgentTurnOrigin::TrustedAutomation {
-                source:
-                    TrustedAutomationSource::Workflow {
-                        require_approval: true,
-                    },
-                job_id,
-            } => {
+            AgentTurnOrigin::TrustedAutomation { job_id, .. } if origin.requires_approval() => {
                 tracing::info!(
                     tool = tool_name,
                     flow_id = %job_id,

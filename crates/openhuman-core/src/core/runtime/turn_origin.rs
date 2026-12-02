@@ -148,6 +148,20 @@ impl TrustedAutomationSource {
 }
 
 impl AgentTurnOrigin {
+    /// Whether a person must approve this turn's actions: a workflow run whose
+    /// flow sets `require_approval`.
+    pub fn requires_approval(&self) -> bool {
+        matches!(
+            self,
+            AgentTurnOrigin::TrustedAutomation {
+                source: TrustedAutomationSource::Workflow {
+                    require_approval: true
+                },
+                ..
+            }
+        )
+    }
+
     /// A PII-free classification label safe for `info`-level logs and audit
     /// trails — the variant name (and, for `TrustedAutomation`, its `source`
     /// sub-kind), never an identifying field. Use this instead of `{:?}` /

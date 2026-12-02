@@ -18,12 +18,16 @@ fn missing_gate_is_allowed_only_after_explicit_operator_disable() {
 
     for state in [None, Some(installed)] {
         assert!(matches!(
-            approval_resolution_without_gate(state),
+            approval_resolution_without_gate(state, false),
             tinyagents_harness::middleware::ApprovalResolution::Deny { .. }
         ));
     }
     assert!(matches!(
-        approval_resolution_without_gate(Some(disabled)),
+        approval_resolution_without_gate(Some(disabled), false),
         tinyagents_harness::middleware::ApprovalResolution::Allow { ticket: None }
+    ));
+    assert!(matches!(
+        approval_resolution_without_gate(Some(disabled), true),
+        tinyagents_harness::middleware::ApprovalResolution::Deny { .. }
     ));
 }
