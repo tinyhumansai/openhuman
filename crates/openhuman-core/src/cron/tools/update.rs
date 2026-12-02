@@ -121,7 +121,11 @@ impl Tool for CronUpdateTool {
             .as_object()
             .and_then(|fields| fields.keys().find(|key| !PATCH_FIELDS.contains(&key.as_str())))
         {
-            tracing::debug!(job_id, field = %key, "[cron] cron_update refused an unlisted patch field");
+            tracing::debug!(
+                job_id,
+                field = %key,
+                "[cron] cron_update refused an unlisted patch field"
+            );
             return Ok(ToolResult::error(format!(
                 "cron_update cannot change `{key}`; the allowed patch fields are: {}",
                 PATCH_FIELDS.join(", ")

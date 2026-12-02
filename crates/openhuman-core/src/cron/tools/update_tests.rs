@@ -349,9 +349,15 @@ async fn a_patch_naming_a_field_the_schema_does_not_list_is_refused_unwritten() 
     let tool = CronUpdateTool::new(cfg.clone(), test_security(&cfg));
 
     for (key, patch) in [
-        ("model", json!({ "model": "other-model", "name": "renamed" })),
+        (
+            "model",
+            json!({ "model": "other-model", "name": "renamed" }),
+        ),
         ("session_target", json!({ "session_target": "main" })),
-        ("policy", json!({ "policy": { "retries": 3, "single_flight": true } })),
+        (
+            "policy",
+            json!({ "policy": { "retries": 3, "single_flight": true } }),
+        ),
     ] {
         let result = tool
             .execute(json!({ "job_id": job.id, "patch": patch }))
