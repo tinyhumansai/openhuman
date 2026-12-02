@@ -7,9 +7,10 @@
 //! installed or removed. They know nothing about *how* the credential was
 //! obtained — that is the host's business.
 
+use crate::config::schema::profile_layout::users_dir;
 use crate::config::{
-    default_root_openhuman_dir, pre_login_user_dir, read_active_user_id, user_openhuman_dir,
-    write_active_user_id, Config,
+    checked_user_openhuman_dir, default_root_openhuman_dir, pre_login_user_dir,
+    read_active_user_id, write_active_user_id, Config,
 };
 use crate::core::runtime::DispatchCtx;
 use crate::threads::store as conversations;
@@ -77,14 +78,17 @@ pub(crate) fn activate_user_scope(
         return Ok(activation);
     }
     let root_dir = default_root_openhuman_dir().map_err(|error| error.to_string())?;
+    let user_dir =
+        checked_user_openhuman_dir(&root_dir, user_id).map_err(|error| error.to_string())?;
     // Snapshot before overwriting `active_user.toml` so first activation can be
     // told apart from an in-place account switch.
     activation.previous_active = read_active_user_id(&root_dir);
-    let user_dir = user_openhuman_dir(&root_dir, user_id);
-    if !user_dir.exists() {
-        activation.created_dir = Some(user_dir.clone());
+    std::fs::create_dir_all(users_dir(&root_dir)).map_err(|error| error.to_string())?;
+    match std::fs::create_dir(&user_dir) {
+        Ok(()) => activation.created_dir = Some(user_dir.clone()),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error.to_string()),
     }
-    std::fs::create_dir_all(&user_dir).map_err(|error| error.to_string())?;
     activation.root_dir = Some(root_dir.clone());
     if let Err(error) = write_active_user_id(&root_dir, user_id) {
         let _ = roll_back_user_scope_activation(activation);

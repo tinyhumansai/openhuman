@@ -168,7 +168,7 @@ export const startLoopbackOauthListener = async (
   return { redirectUri: redirectUriWithState, state: result.state, awaitCallback, cancel };
 };
 
-const appendState = (uri: string, state: string): string => {
+export const appendState = (uri: string, state: string): string => {
   const separator = uri.includes('?') ? '&' : '?';
   return `${uri}${separator}state=${encodeURIComponent(state)}`;
 };

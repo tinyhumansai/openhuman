@@ -8,8 +8,8 @@
 //! obtained — that is the host's business.
 
 use crate::config::{
-    default_root_openhuman_dir, pre_login_user_dir, read_active_user_id, user_openhuman_dir,
-    write_active_user_id, Config,
+    checked_user_openhuman_dir, default_root_openhuman_dir, pre_login_user_dir,
+    read_active_user_id, write_active_user_id, Config,
 };
 use crate::core::runtime::DispatchCtx;
 use crate::threads::store as conversations;
@@ -62,7 +62,8 @@ pub(super) fn activate_user_scope(ctx: &DispatchCtx, user_id: &str) -> Result<Ve
     // Snapshot before overwriting `active_user.toml` so first activation can be
     // told apart from an in-place account switch.
     let previous_active = read_active_user_id(&root_dir);
-    let user_dir = user_openhuman_dir(&root_dir, user_id);
+    let user_dir =
+        checked_user_openhuman_dir(&root_dir, user_id).map_err(|error| error.to_string())?;
     std::fs::create_dir_all(&user_dir).map_err(|error| error.to_string())?;
     write_active_user_id(&root_dir, user_id).map_err(|error| error.to_string())?;
     logs.push(format!("user directory activated for {user_id}"));
