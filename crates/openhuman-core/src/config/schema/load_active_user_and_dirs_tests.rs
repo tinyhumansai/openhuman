@@ -45,6 +45,15 @@ const NON_PLAIN_USER_IDS: &[&str] = &[
     "x/../../..",
     "/abs/path",
     "nul\0byte",
+    "alice.",
+    "alice ",
+    "...",
+    " ",
+    "con",
+    "NUL",
+    "com1",
+    "a:b",
+    "caf\u{e9}",
 ];
 
 #[test]

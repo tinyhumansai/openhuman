@@ -251,13 +251,19 @@ pub fn user_openhuman_dir(default_openhuman_dir: &Path, user_id: &str) -> PathBu
     crate::config::schema::profile_layout::users_dir(default_openhuman_dir).join(user_id)
 }
 
-/// True when `user_id` is a single plain path segment safe to join onto the
-/// `users/` root: non-empty, not `.`/`..`, and free of path separators, `:` or NUL.
+/// True when `user_id` is safe to join onto the `users/` root as one
+/// directory name: 1..=128 ASCII letters, digits, `_` or `-`, and not a
+/// Windows reserved device name.
 pub fn is_plain_user_id(user_id: &str) -> bool {
-    !user_id.is_empty()
-        && user_id != "."
-        && user_id != ".."
-        && !user_id.contains(['/', '\\', '\0', ':'])
+    const RESERVED: &[&str] = &[
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    (1..=128).contains(&user_id.len())
+        && user_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        && !RESERVED.contains(&user_id.to_ascii_lowercase().as_str())
 }
 
 /// [`user_openhuman_dir`] for an id that must name exactly one directory
