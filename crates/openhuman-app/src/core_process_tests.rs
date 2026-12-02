@@ -911,6 +911,22 @@ fn openhuman_listener_that_cannot_be_taken_over_falls_back() {
 }
 
 #[test]
+fn a_terminated_handle_neither_starts_nor_publishes() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let port = free_port();
+        let handle = CoreProcessHandle::new(port);
+        handle.send_terminate_signal().await;
+
+        assert!(handle.ensure_running().await.is_err());
+        assert_eq!(handle.rpc_endpoint(), None);
+        assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
+    });
+}
+
+#[test]
 fn shutdown_during_startup_ends_the_start() {
     let _env_lock = env_lock();
     let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
