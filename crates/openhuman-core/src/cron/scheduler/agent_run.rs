@@ -26,7 +26,11 @@ pub(super) async fn run_agent_job_for_run(
     let job = match job_for_scheduling_agent(ctx, job) {
         Ok(job) => job,
         Err(e) => {
-            tracing::warn!(job_id = %job.id, error = %e, "[cron] job refused by its scheduler");
+            tracing::warn!(
+                job_id = %job.id,
+                error = %e,
+                "[cron] job refused by its scheduler"
+            );
             let user_message = classify_agent_anyhow_for_user(&e);
             return (false, user_message.to_string(), Some(format!("{e:#}")));
         }
@@ -434,7 +438,11 @@ fn job_for_scheduling_agent<'a>(
             "the job names agent `{named}`, but it is scheduled under agent `{owner}`"
         )),
         None => {
-            tracing::debug!(job_id = %job.id, agent_id = %owner, "[cron] job runs as its scheduling agent");
+            tracing::debug!(
+                job_id = %job.id,
+                agent_id = %owner,
+                "[cron] job runs as its scheduling agent"
+            );
             let mut owned = job.clone();
             owned.agent_id = Some(owner);
             Ok(std::borrow::Cow::Owned(owned))
