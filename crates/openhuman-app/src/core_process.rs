@@ -114,6 +114,7 @@ pub struct CoreProcessHandle {
     start_lock: Arc<Mutex<()>>,
     preferred_port: u16,
     binding: Arc<RwLock<Option<Binding>>>,
+    closed: Arc<AtomicBool>,
     last_port_fallback: Arc<RwLock<Option<PortFallbackNotice>>>,
     /// Bearer token the embedded server validates on every inbound request.
     ///
@@ -138,6 +139,7 @@ impl CoreProcessHandle {
             start_lock: Arc::new(Mutex::new(())),
             preferred_port: port,
             binding: Arc::new(RwLock::new(None)),
+            closed: Arc::new(AtomicBool::new(false)),
             last_port_fallback: Arc::new(RwLock::new(None)),
             rpc_token: Arc::new(generate_rpc_token()),
         }
@@ -167,6 +169,9 @@ impl CoreProcessHandle {
 
     pub async fn ensure_running(&self) -> Result<(), String> {
         let _start = self.start_lock.lock().await;
+        if self.closed.load(Ordering::SeqCst) {
+            return Err("core is shutting down".into());
+        }
         {
             let guard = self.task.lock().await;
             if let Some(task) = guard.as_ref() {
@@ -210,19 +215,14 @@ impl CoreProcessHandle {
             tokio::sync::oneshot::channel::<openhuman_rpc::host::EmbeddedReadySignal>();
         {
             let mut guard = self.task.lock().await;
+            if self.closed.load(Ordering::SeqCst) {
+                return Err("core is shutting down".into());
+            }
             // Surface the Tauri shell version to the in-process core so
             // backend-bound HTTP requests can attach `x-tauri-version`
             // analytics headers alongside `x-core-version`.
             std::env::set_var("OPENHUMAN_TAURI_VERSION", env!("CARGO_PKG_VERSION"));
             self.task_ready.store(false, Ordering::SeqCst);
-            // Debug-build only: surface the RPC bearer token at a known
-            // tmpdir path so the e2e test runner (a separate Node process)
-            // can authenticate against the in-process core. Release builds
-            // never write this file. The test harness reads it from
-            // ${tmpdir}/openhuman-e2e-rpc-token.
-            //
-            // Token file is owner-read-write only (mode 0600) on Unix so a
-            // shared dev box doesn't leak the bearer to other local users.
             #[cfg(debug_assertions)]
             {
                 use std::io::Write as _;
@@ -253,20 +253,9 @@ impl CoreProcessHandle {
                 }
             }
             log::info!("[core] spawning embedded in-process core server on port {port}");
-            // The shared desktop host boot: the `desktop` embed preset,
-            // connected to the TinyHumans backend (transport, hosted
-            // proxies, Jev ranker), the on-disk session store, every
-            // background service, then serving on a duplicate of the held
-            // listener and `ready_tx` once it accepts.
-            //
-            // One embed runtime per process: the runtime this task
-            // builds is dropped when the task ends, which is what
-            // frees the slot for the next spawn. Every path that
-            // replaces this task (`shutdown`, `abort_task`) therefore
-            // waits for the old future to be dropped first.
             let options = openhuman_rpc::host::DesktopOptions {
                 host: None,
-                port: Some(port),
+                port: None,
                 socketio: true,
                 rpc_token: Some(self.rpc_token.clone()),
             };
@@ -334,6 +323,9 @@ impl CoreProcessHandle {
     }
 
     fn publish(&self, binding: Binding) {
+        if self.closed.load(Ordering::SeqCst) {
+            return;
+        }
         log::info!("[core] rpc endpoint is {}", rpc_url_for(binding.port));
         *self.binding.write() = Some(binding);
         *CURRENT_ENDPOINT.write() = self.rpc_endpoint();
@@ -437,19 +429,14 @@ impl CoreProcessHandle {
             ));
         }
         log::warn!(
-            "[core] terminating stale OpenHuman process pid={pid} on port {} (issue #1130)",
+            "[core] terminating stale OpenHuman process pid={pid} on port {}",
             port
         );
         if let Err(e) = kill_pid_term(pid) {
             return Err(format!("failed to signal stale openhuman pid {pid}: {e}"));
         }
 
-        // Wait for the graceful exit, then revalidate ownership before any
-        // force-kill — between the SIGTERM and a delayed SIGKILL the original
-        // pid could have exited and been reused by an unrelated process. If
-        // the port is now bound to a different pid (or to nothing), we do
-        // NOT escalate to a force-kill against the originally-resolved pid.
-        // (CodeRabbit feedback on #1166.)
+        // Revalidate the pid before any force-kill: it may have been reused.
         const GRACE_MS: u64 = 750;
         tokio::time::sleep(Duration::from_millis(GRACE_MS)).await;
 
@@ -604,33 +591,19 @@ impl CoreProcessHandle {
         }
     }
 
-    /// Synchronous-friendly shutdown for `RunEvent::ExitRequested`.
-    ///
-    /// Cancels the embedded server's token, gives it a bounded moment to
-    /// drain, then aborts whatever is left so any background tokio tasks the
-    /// server spawned stop driving I/O before CEF's teardown runs.
-    ///
-    /// The moment is what makes the server's post-drain teardown real. Memory
-    /// stores its buffered conversation turns there, and an immediate abort
-    /// would drop them on every normal quit. The wait is the same shape as the gateway
-    /// shutdown beside it: short, bounded, and worth the last moment of the
-    /// UI thread. A server that does not finish in time is aborted as before.
-    /// The listener is released and the endpoint withdrawn.
+    /// Shutdown for `RunEvent::ExitRequested`: cancel the server, give it a
+    /// bounded moment to drain, abort what is left, then release the listener
+    /// and withdraw the endpoint. The handle cannot start a core afterwards.
     pub async fn send_terminate_signal(&self) {
+        self.closed.store(true, Ordering::SeqCst);
         self.cancel_shutdown_token(" on app shutdown").await;
         self.drain_task_briefly().await;
         self.abort_task(" on app shutdown", false).await;
         self.release_listener();
     }
 
-    /// Wait a bounded moment for the server task to finish on its own after
-    /// its token was cancelled, so the teardown inside it runs.
-    ///
-    /// Memory buffers nothing (turns are logged as they happen and queued
-    /// background jobs are persisted), so the teardown has nothing slow to
-    /// finish; half a second covers the drain itself. There is no
-    /// local-runtime cleanup after it: OpenHuman never spawns Ollama /
-    /// LM Studio / MLX. Typical quits finish in milliseconds.
+    /// Wait a bounded moment for the server task to finish after its token
+    /// was cancelled.
     async fn drain_task_briefly(&self) {
         let budget = Duration::from_millis(500);
         let mut task_guard = self.task.lock().await;
