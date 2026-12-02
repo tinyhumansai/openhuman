@@ -230,8 +230,8 @@ fn load_dotenv_for_cli_reads_explicit_dotenv_without_overwriting_existing_env() 
 fn load_dotenv_for_cli_ignores_working_directory_dotenv() {
     let _guard = env_lock();
     let _vars = EnvVarGuard::unset_many(&[
-        "OPENHUMAN_MODULE_PATH",
-        "OPENHUMAN_CORE_TOKEN",
+        "OPENHUMAN_DOTENV_CWD_TEST_A",
+        "OPENHUMAN_DOTENV_CWD_TEST_B",
         "OPENHUMAN_DOTENV_PATH",
     ]);
     crate::config::schema::load::set_current_dotenv_load(None);
@@ -239,7 +239,7 @@ fn load_dotenv_for_cli_ignores_working_directory_dotenv() {
     let tmp = tempdir().expect("tempdir");
     std::fs::write(
         tmp.path().join(".env"),
-        "OPENHUMAN_MODULE_PATH=modules\nOPENHUMAN_CORE_TOKEN=from-working-directory\n",
+        "OPENHUMAN_DOTENV_CWD_TEST_A=modules\nOPENHUMAN_DOTENV_CWD_TEST_B=from-working-directory\n",
     )
     .expect("write .env");
     let nested = tmp.path().join("a").join("b");
@@ -254,8 +254,8 @@ fn load_dotenv_for_cli_ignores_working_directory_dotenv() {
 
     in_dir.expect("dotenv load should succeed");
     in_nested.expect("dotenv load should succeed");
-    assert!(std::env::var_os("OPENHUMAN_MODULE_PATH").is_none());
-    assert!(std::env::var_os("OPENHUMAN_CORE_TOKEN").is_none());
+    assert!(std::env::var_os("OPENHUMAN_DOTENV_CWD_TEST_A").is_none());
+    assert!(std::env::var_os("OPENHUMAN_DOTENV_CWD_TEST_B").is_none());
     assert!(crate::config::schema::load::current_dotenv_load().is_none());
 }
 
