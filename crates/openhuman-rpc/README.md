@@ -83,7 +83,7 @@ for the hosts that still call them:
  host::cli(args)        tinyhumans cli preset, connected
                         + server launcher + http_host controllers
                         -> run_from_args (core CLI run/serve -> run_server*)
- host::desktop(opts, shutdown, ready)
+ host::desktop(opts, listener, shutdown, ready)
                         tinyhumans desktop preset, connected
                         + bearer, listener, services, launcher, http_host
                         -> build_and_serve
@@ -116,15 +116,16 @@ for the hosts that still call them:
 - `request_body(id, method, params)` and `decode_response(status, body)`
   (`envelope.rs`): what a client uses to build a request and get back
   `Result<Value, String>`.
-- `host::cli(args)`, `host::desktop(options, shutdown, ready_tx)`,
+- `host::cli(args)`, `host::desktop(options, listener, shutdown, ready_tx)`,
   `host::tui()` (`host.rs`): the boot each host shape runs, built on
   `openhuman_tinyhumans::RuntimeBuilder` presets.
 - `unwrap_rpc`: re-exported from the core's `core` module; reaches a handler's
   value through its `result` / `data` envelopes. The TUI decodes with it.
 - `post_json_rpc(url, token, body)` (`client.rs`): POSTs a body with an
   optional bearer and returns status and body verbatim.
-- `server::serve(&CoreRuntime, ready_tx, shutdown)` (`server/serve.rs`):
-  bind and serve an already-built runtime.
+- `server::serve(&CoreRuntime, listener, ready_tx, shutdown)`
+  (`server/serve.rs`): serve an already-built runtime on the caller's listener,
+  or bind one.
 - `server::run_server`, `run_server_headless`, `run_server_saas`
   (`server/shims.rs`): build a runtime and serve it: `run_server` and `run_server_headless` from the embed `cli` preset, `run_server_saas` from the SaaS config through `core::runtime::saas::build`. They do not connect the
   TinyHumans backend; `host::desktop` does.

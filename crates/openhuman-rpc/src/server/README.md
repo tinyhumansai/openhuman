@@ -20,7 +20,7 @@ connected on the builder; `host::cli` hands that builder to the core CLI and
 
 ```text
  openhuman-core run|serve                 desktop shell (core_process.rs)
-   RuntimeBuilder::run_from_args(args)      host::desktop(options, cancel, ready_tx)
+   RuntimeBuilder::run_from_args(args)      host::desktop(options, listener, cancel, ready_tx)
      -> core::run_core_from_args_with         desktop_builder(options)
         (args, HostBoot(builder))             -> serve_desktop(builder, ..)
    -> core::server_launcher                     |
@@ -223,11 +223,15 @@ Socket.IO, separate from the main renderer's Tauri event.
 
 ## Key entry points
 
-- `serve(&CoreRuntime, Option<oneshot::Sender<EmbeddedReadySignal>>,
-  Option<CancellationToken>)` (`serve.rs`).
-- `host::desktop(DesktopOptions { rpc_token, .. }, ..)` (`host.rs`): pass the
-  bearer the shell already holds so the server never reads it from the
-  environment.
+- `serve(&CoreRuntime, Option<Arc<std::net::TcpListener>>,
+  Option<oneshot::Sender<EmbeddedReadySignal>>, Option<CancellationToken>)`
+  (`serve.rs`). With a listener it accepts on a duplicate of that socket and
+  never binds or releases a port; without one it binds its own.
+- `build_and_serve(builder, listener, ready_tx, shutdown)` (`shims.rs`): the
+  headless entry points pass no listener.
+- `host::desktop(DesktopOptions { rpc_token, .. }, listener, ..)` (`host.rs`):
+  pass the bearer the shell already holds so the server never reads it from
+  the environment, and the listener the shell holds for the life of the app.
 - `build_core_http_router(socketio_enabled)` and `rpc_handler`
   ([`http/`](http/)): for tests that want the router without a listener.
 - `publish_companion_state_changed(payload)` ([`socketio.rs`](socketio.rs)).

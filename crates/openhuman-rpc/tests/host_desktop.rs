@@ -1,6 +1,7 @@
-//! `host::desktop` booted in-process: ready signal, `GET /health`, then a
-//! clean shutdown. Its own test binary because a runtime claims a process-wide
-//! slot (the keyring, event bus and domain subscribers are process-scoped).
+//! `host::desktop` booted in-process on a listener the host holds: ready
+//! signal, `GET /health`, then a clean shutdown that leaves the socket held.
+//! Its own test binary because a runtime claims a process-wide slot (the
+//! keyring, event bus and domain subscribers are process-scoped).
 #![cfg(feature = "server")]
 
 use std::sync::Arc;
@@ -25,14 +26,6 @@ fn http_only() -> ServiceSet {
         integrations: false,
         memory_sync: false,
     }
-}
-
-fn free_loopback_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .expect("bind ephemeral port")
-        .local_addr()
-        .expect("local addr")
-        .port()
 }
 
 #[test]
@@ -71,9 +64,13 @@ fn serve_desktop_signals_ready_serves_health_and_stops_on_shutdown() {
                 .expect("tokio runtime");
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 runtime.block_on(async {
+                    let held = Arc::new(
+                        std::net::TcpListener::bind("127.0.0.1:0").expect("bind host listener"),
+                    );
+                    let held_port = held.local_addr().expect("local addr").port();
                     let options = DesktopOptions {
-                        host: Some("127.0.0.1".into()),
-                        port: Some(free_loopback_port()),
+                        host: None,
+                        port: None,
                         socketio: false,
                         rpc_token: Some(Arc::new("host-desktop-test-bearer".into())),
                     };
@@ -82,6 +79,7 @@ fn serve_desktop_signals_ready_serves_health_and_stops_on_shutdown() {
                     let builder = desktop_builder(&options).services(http_only());
                     let mut server = tokio::spawn(serve_desktop(
                         builder,
+                        Some(Arc::clone(&held)),
                         shutdown.clone(),
                         ready_tx,
                     ));
@@ -95,9 +93,12 @@ fn serve_desktop_signals_ready_serves_health_and_stops_on_shutdown() {
                         }
                         Err(_) => panic!("ready signal within the timeout"),
                     };
-                    let EmbeddedReadySignal { port, .. } = ready;
-                    // The listener may fall back to another port if the one we
-                    // probed was taken in between; use what it reports.
+                    let EmbeddedReadySignal {
+                        port,
+                        fallback_from,
+                    } = ready;
+                    assert_eq!(port, held_port, "the server serves on the handed listener");
+                    assert_eq!(fallback_from, None);
 
                     let client = reqwest::Client::builder()
                         .pool_max_idle_per_host(0)
@@ -126,6 +127,12 @@ fn serve_desktop_signals_ready_serves_health_and_stops_on_shutdown() {
                         .expect("server stops after shutdown")
                         .expect("server task joins");
                     finished.expect("server exits cleanly");
+                    assert_eq!(
+                        std::net::TcpListener::bind(("127.0.0.1", held_port))
+                            .expect_err("the port stays held after the server stops")
+                            .kind(),
+                        std::io::ErrorKind::AddrInUse
+                    );
                 });
             }));
             runtime.shutdown_timeout(Duration::from_secs(1));

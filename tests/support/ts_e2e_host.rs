@@ -152,7 +152,7 @@ impl Host {
             .config(config.clone())
             .boot_mode(openhuman_tinyhumans::embed::CoreBootMode::Normal)
             .services(services);
-        let mut server = tokio::spawn(serve_desktop(builder, shutdown.clone(), ready_tx));
+        let mut server = tokio::spawn(serve_desktop(builder, None, shutdown.clone(), ready_tx));
         let ready = tokio::select! {
             ready = tokio::time::timeout(std::time::Duration::from_secs(120), ready_rx) => match ready
                 .expect("desktop host ready signal") {

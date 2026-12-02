@@ -88,7 +88,7 @@ pub async fn run_server_saas(
     crate::session_store::install_for_saas(storage_url).await?;
     let runtime =
         crate::core_host::core::runtime::saas::build(config, host.map(str::to_owned), port).await?;
-    let served = super::serve::serve(Arc::new(runtime), None, None).await;
+    let served = super::serve::serve(Arc::new(runtime), None, None, None).await;
     if let Some(profiles) = crate::core_host::profiles::host::host() {
         profiles.release_idle_on_shutdown().await;
     }
@@ -112,7 +112,7 @@ async fn run_server_with_services(
     services: ServiceSet,
 ) -> anyhow::Result<()> {
     let builder = server_builder(RuntimeBuilder::cli(), services, host, port, None);
-    build_and_serve(builder, None, None).await
+    build_and_serve(builder, None, None, None).await
 }
 
 /// Apply a server's services, bearer and listener to a host preset.
@@ -143,7 +143,8 @@ pub(crate) fn server_builder(
     builder
 }
 
-/// Build `builder`'s runtime and serve it until shutdown.
+/// Build `builder`'s runtime and serve it until shutdown, on `listener` when
+/// the host holds one.
 ///
 /// The on-disk session store is installed for the life of the process, as the
 /// shims always did, rather than through `RuntimeBuilder::session_store`
@@ -153,6 +154,7 @@ pub(crate) fn server_builder(
 /// core's no-provider fallback.
 pub(crate) async fn build_and_serve(
     builder: RuntimeBuilder,
+    listener: Option<Arc<std::net::TcpListener>>,
     ready_tx: Option<tokio::sync::oneshot::Sender<EmbeddedReadySignal>>,
     shutdown_token: Option<CancellationToken>,
 ) -> anyhow::Result<()> {
@@ -183,8 +185,13 @@ pub(crate) async fn build_and_serve(
         log::warn!("[rpc:server] runtime build failed: {error}");
         anyhow::Error::new(error)
     })?;
-    let served =
-        super::serve::serve(Arc::clone(runtime.core_runtime()), ready_tx, shutdown_token).await;
+    let served = super::serve::serve(
+        Arc::clone(runtime.core_runtime()),
+        listener,
+        ready_tx,
+        shutdown_token,
+    )
+    .await;
     // Dropping the runtime releases the process's embed runtime slot, so the
     // desktop can restart its server in place.
     drop(runtime);

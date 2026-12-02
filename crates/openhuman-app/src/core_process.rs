@@ -317,7 +317,7 @@ impl CoreProcessHandle {
                     };
                     log::debug!("[core] host::desktop options={options:?}");
                     let task = tokio::spawn(async move {
-                        openhuman_rpc::host::desktop(options, shutdown_token, ready_tx).await
+                        openhuman_rpc::host::desktop(options, None, shutdown_token, ready_tx).await
                     });
                     *guard = Some(task);
                     // Publish only after the embedded server has been spawned
