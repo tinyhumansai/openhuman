@@ -168,7 +168,13 @@ async fn a_strict_bound_origin_parks_without_a_scoped_one() {
         .await
         .expect("authorization");
     assert!(!decision.is_allowed());
-    assert_eq!(stub.seen().len(), 1);
+    assert_eq!(
+        stub.seen()
+            .into_iter()
+            .map(|seen| seen.variant)
+            .collect::<Vec<_>>(),
+        vec![Variant::FlowStrict]
+    );
     drop(bound);
 }
 
