@@ -131,6 +131,25 @@ fn invalid_saas_root_is_refused_before_engine_operations() {
                 .unwrap_err(),
         );
         assert_eq!(calls.load(Ordering::SeqCst), 0, "root: {root:?}");
+
+        // A deleted thread's forget without a valid root is kept for later,
+        // not run, and stays queued when the queue drains.
+        assert_eq!(
+            runtime.block_on(crate::memory::deletion::forget_thread(&config, "t-kept")),
+            0
+        );
+        assert_eq!(
+            runtime.block_on(crate::memory::deletion::drain(&config)),
+            0,
+            "root: {root:?}"
+        );
+        assert_eq!(
+            crate::memory::deletion::pending(&config.workspace_dir),
+            [crate::memory::deletion::PendingDeletion::Thread {
+                thread_id: "t-kept".into(),
+            }],
+            "root: {root:?}"
+        );
     }
     println!("SAAS_MEMORY_STORE_GUARD_CHILD_PASSED");
 }
