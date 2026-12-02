@@ -71,6 +71,62 @@ fn marked_address(address: Option<String>, own_addresses: &[String]) -> String {
     }
 }
 
+fn word_address(word: &str) -> Option<String> {
+    let zeros = word.get(..24)?;
+    (zeros.bytes().all(|byte| byte == b'0')).then(|| format!("0x{}", &word[24..]))
+}
+
+fn word_decimal(word: &str) -> Option<String> {
+    let mut bytes = (0..word.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(word.get(at..at + 2)?, 16).ok())
+        .collect::<Option<Vec<u8>>>()?;
+    let mut digits = Vec::new();
+    while bytes.iter().any(|byte| *byte != 0) {
+        let mut remainder = 0u32;
+        for byte in &mut bytes {
+            let value = (remainder << 8) | u32::from(*byte);
+            *byte = (value / 10) as u8;
+            remainder = value % 10;
+        }
+        digits.push(char::from(b'0' + remainder as u8));
+    }
+    if digits.is_empty() {
+        digits.push('0');
+    }
+    Some(digits.iter().rev().collect())
+}
+
+/// `transfer`, `approve` and `transferFrom` calldata as readable text; `None` for anything else.
+fn decode_token_call(calldata: &str, own_addresses: &[String]) -> Option<String> {
+    let hex = calldata.strip_prefix("0x").unwrap_or(calldata);
+    if !hex.is_ascii() || hex.len() < 8 {
+        return None;
+    }
+    let (name, labels): (&str, &[&str]) = match hex[..8].to_ascii_lowercase().as_str() {
+        "a9059cbb" => ("transfer", &["to", "amount"]),
+        "095ea7b3" => ("approve", &["spender", "amount"]),
+        "23b872dd" => ("transferFrom", &["from", "to", "amount"]),
+        _ => return None,
+    };
+    let args = &hex[8..];
+    if args.len() != labels.len() * 64 || !args.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for (label, word) in labels.iter().zip(args.as_bytes().chunks(64)) {
+        let word = std::str::from_utf8(word).ok()?;
+        let value = if *label == "amount" {
+            word_decimal(word)?
+        } else {
+            let address = word_address(&word.to_ascii_lowercase())?;
+            marked_address(Some(address), own_addresses)
+        };
+        parts.push(format!("{label}: {value}"));
+    }
+    Some(format!("{name}({})", parts.join(", ")))
+}
+
 /// The fixed facts a person approves for `prepared`, in display order.
 fn approval_fields(
     prepared: &PreparedQuote,
@@ -122,12 +178,18 @@ fn approval_fields(
             let summary = &prepared.response.quote;
             let summary_text =
                 |key| field_text(summary, key).unwrap_or_else(|| "unspecified".to_owned());
-            vec![
+            let mut fields = vec![
                 ("evmNetwork", summary_text("network")),
                 ("contract", summary_text("contractAddress")),
                 ("valueRaw", summary_text("valueRaw")),
-                ("calldata", summary_text("calldata")),
-            ]
+            ];
+            if let Some(call) = field_text(summary, "calldata")
+                .and_then(|calldata| decode_token_call(&calldata, own_addresses))
+            {
+                fields.push(("call", call));
+            }
+            fields.push(("calldata", summary_text("calldata")));
+            fields
         }
     }
 }

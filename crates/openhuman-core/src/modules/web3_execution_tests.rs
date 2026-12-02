@@ -216,6 +216,58 @@ fn the_dapp_card_shows_the_module_summary_of_contract_value_and_calldata() {
     );
 }
 
+fn word(address: &str) -> String {
+    format!("{:0>64}", address.trim_start_matches("0x"))
+}
+
+#[test]
+fn token_calls_are_decoded_and_foreign_addresses_marked() {
+    let foreign = "0x3333333333333333333333333333333333333333";
+    let transfer = format!("0xa9059cbb{}{:064x}", word(foreign), 1_000_000u64);
+    assert_eq!(
+        decode_token_call(&transfer, &own()).as_deref(),
+        Some(format!("transfer(to: {foreign} (not this wallet), amount: 1000000)").as_str())
+    );
+
+    let own_evm = OWN_EVM.to_lowercase();
+    let approve = format!("0x095ea7b3{}{}", word(&own_evm), "f".repeat(64));
+    assert_eq!(
+        decode_token_call(&approve, &own()).as_deref(),
+        Some(
+            format!(
+                "approve(spender: {own_evm}, amount: \
+                 115792089237316195423570985008687907853269984665640564039457584007913129639935)"
+            )
+            .as_str()
+        )
+    );
+
+    let from = format!("0x23b872dd{}{}{:064x}", word(&own_evm), word(foreign), 0);
+    assert_eq!(
+        decode_token_call(&from, &own()).as_deref(),
+        Some(
+            format!("transferFrom(from: {own_evm}, to: {foreign} (not this wallet), amount: 0)")
+                .as_str()
+        )
+    );
+}
+
+#[test]
+fn other_or_malformed_calldata_is_not_decoded() {
+    let foreign = word("0x3333333333333333333333333333333333333333");
+    assert!(decode_token_call(&format!("0xa9059cbb{foreign}"), &own()).is_none());
+    assert!(
+        decode_token_call(&format!("0xa9059cbb{foreign}{}00", "0".repeat(64)), &own()).is_none()
+    );
+    assert!(decode_token_call(
+        &format!("0xa9059cbb{}{}", "1".repeat(64), "0".repeat(64)),
+        &own()
+    )
+    .is_none());
+    assert!(decode_token_call("0xdeadbeef", &own()).is_none());
+    assert!(decode_token_call("0x", &own()).is_none());
+}
+
 #[tokio::test]
 async fn approval_fails_closed_without_a_gate_or_a_desktop_chat() {
     let error = approve(None, &swap(None), &own())
