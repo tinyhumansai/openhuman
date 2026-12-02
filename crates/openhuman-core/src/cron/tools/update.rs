@@ -117,10 +117,11 @@ impl Tool for CronUpdateTool {
             }
         };
 
-        if let Some(key) = patch_val
-            .as_object()
-            .and_then(|fields| fields.keys().find(|key| !PATCH_FIELDS.contains(&key.as_str())))
-        {
+        if let Some(key) = patch_val.as_object().and_then(|fields| {
+            fields
+                .keys()
+                .find(|key| !PATCH_FIELDS.contains(&key.as_str()))
+        }) {
             tracing::debug!(
                 job_id,
                 field = %key,
