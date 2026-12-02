@@ -367,3 +367,24 @@ async fn a_patch_naming_a_field_the_schema_does_not_list_is_refused_unwritten() 
         assert_eq!(saved.policy, job.policy, "{key}");
     }
 }
+
+#[test]
+fn the_accepted_patch_fields_are_the_ones_the_schema_lists() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = Arc::new(Config {
+        workspace_dir: tmp.path().join("workspace"),
+        ..Config::default()
+    });
+    let tool = CronUpdateTool::new(cfg.clone(), test_security(&cfg));
+    let schema = tool.parameters_schema();
+    let mut listed: Vec<&str> = schema["properties"]["patch"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let mut accepted = PATCH_FIELDS.to_vec();
+    listed.sort_unstable();
+    accepted.sort_unstable();
+    assert_eq!(listed, accepted);
+}
