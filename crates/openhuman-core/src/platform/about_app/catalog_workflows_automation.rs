@@ -157,10 +157,10 @@ Capability {
         name: "Connect Apps with OAuth",
         domain: "workflows",
         category: CapabilityCategory::Workflows,
-        description: "Sign in to third-party apps through Composio OAuth (for example Gmail, Google Calendar, Google Drive and Notion) so the agent can use their actions.",
+        description: "Sign in to third-party apps through Composio OAuth. The agent can act on the toolkits the connector marks agent-ready (such as Gmail and Notion); other connected apps show as Preview until they have an agent action surface. In backend mode the connection runs through the OpenHuman backend; in Composio direct mode it uses your own Composio account instead (see composio.direct_mode).",
         how_to: "Connections > OAuth",
         status: CapabilityStatus::Beta,
-        privacy: COMPOSIO_OAUTH_VIA_BACKEND,
+        privacy: COMPOSIO_OAUTH,
     },
 Capability {
         id: "workflows.connect_web3_wallet",

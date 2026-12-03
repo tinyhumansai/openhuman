@@ -54,8 +54,6 @@ fn shipped_or_unplanned_features_are_not_advertised_as_coming_soon() {
     // OAuth (`workflows.connect_apps`); no crypto-exchange connector is planned.
     for removed in [
         "settings.delete_all_data",
-        "workflows.connect_google",
-        "workflows.connect_notion",
         "workflows.connect_crypto_exchange",
     ] {
         assert!(
@@ -63,6 +61,24 @@ fn shipped_or_unplanned_features_are_not_advertised_as_coming_soon() {
             "`{removed}` must stay out of the catalog"
         );
     }
+
+    // The Google and Notion ids were folded into `workflows.connect_apps`.
+    // `lookup` promises stable ids, so they still resolve, but no read that
+    // enumerates the catalog may return them as their own rows.
+    for folded in ["workflows.connect_google", "workflows.connect_notion"] {
+        let resolved = lookup(folded).unwrap_or_else(|| panic!("`{folded}` must still resolve"));
+        assert_eq!(resolved.id, "workflows.connect_apps");
+        assert_eq!(
+            lookup(&format!("  {folded} ")).map(|c| c.id),
+            Some(resolved.id)
+        );
+        assert!(
+            all_capabilities().iter().all(|c| c.id != folded),
+            "`{folded}` must not be listed as its own row"
+        );
+        assert!(search("connect google").iter().all(|c| c.id != folded));
+    }
+    assert!(lookup("workflows.connect_unknown").is_none());
 
     let apps = lookup("workflows.connect_apps").expect("connect_apps entry exists");
     assert_eq!(apps.status, CapabilityStatus::Beta);
@@ -75,6 +91,20 @@ fn shipped_or_unplanned_features_are_not_advertised_as_coming_soon() {
         "the OAuth grant lives with Composio, not on the device"
     );
     assert!(privacy.destinations.contains(&"Composio"));
+    // Direct mode never touches the OpenHuman backend, so the backend may
+    // only be named for backend mode.
+    for destination in privacy.destinations {
+        if destination.contains("OpenHuman backend") {
+            assert!(
+                destination.contains("backend mode"),
+                "`{destination}` must say it applies only in backend mode"
+            );
+        }
+    }
+    assert!(
+        !apps.description.contains("Google Calendar") && !apps.description.contains("Google Drive"),
+        "only agent-ready toolkits may be named as examples"
+    );
 
     let clear = lookup("settings.clear_app_data").expect("clear_app_data entry exists");
     assert_eq!(clear.status, CapabilityStatus::Stable);
