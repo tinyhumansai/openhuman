@@ -263,8 +263,6 @@ fn write_atomic_fallback(path: &Path, bytes: &[u8]) -> Result<(), SecretStorageE
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            // Before any bytes land: a window where the file is world-readable
-            // is a window where a secret is world-readable.
             file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
         }
         file.write_all(bytes)?;
@@ -397,17 +395,18 @@ fn replace_durably(source: &Path, destination: &Path) -> std::io::Result<()> {
 #[cfg(not(any(unix, windows)))]
 compile_error!("keyring durable replacement requires a platform implementation");
 
-/// Reserve a fresh temp file, advancing past leftovers from crashed writers.
+/// Reserve a fresh owner-only temp file, advancing past leftovers from crashed
+/// writers.
 fn reserve_temp_file(
     mut next_path: impl FnMut() -> PathBuf,
 ) -> Result<(PathBuf, File), SecretStorageError> {
     loop {
         let tmp_path = next_path();
-        match OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&tmp_path)
-        {
+        let mut options = OpenOptions::new();
+        options.create_new(true).write(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        match options.open(&tmp_path) {
             Ok(file) => break Ok((tmp_path, file)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => {
