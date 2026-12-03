@@ -84,6 +84,25 @@ async fn the_file_source_round_trips_hand_edits_and_commits_atomically() {
     }
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_staged_config_file_is_owner_only_from_creation() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join(".config.toml.tmp-staged");
+    let file = crate::config::schema::load::atomic_commit::create_staged_file(&path)
+        .await
+        .unwrap();
+    let mode = file.metadata().await.unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0, "unexpected mode {mode:o}");
+    assert!(
+        crate::config::schema::load::atomic_commit::create_staged_file(&path)
+            .await
+            .is_err()
+    );
+}
+
 #[tokio::test]
 async fn a_save_keeps_hand_edits_but_not_comments() {
     // Pins today's behaviour: `Config::save` re-serialises the whole config,

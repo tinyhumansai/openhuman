@@ -16,6 +16,7 @@ use std::path::Path;
 
 use anyhow::Context;
 use tokio::fs;
+use tokio::io::AsyncWriteExt;
 
 /// Swap `temp_path` over `config_path`, preserving the replaced config as
 /// `.bak` — verbatim unless this save is upgrading its secrets, which
@@ -157,40 +158,58 @@ async fn back_up_previous(config_path: &Path, backup_path: &Path) {
         return;
     };
 
-    if as_found == as_upgraded {
-        // Already at rest: nothing this save would strip, so keep the file
-        // exactly as it is, unknown keys and all.
-        if fs::copy(config_path, backup_path).await.is_err() {
-            return;
-        }
-    } else if fs::write(backup_path, as_upgraded).await.is_err() {
-        return;
+    let contents = if as_found == as_upgraded {
+        existing
+    } else {
+        as_upgraded
+    };
+    if let Err(e) = replace_backup(backup_path, contents.as_bytes()).await {
+        tracing::warn!(
+            path = %backup_path.display(),
+            error = %e,
+            "[config] could not write the config backup; keeping the previous one"
+        );
     }
-    harden_backup(backup_path).await;
 }
 
-/// Restrict a freshly written `.bak` to `0600`.
-///
-/// `fs::copy` carries the source file's mode and `fs::write` creates at
-/// `0o666 & ~umask` (0644 under the usual 022) — and a config predating the
-/// load-time hardening can still be `0644` on disk. The backup holds the same
-/// `enc2:` provider keys and channel tokens as the config itself, which `save`
-/// hardens for exactly that reason. Best-effort for the
-/// same reason that hardening is: filesystems without chmod (CIFS/SMB, exFAT,
-/// some FUSE mounts) must not turn a working save into a hard failure.
-async fn harden_backup(backup_path: &Path) {
+/// Publish `bytes` as `backup_path` through a fresh owner-only sibling renamed
+/// over it, so a reader holding the previous backup never sees the new bytes.
+async fn replace_backup(backup_path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut name = backup_path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".tmp-{}", uuid::Uuid::new_v4()));
+    let staged_path = backup_path.with_file_name(name);
+    let staged = async {
+        let mut file = create_staged_file(&staged_path).await?;
+        file.write_all(bytes).await?;
+        file.sync_all().await?;
+        drop(file);
+        fs::rename(&staged_path, backup_path).await
+    }
+    .await;
+    if staged.is_err() {
+        let _ = fs::remove_file(&staged_path).await;
+    }
+    staged
+}
+
+/// Create a new file for staged config bytes, owner-only on Unix from the
+/// moment it exists.
+pub(super) async fn create_staged_file(path: &Path) -> std::io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.create_new(true).write(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let file = options.open(path).await?;
     #[cfg(unix)]
     {
         use std::{fs::Permissions, os::unix::fs::PermissionsExt};
-        if let Err(e) = fs::set_permissions(backup_path, Permissions::from_mode(0o600)).await {
+        if let Err(e) = file.set_permissions(Permissions::from_mode(0o600)).await {
             tracing::warn!(
-                path = %backup_path.display(),
+                path = %path.display(),
                 error = %e,
-                "[security][config] could not restrict config backup to 0600; \
-                 it may be readable by other local users"
+                "[config] could not pin the staged config file mode to 0600"
             );
         }
     }
-    #[cfg(not(unix))]
-    let _ = backup_path;
+    Ok(file)
 }
