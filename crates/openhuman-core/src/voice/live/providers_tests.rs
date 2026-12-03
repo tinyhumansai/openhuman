@@ -129,7 +129,10 @@ async fn a_config_saved_as_local_only_refuses_live_voice_too() {
 async fn other_privacy_modes_leave_live_voice_as_it_was() {
     for mode in [PrivacyMode::Standard, PrivacyMode::Sensitive] {
         let _mode = test_privacy_scope(mode);
-        let config = Config::default();
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = Config::default();
+        config.workspace_dir = dir.path().to_path_buf();
+        config.config_path = dir.path().join("config.toml");
         let live = live_config(&config, LIVE_PROVIDER_GEMINI, "prompt", 16_000);
         // No key is stored, so the provider still asks for one.
         let error = prepare(&config, LIVE_PROVIDER_GEMINI, live)
