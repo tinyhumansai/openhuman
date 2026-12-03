@@ -426,10 +426,9 @@ fn job_for_scheduling_agent<'a>(
     ctx: &crate::core::runtime::DispatchCtx,
     job: &'a CronJob,
 ) -> anyhow::Result<std::borrow::Cow<'a, CronJob>> {
-    let owner = ctx
-        .resolved()
-        .and_then(|context| context.session_agent().map(str::to_owned));
-    let Some(owner) = owner else {
+    // `NoTenant` (an unbound SaaS context) has no agent to compare against;
+    // such a run uses the job as stored.
+    let Some(owner) = ctx.tenant().ok().and_then(|tenant| tenant.agent) else {
         return Ok(std::borrow::Cow::Borrowed(job));
     };
     match job.agent_id.as_deref() {
