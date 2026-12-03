@@ -700,3 +700,7 @@ async fn bind_voice_note_request_id(
 #[cfg(test)]
 #[path = "start_chat_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "start_chat_saas_tests.rs"]
+mod saas_tests;
