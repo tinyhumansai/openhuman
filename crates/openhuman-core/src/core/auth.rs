@@ -205,7 +205,7 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
 /// Generate a 256-bit cryptographically-random token as a lowercase hex string.
 ///
 /// Uses `rand::rng()` (thread-local, OS-seeded CSPRNG) introduced in rand 0.9.
-fn generate_token() -> String {
+pub(crate) fn generate_token() -> String {
     use rand::RngExt as _;
     log::trace!("[auth] generate_token: start (32 bytes)");
     let mut bytes = [0u8; 32];
@@ -221,7 +221,7 @@ fn generate_token() -> String {
 /// keyring writer): chmod on an existing file neither revokes descriptors
 /// already open on it nor survives a failed rewrite, and the old token stays
 /// intact until the rename succeeds.
-fn write_token_file(path: &Path, token: &str) -> anyhow::Result<()> {
+pub(crate) fn write_token_file(path: &Path, token: &str) -> anyhow::Result<()> {
     crate::security::secret_storage::file_store::write_atomic(path, token.as_bytes())?;
     Ok(())
 }
