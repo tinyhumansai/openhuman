@@ -56,11 +56,19 @@ pub(crate) struct LiveToolSurface {
         Vec<Arc<dyn tinyagents_hooks::tool::ToolHook<super::host::OpenHumanRunContext>>>,
     /// The context the session acts under (its embedder hooks come from it).
     pub(crate) dispatch: crate::core::runtime::DispatchCtx,
+    /// The autonomy policy the session's tools were built with.
+    pub(crate) security_policy: Arc<crate::security::SecurityPolicy>,
+    /// The session's configuration, when it has one.
+    pub(crate) config: Option<Arc<crate::config::Config>>,
+    /// The agent the session acts as.
+    pub(crate) agent_id: String,
 }
 
-/// Builds the live session's tool harness.
+/// Builds the live session's tool harness. `approval` is where the session's
+/// approval requests surface.
 pub(crate) fn assemble_live_tool_harness(
     surface: LiveToolSurface,
+    approval: crate::security::approval::ApprovalTurnContext,
 ) -> AgentHarness<(), OpenHumanRunContext> {
     let LiveToolSurface {
         tool_sets,
@@ -69,7 +77,17 @@ pub(crate) fn assemble_live_tool_harness(
         has_thread,
         tool_hooks,
         dispatch,
+        security_policy,
+        config,
+        agent_id,
     } = surface;
+    tracing::debug!(
+        agent = %agent_id,
+        autonomy = ?security_policy.autonomy,
+        has_config = config.is_some(),
+        has_chat = approval.chat.is_some(),
+        "[voice-live] live tool surface"
+    );
     let mut harness: AgentHarness<(), OpenHumanRunContext> = AgentHarness::new();
     harness.with_policy(run_policy_for(LIVE_MAX_TOOL_CALLS, false));
     crate::tools::timeout::install_harness_tool_timeouts(&mut harness);

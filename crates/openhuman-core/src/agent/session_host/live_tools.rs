@@ -35,7 +35,33 @@ impl OpenHumanSessionHost {
             }),
             has_thread: self.thread_id.is_some(),
             dispatch: crate::core::runtime::DispatchCtx::from_weak(self.host_env.core.as_ref()),
+            security_policy: self.live_security_policy(),
+            config: self.runtime_config.clone(),
+            agent_id: self.agent_definition_id.clone(),
         }
+    }
+}
+
+impl OpenHumanSessionHost {
+    /// The policy this session's tools were built with. A host built without
+    /// the definition registry has none recorded; it gets one from the same
+    /// settings, so the tier still binds.
+    fn live_security_policy(&self) -> Arc<crate::security::SecurityPolicy> {
+        if let Some(base) = &self.hosted_base {
+            return Arc::clone(&base.security_policy);
+        }
+        tracing::warn!(
+            "[voice-live] no hosted base: live tools are checked against a policy rebuilt from settings"
+        );
+        let config = self
+            .runtime_config
+            .clone()
+            .unwrap_or_else(|| Arc::new(crate::config::Config::default()));
+        Arc::new(crate::security::SecurityPolicy::from_config(
+            &config.autonomy,
+            &config.workspace_dir,
+            &config.action_dir,
+        ))
     }
 }
 
