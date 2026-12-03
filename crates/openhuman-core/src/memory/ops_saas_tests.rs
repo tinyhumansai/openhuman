@@ -11,6 +11,21 @@ use tinymemory_api::{
     SourceRef, StoreItem, StoreReceipt, Turn,
 };
 
+/// How many conversation items of `thread_id` sit exactly at `namespace`.
+async fn thread_items_at(engine: &ReferenceEngine, namespace: &str, thread_id: &str) -> usize {
+    crate::memory::test_fixtures::stored(
+        engine,
+        MetaFilter {
+            reach: Some(Reach::exact(namespace.parse().unwrap())),
+            thread_id: Some(thread_id.into()),
+            kinds: vec![ItemKind::Conversation],
+            ..MetaFilter::default()
+        },
+    )
+    .await
+    .len()
+}
+
 fn learn_params(text: &str) -> LearnParams {
     LearnParams {
         text: text.to_string(),
@@ -116,6 +131,25 @@ fn invalid_saas_root_is_refused_before_engine_operations() {
                 .unwrap_err(),
         );
         assert_eq!(calls.load(Ordering::SeqCst), 0, "root: {root:?}");
+
+        // A deleted thread's forget without a valid root is kept for later,
+        // not run, and stays queued when the queue drains.
+        assert_eq!(
+            runtime.block_on(crate::memory::deletion::forget_thread(&config, "t-kept")),
+            0
+        );
+        assert_eq!(
+            runtime.block_on(crate::memory::deletion::drain(&config)),
+            0,
+            "root: {root:?}"
+        );
+        assert_eq!(
+            crate::memory::deletion::pending(&config.workspace_dir),
+            [crate::memory::deletion::PendingDeletion::Thread {
+                thread_id: "t-kept".into(),
+            }],
+            "root: {root:?}"
+        );
     }
     println!("SAAS_MEMORY_STORE_GUARD_CHILD_PASSED");
 }
@@ -391,40 +425,47 @@ fn valid_saas_identity_clamps_memory_operations_in_an_isolated_process() {
             // which leaves the service sandbox intact.
             assert_eq!(service_source_items.len(), 1);
 
-            let thread_id = "thread-profile-cleanup";
-            for namespace in ["team:acme", "team:other", "team:acme/service:newsletter"] {
-                engine
-                    .store(StoreItem::Conversation {
-                        turns: vec![Turn::new(Role::User, "thread cleanup fixture")],
-                        meta: MemoryMeta {
-                            namespace: namespace.parse().unwrap(),
-                            thread_id: Some(thread_id.into()),
-                            ..MemoryMeta::default()
-                        },
-                    })
-                    .await
-                    .unwrap();
+            // A deleted thread's memory goes only within the profile's own
+            // root: items under another root, and in a service sandbox below
+            // it, remain. That holds when the forget runs at once and when it
+            // runs later from the deletion queue.
+            let (own_root, other_root, service) =
+                ("team:acme", "team:other", "team:acme/service:newsletter");
+            for thread_id in ["thread-profile-cleanup", "thread-queued-cleanup"] {
+                for namespace in [own_root, other_root, service] {
+                    engine
+                        .store(StoreItem::Conversation {
+                            turns: vec![Turn::new(Role::User, "thread cleanup fixture")],
+                            meta: MemoryMeta {
+                                namespace: namespace.parse().unwrap(),
+                                thread_id: Some(thread_id.into()),
+                                ..MemoryMeta::default()
+                            },
+                        })
+                        .await
+                        .unwrap();
+                }
             }
-            assert_eq!(
-                crate::memory::deletion::forget_thread(&config, thread_id).await,
-                2
+            let forgotten =
+                crate::memory::deletion::forget_thread(&config, "thread-profile-cleanup").await;
+            crate::memory::deletion::enqueue(
+                &config.workspace_dir,
+                crate::memory::deletion::PendingDeletion::Thread {
+                    thread_id: "thread-queued-cleanup".into(),
+                },
             );
-            let service_thread_items = engine
-                .list(ListRequest {
-                    filter: MetaFilter {
-                        reach: Some(Reach::exact(service_namespace)),
-                        thread_id: Some(thread_id.into()),
-                        kinds: vec![ItemKind::Conversation],
-                        ..MetaFilter::default()
-                    },
-                    limit: 20,
-                    cursor: None,
-                })
-                .await
-                .unwrap()
-                .items;
-            // Thread cleanup retains the same root-subtree boundary.
-            assert_eq!(service_thread_items.len(), 1);
+            let settled = crate::memory::deletion::drain(&config).await;
+            let mut remaining = Vec::new();
+            for thread_id in ["thread-profile-cleanup", "thread-queued-cleanup"] {
+                for namespace in [own_root, other_root, service] {
+                    remaining.push(thread_items_at(&engine, namespace, thread_id).await);
+                }
+            }
+            // Per thread: the own root emptied, the other root and the service kept.
+            assert_eq!(
+                (forgotten, settled, remaining),
+                (1, 1, vec![0, 1, 1, 0, 1, 1])
+            );
         });
     println!("SAAS_MEMORY_CLAMP_CHILD_PASSED");
 }
