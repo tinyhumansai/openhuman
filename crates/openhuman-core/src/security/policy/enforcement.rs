@@ -614,6 +614,14 @@ pub(crate) fn ensure_scratch_dir_at(
         );
         return None;
     }
+    if meta.mode() & 0o022 != 0 {
+        tracing::warn!(
+            path = %dir.display(),
+            mode = format_args!("{:o}", meta.mode() & 0o777),
+            "[security][scratch] scratch dir was writable by group or others — refusing to grant"
+        );
+        return None;
+    }
     if let Err(e) = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)) {
         tracing::warn!(path = %dir.display(), error = %e, "[security][scratch] failed to harden scratch dir perms — refusing to grant");
         return None;

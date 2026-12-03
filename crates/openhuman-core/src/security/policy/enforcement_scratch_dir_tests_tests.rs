@@ -1,6 +1,4 @@
-use super::{
-    ensure_openhuman_scratch_dir, openhuman_scratch_dir, openhuman_scratch_dir_is_private,
-};
+use super::{ensure_openhuman_scratch_dir, openhuman_scratch_dir};
 
 #[test]
 fn scratch_dir_is_namespaced_on_every_platform() {
@@ -62,25 +60,12 @@ fn saas_policy_skips_the_shared_projects_and_scratch_grants() {
     assert_eq!(single.contains(&scratch), scratch_available);
 }
 
-#[test]
-fn ensured_scratch_dir_matches_the_private_check() {
-    assert_eq!(
-        ensure_openhuman_scratch_dir().is_some(),
-        openhuman_scratch_dir_is_private()
-    );
-}
-
 #[cfg(unix)]
 mod unix {
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
-    use super::super::{ensure_scratch_dir_at, scratch_dir_is_private_to};
-
-    fn euid() -> u32 {
-        // SAFETY: `geteuid` takes no arguments and mutates no process state.
-        unsafe { libc::geteuid() }
-    }
+    use super::super::{current_euid as euid, ensure_scratch_dir_at, scratch_dir_is_private_to};
 
     fn mode_of(path: &Path) -> u32 {
         std::fs::symlink_metadata(path)
@@ -158,16 +143,21 @@ mod unix {
     }
 
     #[test]
-    fn as_root_a_dir_chowned_to_another_user_is_refused() {
-        if euid() != 0 {
-            return;
-        }
+    fn an_own_dir_others_could_write_into_is_refused_without_a_mode_change() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("openhuman");
         std::fs::create_dir(&dir).unwrap();
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
-        std::os::unix::fs::chown(&dir, Some(65534), Some(65534)).unwrap();
-        assert_eq!(ensure_scratch_dir_at(&dir, 0), None);
-        assert_eq!(mode_of(&dir), 0o777);
+        for mode in [0o770, 0o707, 0o1777] {
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
+            assert_eq!(ensure_scratch_dir_at(&dir, euid()), None, "mode {mode:o}");
+            assert_eq!(
+                std::fs::symlink_metadata(&dir)
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o7777,
+                mode
+            );
+        }
     }
 }
