@@ -199,17 +199,5 @@ pub(super) async fn create_staged_file(path: &Path) -> std::io::Result<fs::File>
     options.create_new(true).write(true);
     #[cfg(unix)]
     options.mode(0o600);
-    let file = options.open(path).await?;
-    #[cfg(unix)]
-    {
-        use std::{fs::Permissions, os::unix::fs::PermissionsExt};
-        if let Err(e) = file.set_permissions(Permissions::from_mode(0o600)).await {
-            tracing::warn!(
-                path = %path.display(),
-                error = %e,
-                "[config] could not pin the staged config file mode to 0600"
-            );
-        }
-    }
-    Ok(file)
+    options.open(path).await
 }
