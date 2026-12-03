@@ -34,6 +34,7 @@ impl OpenHumanRunContext {
             tool_result_artifact_index: None,
             headless_descendant_settlement: false,
             scheduled_actions: false,
+            scheduled_actions_root: false,
             headless_descendant_owner: None,
             attachment_placeholders: Arc::new(Vec::new()),
             native_staged_parts: Vec::new(),
@@ -45,6 +46,7 @@ impl OpenHumanRunContext {
             autonomous_iter_cap: None,
             sandbox_mode: None,
             sandbox_filesystem_only: false,
+            browser_view_only: false,
             spawn_depth: 0,
             subagent_usage: Arc::new(Mutex::new(Vec::new())),
             parent_subagent_usage: None,
@@ -223,6 +225,18 @@ impl OpenHumanRunContext {
         self
     }
 
+    /// Makes this run's browser view-only when `definition` asks for it
+    /// (`AgentExt::browser_view_only`). Never clears it: a run already
+    /// view-only, such as the child of a view-only parent, stays so.
+    pub(crate) fn tighten_browser_view_only(
+        &mut self,
+        definition: Option<&crate::agent_registry::host_definition::AgentDefinition>,
+    ) {
+        if definition.is_some_and(|definition| definition.extensions.browser_view_only) {
+            self.browser_view_only = true;
+        }
+    }
+
     /// Builds a child context that inherits authority, cancellation and shared
     /// workspace policy while keeping route observation and usage isolated.
     pub fn child(&self) -> Self {
@@ -240,8 +254,11 @@ impl OpenHumanRunContext {
         child.native_message_id = None;
         child.response_shape = None;
         child.shell_processes = crate::sandbox::shell_processes::ShellProcesses::new();
-        // The scheduled-actions lift belongs to the cron job's own root run;
-        // a delegate stays read-only under the inherited cron origin.
+        // The scheduled-actions lift belongs to the cron job's own root run; a
+        // delegate starts read-only under the inherited cron origin. It keeps
+        // `scheduled_actions_root` (cloned above), so the sub-agent runner can
+        // re-grant the lift to a qualifying direct child
+        // (`agent::subagent_host::ops::scheduled_actions_grant`).
         child.scheduled_actions = false;
         child
     }
@@ -302,6 +319,7 @@ impl OpenHumanRunContext {
             approval: self.approval.clone(),
             sandbox_mode: self.sandbox_mode,
             sandbox_filesystem_only: self.sandbox_filesystem_only,
+            browser_view_only: self.browser_view_only,
             parent_agent_id: self
                 .parent
                 .as_ref()
