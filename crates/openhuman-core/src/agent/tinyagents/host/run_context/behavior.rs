@@ -230,10 +230,18 @@ impl OpenHumanRunContext {
     /// the mode being replaced required is kept in `inherited_sandbox`, so a
     /// sub-agent never runs looser than its parent, whatever its own mode.
     pub(crate) fn set_definition_sandbox_mode(&mut self, mode: SandboxMode) {
+        let previous = self.sandbox_mode;
         if matches!(self.sandbox_mode, Some(SandboxMode::Sandboxed)) {
             self.inherited_sandbox.shell_jail = true;
         }
         self.sandbox_mode = Some(mode);
+        tracing::debug!(
+            ?previous,
+            ?mode,
+            inherited_shell_jail = self.inherited_sandbox.shell_jail,
+            spawn_depth = self.spawn_depth,
+            "[run_context] set_definition_sandbox_mode"
+        );
     }
 
     /// Whether this run's shell commands are jailed: by its own mode or by a
