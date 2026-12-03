@@ -292,9 +292,16 @@ async fn host_only_and_disallowed_scopes_do_not_opt_into_declared_helpers(runtim
 
 fn assert_refused_without_async_reference(result: &str) {
     let lowercase = result.to_ascii_lowercase();
+    // A disallowed tool stays in the session's belt and is refused by the deny
+    // rule `disallowed_tools` contributes (`tools::rules::agent_rule_layer`):
+    // tinytools answers "Tool '…' is not permitted by tool rules", the harness
+    // gate "tool '…' is denied by the definition". Before the rule layer owned
+    // it, the builder dropped the name and the call came back as unknown.
     assert!(
         lowercase.contains("not available")
             || lowercase.contains("not allowed")
+            || lowercase.contains("not permitted")
+            || lowercase.contains("is denied by the definition")
             || lowercase.contains("not in the current session")
             || lowercase
                 .trim_start()
