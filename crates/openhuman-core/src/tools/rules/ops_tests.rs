@@ -289,6 +289,7 @@ fn custom_agent(id: &str) -> AgentDefinition {
 }
 
 /// A skill's agent, read from a `skill.toml` that names no sandbox mode.
+#[cfg(feature = "skills")]
 fn skill_agent(id: &str) -> AgentDefinition {
     let toml = format!("id = \"{id}\"\nwhen_to_use = \"Use {id} for testing.\"\n");
     toml::from_str::<crate::skills::registry::WorkflowDefinition>(&toml)
@@ -329,6 +330,7 @@ async fn a_custom_agent_under_a_sandboxed_run_keeps_the_jailed_shell() {
     );
 }
 
+#[cfg(feature = "skills")]
 #[tokio::test]
 async fn a_skill_agent_under_a_sandboxed_run_keeps_the_jailed_shell() {
     let def = skill_agent("skill_helper");
