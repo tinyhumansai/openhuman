@@ -179,3 +179,87 @@ async fn apply_model_settings_restores_stored_values_for_echoed_placeholders() {
         "a placeholder with nothing stored is dropped, never sent"
     );
 }
+
+#[tokio::test]
+async fn apply_model_settings_drops_stored_headers_when_the_endpoint_changes() {
+    // A stored header may be a credential for the host it was set for, so it
+    // must not follow the entry to another one, neither through an omitted
+    // map nor through an echoed placeholder.
+    use crate::config::schema::cloud_providers::{
+        AuthStyle, CloudProviderCreds, REDACTED_HEADER_VALUE,
+    };
+
+    let provider = |id: &str, endpoint: &str, headers: &[(&str, &str)]| CloudProviderCreds {
+        id: id.into(),
+        slug: "gateway".into(),
+        label: "Gateway".into(),
+        endpoint: endpoint.into(),
+        auth_style: AuthStyle::Bearer,
+        headers: headers
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect(),
+        default_model: None,
+    };
+    let secret = [("x-api-secret", "sk-live-123")];
+    let placeholder = [("x-api-secret", REDACTED_HEADER_VALUE)];
+    let old = "https://gateway.example/v1";
+
+    for (case, incoming, expected) in [
+        (
+            "omitted headers, same id",
+            provider("gw-1", "https://other.example/v1", &[]),
+            None,
+        ),
+        (
+            "omitted headers, matched by slug",
+            provider("gw-2", "https://other.example/v1", &[]),
+            None,
+        ),
+        (
+            "echoed placeholder",
+            provider("gw-1", "https://other.example/v1", &placeholder),
+            None,
+        ),
+        (
+            "same host over plain http",
+            provider("gw-1", "http://gateway.example/v1", &[]),
+            None,
+        ),
+        (
+            "value supplied for the new endpoint",
+            provider(
+                "gw-1",
+                "https://other.example/v1",
+                &[("x-api-secret", "sk-new")],
+            ),
+            Some("sk-new"),
+        ),
+        (
+            "trailing slash only",
+            provider("gw-1", "https://gateway.example/v1/", &[]),
+            Some("sk-live-123"),
+        ),
+    ] {
+        let tmp = tempdir().unwrap();
+        let mut cfg = tmp_config(&tmp);
+        cfg.cloud_providers = vec![provider("gw-1", old, &secret)];
+        let _ = apply_model_settings(
+            &mut cfg,
+            ModelSettingsPatch {
+                cloud_providers: Some(vec![incoming]),
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("apply");
+        assert_eq!(
+            cfg.cloud_providers[0]
+                .headers
+                .get("x-api-secret")
+                .map(String::as_str),
+            expected,
+            "{case}"
+        );
+    }
+}

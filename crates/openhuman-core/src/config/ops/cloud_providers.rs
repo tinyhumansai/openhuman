@@ -6,6 +6,8 @@ use crate::config::schema::cloud_providers::{
 };
 use serde::Deserialize;
 
+use super::model::model_byok_route::same_endpoint;
+
 #[derive(Debug, Deserialize)]
 pub struct CloudProviderUpdate {
     pub(crate) id: Option<String>,
@@ -18,7 +20,8 @@ pub struct CloudProviderUpdate {
     #[serde(default)]
     pub(crate) ca_cert_pem: Option<String>,
     /// Extra request headers for this provider (`{name: value}`). Omitted
-    /// (or empty) keeps the headers already stored for the entry.
+    /// (or empty) keeps the headers already stored for the entry, unless its
+    /// endpoint changes.
     #[serde(default)]
     pub(crate) headers: Option<std::collections::BTreeMap<String, String>>,
     // keep until v0.66 (review after 2027-01-11): incoming RPC discriminator
@@ -109,7 +112,11 @@ pub fn build_cloud_provider_creds(
 /// without `headers` keeps the ones stored for it (matched by id, else slug):
 /// the settings panel echoes every entry back on save and has no editor for
 /// headers, so a table set in `config.toml` must survive an unrelated edit.
-/// Sending a non-empty map replaces them. A value equal to the redaction
+/// Sending a non-empty map replaces them.
+///
+/// Stored headers belong to the endpoint they were set for, because a value
+/// may be a credential: an entry whose endpoint changed inherits nothing, so
+/// the new host only receives what the save itself supplies. A value equal to the redaction
 /// placeholder the client snapshot shows ([`REDACTED_HEADER_VALUE`]) is an
 /// echo of a stored secret, not a new value, so it keeps the stored one; with
 /// nothing stored behind it the header is dropped rather than sent.
@@ -123,7 +130,19 @@ pub(crate) fn carry_stored_headers(
             let previous = stored
                 .iter()
                 .find(|e| e.id == entry.id)
-                .or_else(|| stored.iter().find(|e| e.slug == entry.slug));
+                .or_else(|| stored.iter().find(|e| e.slug == entry.slug))
+                .filter(|previous| {
+                    let unchanged = same_endpoint(&previous.endpoint, &entry.endpoint);
+                    if !unchanged && !previous.headers.is_empty() {
+                        log::debug!(
+                            "[config] cloud provider '{}': endpoint changed, not carrying {} \
+                             stored header(s) over",
+                            entry.slug,
+                            previous.headers.len()
+                        );
+                    }
+                    unchanged
+                });
             if entry.headers.is_empty() {
                 if let Some(previous) = previous {
                     entry.headers = previous.headers.clone();

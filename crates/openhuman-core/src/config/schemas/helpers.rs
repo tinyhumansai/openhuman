@@ -30,7 +30,8 @@ pub(super) struct CloudProviderUpdate {
     pub(super) ca_cert_pem: Option<String>,
     /// Extra request headers for this provider (`{name: value}`). Omitted
     /// (or empty) keeps the headers already stored for the entry, so a client
-    /// that does not know the field cannot drop them on save.
+    /// that does not know the field cannot drop them on save. An entry whose
+    /// endpoint changes keeps none.
     #[serde(default)]
     pub(super) headers: Option<std::collections::BTreeMap<String, String>>,
     /// Legacy field — tolerated on read for back-compat but not required.

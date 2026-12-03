@@ -7,7 +7,7 @@ use crate::core::Outcome;
 use super::loader::snapshot_config_json;
 
 #[path = "model_byok_route.rs"]
-mod model_byok_route;
+pub(super) mod model_byok_route;
 #[cfg(test)]
 use model_byok_route::BYOK_INFERENCE_SLUG;
 use model_byok_route::{complete_byok_route, ExplicitRolePins};

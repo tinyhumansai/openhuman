@@ -146,7 +146,7 @@ auth_style = "bearer"
 x-tenant = "team-a"
 ```
 
-Header names and values must be valid HTTP headers; a malformed one makes requests to that provider fail with an error naming the provider and the header. Header values may be secrets, so the settings UI only ever sees their names.
+Header names and values must be valid HTTP headers, and two names may not differ only by case; a malformed or duplicate one makes requests to that provider fail with an error naming the provider and the header. Header values may be secrets, so the settings UI only ever sees their names. Saving settings keeps the stored headers as long as the endpoint is unchanged. When a save changes the endpoint, the stored headers are dropped, so a credential never follows the entry to another host; set them again for the new endpoint.
 
 OpenCode Go (`https://opencode.ai/zen/go/v1`) needs no such table: it requires a stable per-conversation `x-opencode-session`, and OpenHuman derives one from the chat thread, channel conversation or automation job each request belongs to, so a thread's turns and its title and summary calls share a session.
 
