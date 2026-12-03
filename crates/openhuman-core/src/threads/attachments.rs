@@ -282,7 +282,17 @@ pub(crate) async fn restage_persisted_parts(
         workspace: Some(workspace),
         ..Default::default()
     };
+    let root = tokio::fs::canonicalize(crate::attachments::action_root(&config, &scope))
+        .await
+        .map_err(|error| format!("stored attachment workspace unavailable: {error}"))?;
     for part in &mut resolved {
+        // The same per-kind cap the stored row was validated against.
+        let mb = if matches!(part, ContentPart::Image { .. }) {
+            config.multimodal.effective_limits().1
+        } else {
+            config.multimodal_files.effective_limits().1
+        };
+        let limit = mb.saturating_mul(1024 * 1024);
         let media = opaque_media_mut(part)
             .ok_or_else(|| "stored attachment has an unsupported kind".to_string())?;
         let relative_path = media
@@ -299,7 +309,7 @@ pub(crate) async fn restage_persisted_parts(
         let path = crate::attachments::resolve_path(&config, &relative_path, &scope)
             .await
             .map_err(|error| format!("resolve validated stored attachment: {error}"))?;
-        let bytes = tokio::fs::read(&path)
+        let bytes = read_staged_file_bounded(&path, &root, limit)
             .await
             .map_err(|error| format!("read validated stored attachment: {error}"))?;
         media.opaque_id = None;

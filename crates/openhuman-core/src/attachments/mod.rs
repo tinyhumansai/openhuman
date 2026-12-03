@@ -244,10 +244,43 @@ pub(crate) async fn resolve_path(
     } else {
         root.join(reference)
     };
-    policy
+    let resolved = policy
         .validate_path(&path.to_string_lossy())
         .await
-        .map_err(anyhow::Error::msg)
+        .map_err(anyhow::Error::msg)?;
+    stored_upload_in_place(&root, &path, &resolved).await?;
+    Ok(resolved)
+}
+
+/// A stored upload is a regular file the host wrote under `<root>/uploads`.
+/// A path there must resolve to exactly itself under the canonical root: the
+/// file is read only at its own path, through its own folders.
+async fn stored_upload_in_place(root: &Path, path: &Path, resolved: &Path) -> anyhow::Result<()> {
+    let Ok(canonical_root) = tokio::fs::canonicalize(root).await else {
+        return Ok(());
+    };
+    let Some(relative) = path
+        .strip_prefix(root)
+        .or_else(|_| path.strip_prefix(&canonical_root))
+        .ok()
+        .map(|relative| {
+            relative
+                .components()
+                .filter(|component| !matches!(component, Component::CurDir))
+                .collect::<PathBuf>()
+        })
+        .filter(|relative| relative.starts_with("uploads"))
+    else {
+        return Ok(());
+    };
+    let resolved = tokio::fs::canonicalize(resolved)
+        .await
+        .unwrap_or_else(|_| resolved.to_path_buf());
+    if resolved != canonical_root.join(relative) {
+        tracing::debug!("[attachments] stored upload does not resolve to its own path; refused");
+        anyhow::bail!("attachment path is not permitted");
+    }
+    Ok(())
 }
 
 pub(super) async fn is_missing_local_reference(
