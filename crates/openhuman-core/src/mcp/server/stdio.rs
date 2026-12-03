@@ -8,12 +8,13 @@ use std::net::SocketAddr;
 use crate::core::logging::CliLogDefault;
 
 #[cfg(feature = "http-server")]
-use super::http::{run_http, HttpServerConfig};
+use super::http::{serve_http, HttpServerConfig};
 use super::module::ServerSession;
 
 /// Environment variable carrying the bearer the HTTP transport requires.
 pub const MCP_AUTH_TOKEN_ENV_VAR: &str = "OPENHUMAN_MCP_AUTH_TOKEN";
 
+#[cfg(feature = "http-server")]
 const MCP_TOKEN_FILE: &str = "mcp.token";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,28 +26,18 @@ enum McpTransport {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct McpCli {
     verbose: bool,
-    help: bool,
     transport: McpTransport,
     bind_host: String,
     port: u16,
-    auth_token: Option<String>,
 }
 
-fn parse_cli(args: &[String], env_token: Option<String>) -> Result<McpCli> {
-    let auth_token = match env_token {
-        Some(token) if token.trim().is_empty() => {
-            bail!("{MCP_AUTH_TOKEN_ENV_VAR} is set but empty")
-        }
-        Some(token) => Some(token.trim().to_string()),
-        None => None,
-    };
+/// Parse the `mcp` arguments; `None` means help was requested.
+fn parse_cli(args: &[String]) -> Result<Option<McpCli>> {
     let mut cli = McpCli {
         verbose: false,
-        help: false,
         transport: McpTransport::Stdio,
         bind_host: "127.0.0.1".to_string(),
         port: 9300,
-        auth_token,
     };
 
     let mut index = 0usize;
@@ -86,38 +77,41 @@ fn parse_cli(args: &[String], env_token: Option<String>) -> Result<McpCli> {
             arg if arg == "--auth-token" || arg.starts_with("--auth-token=") => bail!(
                 "--auth-token is not accepted on the command line; set {MCP_AUTH_TOKEN_ENV_VAR} instead"
             ),
-            "-h" | "--help" => {
-                cli.help = true;
-                return Ok(cli);
-            }
+            "-h" | "--help" => return Ok(None),
             other => bail!("unknown mcp arg: {other}"),
         }
     }
-    Ok(cli)
+    Ok(Some(cli))
 }
 
-fn take_env_token() -> Result<Option<String>> {
-    let value = std::env::var_os(MCP_AUTH_TOKEN_ENV_VAR);
-    std::env::remove_var(MCP_AUTH_TOKEN_ENV_VAR);
-    value
-        .map(|value| {
-            value
-                .into_string()
-                .map_err(|_| anyhow::anyhow!("{MCP_AUTH_TOKEN_ENV_VAR} is not valid UTF-8"))
-        })
-        .transpose()
+#[cfg(feature = "http-server")]
+fn env_token(value: Option<std::ffi::OsString>) -> Result<Option<String>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    let value = value
+        .into_string()
+        .map_err(|_| anyhow::anyhow!("{MCP_AUTH_TOKEN_ENV_VAR} is not valid UTF-8"))?;
+    let token = value.trim();
+    if token.is_empty() {
+        bail!("{MCP_AUTH_TOKEN_ENV_VAR} is set but empty");
+    }
+    Ok(Some(token.to_string()))
 }
 
-/// Return the operator's token, or generate one and write it owner-only to
-/// `{dir}/mcp.token`.
-#[cfg_attr(not(feature = "http-server"), allow(dead_code))]
-fn http_token_or_generate(token: Option<String>, dir: &std::path::Path) -> Result<String> {
-    if let Some(token) = token {
+/// The token stored in `path` when it is a private regular file of ours;
+/// otherwise a new token written there owner-only.
+#[cfg(feature = "http-server")]
+fn stored_or_new_token(path: &std::path::Path) -> Result<String> {
+    if let Some(token) = read_private_token(path) {
+        log::debug!(
+            "[mcp_server] reusing the bearer token at {}",
+            path.display()
+        );
         return Ok(token);
     }
     let token = crate::core::auth::generate_token();
-    let path = dir.join(MCP_TOKEN_FILE);
-    crate::core::auth::write_token_file(&path, &token)?;
+    crate::core::auth::write_token_file(path, &token)?;
     log::warn!(
         "[mcp_server] no {MCP_AUTH_TOKEN_ENV_VAR} set; generated an owner-only bearer token at {}",
         path.display()
@@ -125,29 +119,41 @@ fn http_token_or_generate(token: Option<String>, dir: &std::path::Path) -> Resul
     Ok(token)
 }
 
+#[cfg(feature = "http-server")]
+fn read_private_token(path: &std::path::Path) -> Option<String> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // SAFETY: `geteuid` takes no arguments and mutates no process state.
+        let euid = unsafe { libc::geteuid() };
+        if meta.uid() != euid || meta.mode() & 0o077 != 0 {
+            return None;
+        }
+    }
+    let contents = std::fs::read_to_string(path).ok()?;
+    let token = contents.trim();
+    (!token.is_empty()).then(|| token.to_string())
+}
+
 pub fn run_stdio_from_cli(args: &[String]) -> Result<()> {
-    let env_token = take_env_token()?;
-    let cli = parse_cli(args, env_token)?;
-    if cli.help {
+    let env_value = std::env::var_os(MCP_AUTH_TOKEN_ENV_VAR);
+    std::env::remove_var(MCP_AUTH_TOKEN_ENV_VAR);
+    let Some(cli) = parse_cli(args)? else {
         print_help();
         return Ok(());
-    }
-    let McpCli {
-        verbose,
-        transport,
-        bind_host,
-        port,
-        auth_token,
-        ..
-    } = cli;
+    };
 
-    init_mcp_logging(verbose);
+    init_mcp_logging(cli.verbose);
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
 
-    match transport {
+    match cli.transport {
         McpTransport::Stdio => {
             log::debug!("[mcp_server] starting stdio MCP server");
             rt.block_on(run_stdio_module())?;
@@ -155,26 +161,35 @@ pub fn run_stdio_from_cli(args: &[String]) -> Result<()> {
         McpTransport::Http => {
             #[cfg(feature = "http-server")]
             {
+                let (bind_host, port) = (&cli.bind_host, cli.port);
                 let bind_addr: SocketAddr =
                     format!("{bind_host}:{port}").parse().map_err(|err| {
                         anyhow::anyhow!("invalid bind address `{bind_host}:{port}`: {err}")
                     })?;
-                let config = rt.block_on(crate::config::Config::load_or_init())?;
-                let token_dir = config
-                    .config_path
-                    .parent()
-                    .map(std::path::Path::to_path_buf)
-                    .unwrap_or_else(|| config.config_path.clone());
-                let auth_token = http_token_or_generate(auth_token, &token_dir)?;
-                log::debug!("[mcp_server] starting HTTP/SSE MCP server bind={bind_addr}");
-                rt.block_on(run_http(HttpServerConfig {
-                    bind_addr,
-                    auth_token: Some(auth_token),
-                }))?;
+                let env_token = env_token(env_value)?;
+                rt.block_on(async {
+                    let host_config = crate::config::Config::load_or_init().await?;
+                    let auth_token = match env_token {
+                        Some(token) => token,
+                        None => stored_or_new_token(
+                            &host_config.config_path.with_file_name(MCP_TOKEN_FILE),
+                        )?,
+                    };
+                    log::debug!("[mcp_server] starting HTTP/SSE MCP server bind={bind_addr}");
+                    serve_http(
+                        HttpServerConfig {
+                            bind_addr,
+                            auth_token,
+                        },
+                        &host_config,
+                        None,
+                    )
+                    .await
+                })?;
             }
             #[cfg(not(feature = "http-server"))]
             {
-                let _ = (&bind_host, port, &auth_token);
+                let _ = (&cli.bind_host, cli.port, &env_value);
                 bail!("mcp --transport http unavailable: built without the http-server feature");
             }
         }
