@@ -45,7 +45,8 @@ pub async fn snapshot_config_json(config: &Config) -> Result<serde_json::Value, 
 }
 
 /// Credentials the config holds outside the sealed list: MCP server auth,
-/// environment, arguments and endpoint, MCP client capabilities, and proxy
+/// environment, arguments and endpoint, cloud provider headers, MCP client
+/// capabilities, and proxy
 /// URLs, which may carry userinfo.
 fn mask_unsealed_credentials(config: &mut Config) {
     use crate::config::schema::storage::redact_url;
@@ -73,6 +74,12 @@ fn mask_unsealed_credentials(config: &mut Config) {
             // A kind added upstream is dropped whole until it is listed here.
             _ => server.auth = McpAuthConfig::None,
         }
+    }
+    // Any provider header can hold a key (`Authorization`, `x-tenant`), so
+    // every value goes; the names stay.
+    for provider in &mut config.cloud_providers {
+        provider.headers =
+            crate::config::schema::cloud_providers::redacted_headers(&provider.headers);
     }
     // Client-declared metadata with free-form keys (an `Authorization` entry
     // has no credential-shaped name), and nothing displays it.
