@@ -69,8 +69,8 @@ pub(super) fn handle_update_model_settings(
                 .cloud_providers
                 .map(|entries| {
                     use crate::config::schema::cloud_providers::{
-                        generate_provider_id, is_slug_reserved, builtin_cloud_provider, AuthStyle,
-                        CloudProviderCreds,
+                        generate_provider_id, is_slug_reserved, builtin_cloud_provider,
+                        validate_provider_headers, AuthStyle, CloudProviderCreds,
                     };
                     let reserved_count = entries
                         .iter()
@@ -145,13 +145,15 @@ pub(super) fn handle_update_model_settings(
                                 .label
                                 .filter(|s| !s.trim().is_empty())
                                 .unwrap_or_else(|| slug.clone());
+                            let headers = e.headers.unwrap_or_default();
+                            validate_provider_headers(&slug, &headers)?;
                             let entry = CloudProviderCreds {
                                 id,
                                 slug,
                                 label,
                                 endpoint,
                                 auth_style,
-                                headers: e.headers.unwrap_or_default(),
+                                headers,
                                 default_model: e.default_model,
                             };
                             Ok(entry)

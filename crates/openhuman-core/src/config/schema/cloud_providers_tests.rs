@@ -478,6 +478,22 @@ fn validate_provider_headers_names_the_provider_and_header_but_not_the_value() {
 }
 
 #[test]
+fn validate_provider_headers_rejects_names_that_differ_only_by_case() {
+    use super::validate_provider_headers;
+
+    let headers = [
+        ("User-Agent".to_string(), "agent/1".to_string()),
+        ("user-agent".to_string(), "agent/2".to_string()),
+    ]
+    .into();
+    let error = validate_provider_headers("gw", &headers).expect_err("case-variant duplicate");
+    assert_eq!(
+        error,
+        "cloud provider 'gw': duplicate header name 'user-agent' (names are case-insensitive)"
+    );
+}
+
+#[test]
 fn redacted_headers_keep_names_and_hide_every_value() {
     use super::{redacted_headers, REDACTED_HEADER_VALUE};
     use std::collections::BTreeMap;

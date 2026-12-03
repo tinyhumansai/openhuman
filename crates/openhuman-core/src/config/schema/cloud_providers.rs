@@ -397,7 +397,7 @@ pub fn redacted_headers(headers: &BTreeMap<String, String>) -> BTreeMap<String, 
 }
 
 /// Checks that every configured header on the provider `slug` is a valid
-/// HTTP header name and value, so a typo in `config.toml` or a settings save
+/// HTTP header name and value, and that no two names differ only by case, so a typo in `config.toml` or a settings save
 /// fails with an error that names the provider and the header instead of an
 /// opaque request-builder error on every call. The value itself is never part
 /// of the error: it may be a secret.
@@ -405,9 +405,18 @@ pub fn validate_provider_headers(
     slug: &str,
     headers: &BTreeMap<String, String>,
 ) -> Result<(), String> {
+    let mut seen = std::collections::HashSet::new();
     for (name, value) in headers {
-        reqwest::header::HeaderName::from_bytes(name.as_bytes())
+        // `HeaderName` is lowercase-normalized, so it equates names that differ
+        // only by case. Both would be sent, with no defined winner.
+        let parsed = reqwest::header::HeaderName::from_bytes(name.as_bytes())
             .map_err(|_| format!("cloud provider '{slug}': invalid header name '{name}'"))?;
+        if !seen.insert(parsed) {
+            return Err(format!(
+                "cloud provider '{slug}': duplicate header name '{name}' (names are \
+                 case-insensitive)"
+            ));
+        }
         reqwest::header::HeaderValue::from_str(value)
             .map_err(|_| format!("cloud provider '{slug}': invalid value for header '{name}'"))?;
     }
