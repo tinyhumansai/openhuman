@@ -125,6 +125,16 @@ const COMPOSIO_DIRECT_CREDENTIALS: Option<CapabilityPrivacy> = Some(CapabilityPr
     destinations: &["Composio (backend.composio.dev)"],
 });
 
+// Composio OAuth app connections: Composio holds the OAuth grant in either
+// mode, so LOCAL_CREDENTIALS would understate it. Only backend mode routes the
+// handoff and action calls through the OpenHuman backend; direct mode goes to
+// the user's own Composio account (COMPOSIO_DIRECT_CREDENTIALS covers its key).
+const COMPOSIO_OAUTH: Option<CapabilityPrivacy> = Some(CapabilityPrivacy {
+    leaves_device: true,
+    data_kind: PrivacyDataKind::Credentials,
+    destinations: &["Composio", "OpenHuman backend (backend mode only)"],
+});
+
 // "Test Connection" on the Embeddings settings panel routes a small probe
 // payload to *whichever provider the user has selected* — not just the
 // managed cloud default. `DERIVED_TO_BACKEND` only enumerates the managed
