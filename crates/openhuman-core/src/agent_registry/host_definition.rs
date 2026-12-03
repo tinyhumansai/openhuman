@@ -38,8 +38,18 @@ pub fn admits_configured_mcp_tool(
     name: &str,
     deferred: bool,
 ) -> bool {
-    let _ = (definition, name, deferred);
-    true
+    if definition.sandbox_mode == tinyagents_definition::SandboxMode::ReadOnly {
+        return false;
+    }
+    if definition.extensions.searches_connected_mcp {
+        return true;
+    }
+    match &definition.tools {
+        tinyagents_definition::ToolScope::Wildcard => true,
+        tinyagents_definition::ToolScope::Named(names) => names
+            .iter()
+            .any(|listed| listed == name || (deferred && listed == tinytools::TOOL_SEARCH_NAME)),
+    }
 }
 
 /// Builder function for a function-driven system prompt. Built-in agents only;
