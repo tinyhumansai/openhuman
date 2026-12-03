@@ -270,7 +270,7 @@ async fn host_only_and_disallowed_scopes_do_not_opt_into_declared_helpers(runtim
                 )]),
         )
         .expect("agent with explicit spawn denial builds");
-    denied
+    let denied_turn = denied
         .run("try the helper")
         .await
         .expect("disallowed turn returns");
@@ -282,21 +282,30 @@ async fn host_only_and_disallowed_scopes_do_not_opt_into_declared_helpers(runtim
     assert!(denied_requests
         .iter()
         .all(|request| !String::from_utf8_lossy(&request.body).contains("DISALLOWED-HELPER-MARK")));
-    let denied_tool_results = denied_requests
-        .iter()
-        .map(common::tool_results)
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert_refused_without_async_reference(&denied_tool_results);
+    // `disallowed_tools` is a deny rule, so a call by name is refused like any
+    // rule-denied tool: the harness stops the turn on the permission refusal
+    // and reports it in the reply, rather than handing a tool result back to
+    // the model. Exactly one request goes out and the helper never runs.
+    assert_eq!(
+        denied_requests.len(),
+        1,
+        "a rule-refused spawn ends the turn instead of looping back to the model"
+    );
+    assert!(
+        denied_turn.reply.contains("spawn_subagent"),
+        "the refusal names the denied tool: {}",
+        denied_turn.reply
+    );
+    assert_refused_without_async_reference(&denied_turn.reply);
 }
 
 fn assert_refused_without_async_reference(result: &str) {
     let lowercase = result.to_ascii_lowercase();
-    // A disallowed tool stays in the session's belt and is refused by the deny
-    // rule `disallowed_tools` contributes (`tools::rules::agent_rule_layer`):
-    // tinytools answers "Tool '…' is not permitted by tool rules", the harness
-    // gate "tool '…' is denied by the definition". Before the rule layer owned
-    // it, the builder dropped the name and the call came back as unknown.
+    // A host-only scope never registers the tool, so its call comes back as
+    // unknown. A disallowed tool is refused by the deny rule `disallowed_tools`
+    // contributes (`tools::rules::agent_rule_layer`): "Tool '…' is not
+    // permitted by tool rules", or the harness gate's "… is denied by the
+    // definition".
     assert!(
         lowercase.contains("not available")
             || lowercase.contains("not allowed")
