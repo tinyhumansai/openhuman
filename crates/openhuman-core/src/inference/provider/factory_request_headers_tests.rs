@@ -174,3 +174,60 @@ async fn a_malformed_configured_header_fails_the_build_naming_provider_and_heade
         "{error}"
     );
 }
+
+/// Codex OAuth always targets the fixed ChatGPT backend, so this builds the
+/// route the way `cloud_slug` does, with the endpoint pointed at the mock.
+#[tokio::test]
+async fn a_configured_user_agent_is_the_only_one_on_a_codex_oauth_request() {
+    use super::cloud_spec::{build_cloud_model, cloud_provider_spec, CloudBuild};
+    use super::request_identity::{apply_request_identity, configured_headers};
+    use tinyinference_llm::providers::openai::codex::OpenAiCodexRouting;
+    use tinyinference_llm::providers::openai::AuthStyle as CompatAuthStyle;
+
+    let _guard = crate::inference::inference_test_guard_async().await;
+    let server = MockServer::start().await;
+    // The reply is irrelevant; the test reads the recorded request.
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(400))
+        .mount(&server)
+        .await;
+    let entry = entry_for(&server, &[("User-Agent", "my-agent/1.0")]);
+    let codex = OpenAiCodexRouting {
+        endpoint: format!("{}/backend-api/codex", server.uri()),
+        using_oauth: true,
+        account_id: Some("acct-1".to_string()),
+    };
+    let mut headers = configured_headers(&entry).expect("valid headers");
+    let mut user_agent = Some("codex_cli_rs/1.0".to_string());
+    apply_request_identity(&entry.endpoint, None, &mut headers, &mut user_agent);
+
+    let model = build_cloud_model(CloudBuild {
+        spec: cloud_provider_spec(&entry, "m"),
+        auth_style: CompatAuthStyle::Bearer,
+        key: "oauth-bearer",
+        temperature_override: None,
+        temperature_unsupported_models: &[],
+        native_tool_calling: true,
+        default_provider_options: None,
+        extra_headers: &headers,
+        extra_query_params: &[],
+        user_agent: user_agent.as_deref(),
+        codex: Some(&codex),
+        http: None,
+    })
+    .expect("codex model builds");
+    let request = tinyinference_llm::model::ModelRequest::new(vec![Message::user("hi")]);
+    let _ = model.invoke(&(), request).await;
+
+    let requests = server.received_requests().await.expect("recording on");
+    assert!(!requests.is_empty(), "the codex route was called");
+    for request in &requests {
+        assert!(
+            request.url.path().ends_with("/responses"),
+            "{}",
+            request.url
+        );
+        let sent: Vec<_> = request.headers.get_all("user-agent").iter().collect();
+        assert_eq!(sent, ["my-agent/1.0"]);
+    }
+}

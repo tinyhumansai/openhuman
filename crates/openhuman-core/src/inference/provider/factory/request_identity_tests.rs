@@ -198,6 +198,21 @@ fn request_identity_defers_to_configured_headers_and_a_route_user_agent() {
     assert_eq!(user_agent.as_deref(), Some("codex_cli_rs/1.0"));
 }
 
+#[test]
+fn a_configured_user_agent_replaces_the_route_user_agent() {
+    let configured = vec![("user-agent".to_string(), "my-agent/1.0".to_string())];
+    let mut headers = configured.clone();
+    let mut user_agent = Some("codex_cli_rs/1.0".to_string());
+    apply_request_identity(
+        "https://api.openai.com/v1",
+        None,
+        &mut headers,
+        &mut user_agent,
+    );
+    assert_eq!(headers, configured);
+    assert_eq!(user_agent, None, "the route value must not be sent as well");
+}
+
 fn catalog_entry(
     headers: &[(&str, &str)],
 ) -> crate::config::schema::cloud_providers::CloudProviderCreds {

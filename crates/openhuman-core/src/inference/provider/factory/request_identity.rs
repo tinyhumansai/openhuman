@@ -23,8 +23,8 @@ use tinyinference_providers::builtin::endpoint_host;
 pub const OPENCODE_SESSION_HEADER: &str = "x-opencode-session";
 
 /// The `User-Agent` OpenHuman presents to OpenAI-compatible cloud providers
-/// (`openhuman/<core version>`), unless a route sets its own (Codex OAuth) or
-/// the provider entry configures one.
+/// (`openhuman/<core version>`), unless the provider entry configures one or a
+/// route sets its own (Codex OAuth); the configured one wins over both.
 pub fn product_user_agent() -> String {
     format!("openhuman/{}", env!("CARGO_PKG_VERSION"))
 }
@@ -98,8 +98,9 @@ pub fn has_header(headers: &[(String, String)], name: &str) -> bool {
         .any(|(existing, _)| existing.eq_ignore_ascii_case(name))
 }
 
-/// Completes a cloud route's request identity in place: the product
-/// `User-Agent` when the route set none and the entry configured none, and the
+/// Completes a cloud route's request identity in place: exactly one
+/// `User-Agent` (the configured header if there is one, else the route's own,
+/// else the product one), and the
 /// OpenCode Go session header when `endpoint` requires it and the entry did
 /// not configure one. `origin` is the turn the client is built for.
 pub fn apply_request_identity(
@@ -116,7 +117,11 @@ pub fn apply_request_identity(
         headers.len(),
         user_agent.is_some()
     );
-    if user_agent.is_none() && !has_header(headers, "user-agent") {
+    if has_header(headers, "user-agent") {
+        // The transport appends `user_agent` next to `headers`, so a route's
+        // own value (Codex OAuth) has to go for the configured one to stand.
+        *user_agent = None;
+    } else if user_agent.is_none() {
         *user_agent = Some(product_user_agent());
     }
     if endpoint_requires_opencode_session(endpoint) && !has_header(headers, OPENCODE_SESSION_HEADER)
