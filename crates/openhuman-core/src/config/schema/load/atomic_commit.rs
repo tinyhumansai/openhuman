@@ -16,7 +16,6 @@ use std::path::Path;
 
 use anyhow::Context;
 use tokio::fs;
-use tokio::io::AsyncWriteExt;
 
 /// Swap `temp_path` over `config_path`, preserving the replaced config as
 /// `.bak` — verbatim unless this save is upgrading its secrets, which
@@ -55,7 +54,7 @@ pub(super) async fn commit_replacement(
                     parent_dir.display()
                 )
             })?;
-            fs::rename(temp_path, config_path).await
+            rename_over(temp_path, config_path).await
         }
         result => result,
     };
@@ -177,27 +176,18 @@ async fn back_up_previous(config_path: &Path, backup_path: &Path) {
 async fn replace_backup(backup_path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut name = backup_path.file_name().unwrap_or_default().to_os_string();
     name.push(format!(".tmp-{}", uuid::Uuid::new_v4()));
-    let staged_path = backup_path.with_file_name(name);
+    let temp_path = backup_path.with_file_name(name);
     let staged = async {
-        let mut file = create_staged_file(&staged_path).await?;
-        file.write_all(bytes).await?;
-        file.sync_all().await?;
-        drop(file);
-        fs::rename(&staged_path, backup_path).await
+        super::source::write_staged(&temp_path, bytes).await?;
+        rename_over(&temp_path, backup_path).await
     }
     .await;
     if staged.is_err() {
-        let _ = fs::remove_file(&staged_path).await;
+        let _ = fs::remove_file(&temp_path).await;
     }
     staged
 }
 
-/// Create a new file for staged config bytes, owner-only on Unix from the
-/// moment it exists.
-pub(super) async fn create_staged_file(path: &Path) -> std::io::Result<fs::File> {
-    let mut options = fs::OpenOptions::new();
-    options.create_new(true).write(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    options.open(path).await
+async fn rename_over(temp_path: &Path, config_path: &Path) -> std::io::Result<()> {
+    fs::rename(temp_path, config_path).await
 }

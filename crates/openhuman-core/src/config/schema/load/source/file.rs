@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use async_trait::async_trait;
-use tokio::fs;
+use tokio::fs::{self, OpenOptions};
 use tokio::io::AsyncWriteExt;
 
 use super::{ConfigRead, ConfigSource};
-use crate::config::schema::load::atomic_commit::{commit_replacement, create_staged_file};
+use crate::config::schema::load::atomic_commit::commit_replacement;
 use crate::config::schema::load::impl_load::read_config_with_recovery_or_default;
 
 /// A config at a `config.toml` path.
@@ -88,30 +88,16 @@ impl ConfigSource for FileConfigSource {
         let temp_path = with_name(".", format!(".tmp-{}", uuid::Uuid::new_v4()));
         let backup_path = with_name("", ".bak".to_string());
 
-        let mut temp_file = create_staged_file(&temp_path).await.with_context(|| {
-            format!(
-                "Failed to create temporary config file: {}",
-                temp_path.display()
-            )
-        })?;
-
         // The staged file holds the whole config, secrets included: remove it
         // on every failure before the commit instead of leaving it behind.
-        let staged = async {
-            temp_file
-                .write_all(toml_str.as_bytes())
-                .await
-                .context("Failed to write temporary config contents")?;
-            temp_file
-                .sync_all()
-                .await
-                .context("Failed to fsync temporary config file")
-        }
-        .await;
-        drop(temp_file);
-        if let Err(error) = staged {
+        if let Err(error) = write_staged(&temp_path, toml_str.as_bytes()).await {
             let _ = fs::remove_file(&temp_path).await;
-            return Err(error);
+            return Err(error).with_context(|| {
+                format!(
+                    "Failed to write temporary config file: {}",
+                    temp_path.display()
+                )
+            });
         }
 
         // Everything above can still fail with the live config untouched.
@@ -127,4 +113,36 @@ impl ConfigSource for FileConfigSource {
         }
         committed
     }
+}
+
+trait OwnerOnly {
+    fn owner_only(&mut self) -> &mut Self;
+}
+
+impl OwnerOnly for OpenOptions {
+    #[cfg(unix)]
+    fn owner_only(&mut self) -> &mut Self {
+        self.mode(0o600)
+    }
+
+    #[cfg(not(unix))]
+    fn owner_only(&mut self) -> &mut Self {
+        self
+    }
+}
+
+/// Create a new file at `path`, owner-only on Unix from the moment it exists,
+/// holding `bytes` durably.
+pub(in crate::config::schema::load) async fn write_staged(
+    path: &Path,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    let mut temp_file = OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .owner_only()
+        .open(path)
+        .await?;
+    temp_file.write_all(bytes).await?;
+    temp_file.sync_all().await
 }
