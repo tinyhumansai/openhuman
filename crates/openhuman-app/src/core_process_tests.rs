@@ -1,5 +1,5 @@
 use super::{
-    current_endpoint, default_core_port, exclude_own_pid, generate_rpc_token, parse_netstat_pid,
+    current_rpc_token, default_core_port, generate_rpc_token, is_port_open, parse_netstat_pid,
     parse_ps_comm, parse_tasklist_name, validate_kill_target, CoreProcessHandle, PortOwner,
     RecoveryOutcome,
 };
@@ -89,41 +89,12 @@ fn default_core_port_env_and_fallback() {
 }
 
 #[test]
-fn endpoint_is_absent_until_the_shell_holds_the_port() {
-    let _env_lock = env_lock();
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let port = free_port();
-        let handle = CoreProcessHandle::new(port);
-        assert_eq!(handle.rpc_endpoint(), None);
-
-        handle
-            .bind_listener()
-            .await
-            .expect("hold the core listener");
-        let endpoint = handle
-            .rpc_endpoint()
-            .expect("an endpoint while the port is held");
-        assert_eq!(endpoint.url, format!("http://127.0.0.1:{port}/rpc"));
-        assert_eq!(endpoint.token, *handle.rpc_token);
-        assert_eq!(current_endpoint(), Some(endpoint));
-        assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_err());
-
-        handle.send_terminate_signal().await;
-        assert_eq!(handle.rpc_endpoint(), None);
-        assert_eq!(current_endpoint(), None);
-        assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
-    });
+fn core_process_handle_new_creates_instance() {
+    let handle = CoreProcessHandle::new(9999);
+    assert_eq!(handle.port(), 9999);
+    assert_eq!(handle.rpc_url(), "http://127.0.0.1:9999/rpc");
 }
 
-/// Regression: `ensure_running` must NOT publish the per-launch RPC bearer
-/// to the `OPENHUMAN_CORE_TOKEN` environment variable.
-///
-/// The bearer is now handed to the in-process core in-memory via
-/// `DesktopOptions::rpc_token` of `openhuman_rpc::host::desktop`; setting it on
-/// the process env would put it within reach of any same-UID process
-/// reading `/proc/<pid>/environ` (Linux) or `sysctl KERN_PROCARGS2` /
-/// `ps eww -p <pid>` (macOS).
 #[test]
 fn ensure_running_does_not_publish_token_to_env() {
     let _env_lock = env_lock();
@@ -186,7 +157,7 @@ fn ensure_running_preserves_an_inherited_token_without_publishing_its_bearer() {
         let port = listener.local_addr().expect("local addr").port();
         drop(listener);
         let handle = CoreProcessHandle::new(port);
-        assert_ne!(handle.rpc_token.as_str(), "inherited-test-token");
+        assert_ne!(handle.rpc_token(), "inherited-test-token");
         let result = handle.ensure_running().await;
         let inherited_preserved = std::env::var("OPENHUMAN_CORE_TOKEN")
             .is_ok_and(|value| value == "inherited-test-token");
@@ -217,7 +188,7 @@ fn ensure_running_falls_back_for_unknown_listener_on_port() {
         let port = listener.local_addr().expect("local addr").port();
         let handle = CoreProcessHandle::new(port);
         let result = handle.ensure_running().await;
-        let chosen_port = handle.bound_port().expect("a bound port");
+        let chosen_port = handle.port();
         let notice = handle.take_last_port_fallback_notice();
         handle.shutdown().await;
         (result, chosen_port, notice)
@@ -239,6 +210,85 @@ fn ensure_running_falls_back_for_unknown_listener_on_port() {
         chosen_port, notice.chosen_port,
         "chosen port should match fallback notice payload"
     );
+}
+
+#[test]
+fn restart_keeps_the_same_held_port() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let _workspace = test_workspace();
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("bind probe");
+        let port = probe.local_addr().expect("addr").port();
+        drop(probe);
+        let handle = CoreProcessHandle::new(port);
+        handle.ensure_running().await.expect("first start");
+        assert_eq!(handle.port(), port);
+        handle.restart().await.expect("restart");
+        assert_eq!(handle.port(), port);
+        assert!(is_port_open(port).await);
+        handle.shutdown().await;
+        assert!(
+            is_port_open(port).await,
+            "the shell keeps holding the port while no server runs"
+        );
+        handle.send_terminate_signal().await;
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn ensure_running_takes_the_port_over_from_an_openhuman_holder() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let _workspace = test_workspace();
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("bind probe");
+    let port = probe.local_addr().expect("addr").port();
+    drop(probe);
+    let script = format!(
+        "import http.server\n\
+         class H(http.server.BaseHTTPRequestHandler):\n\
+        \x20   def do_GET(self):\n\
+        \x20       body = b'{{\"name\": \"openhuman\"}}'\n\
+        \x20       self.send_response(200)\n\
+        \x20       self.send_header('Content-Length', str(len(body)))\n\
+        \x20       self.end_headers()\n\
+        \x20       self.wfile.write(body)\n\
+         http.server.HTTPServer(('127.0.0.1', {port}), H).serve_forever()\n"
+    );
+    let Ok(mut child) = std::process::Command::new("python3")
+        .args(["-c", &script])
+        .spawn()
+    else {
+        eprintln!("[core_process tests] python3 unavailable; skipping takeover test");
+        return;
+    };
+    let rt = core_test_runtime();
+    let result = rt.block_on(async {
+        for _ in 0..50 {
+            if is_port_open(port).await {
+                break;
+            }
+            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        }
+        let handle = CoreProcessHandle::new(port);
+        let result = handle.ensure_running().await;
+        let notice = handle.take_last_port_fallback_notice();
+        let bound = handle.port();
+        handle.shutdown().await;
+        handle.send_terminate_signal().await;
+        (result, notice, bound)
+    });
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(
+        result.0.is_ok(),
+        "takeover should start the core: {:?}",
+        result.0
+    );
+    assert!(result.1.is_none(), "a takeover is not a fallback");
+    assert_eq!(result.2, port);
 }
 
 #[test]
@@ -267,7 +317,7 @@ fn ensure_running_falls_back_to_7789_when_7788_is_busy() {
         // Accept any port in the configured fallback range 7789..=7798 — a
         // parallel test or environmental squatter on a single fallback port
         // shouldn't fail the broader contract that fallback recovery works.
-        let chosen = handle.bound_port().expect("a bound port");
+        let chosen = handle.port();
         assert!(
             (7789..=7798).contains(&chosen),
             "with 7788 occupied, core should bind to a fallback in 7789..=7798, got {chosen}"
@@ -310,7 +360,6 @@ fn ensure_running_reuses_unknown_listener_when_override_set() {
         "override should restore legacy fast-path: {result:?}"
     );
 }
-
 #[cfg(unix)]
 #[test]
 fn parse_lsof_pid_picks_first_pid() {
@@ -529,7 +578,7 @@ fn generate_rpc_token_is_not_constant() {
 #[test]
 fn core_process_handle_new_token_is_valid() {
     let handle = CoreProcessHandle::new(19001);
-    let token = handle.rpc_token.as_str();
+    let token = handle.rpc_token();
     assert_eq!(token.len(), 64, "handle token must be 64 hex chars");
     assert!(
         token.chars().all(|c| c.is_ascii_hexdigit()),
@@ -537,14 +586,26 @@ fn core_process_handle_new_token_is_valid() {
     );
 }
 
-/// `CoreProcessHandle::new()` must not publish an endpoint: one exists only
-/// once the shell holds the core's listener.
+/// `CoreProcessHandle::new()` must NOT publish the token to the global
+/// `CURRENT_RPC_TOKEN`. The global is set only after `ensure_running()`
+/// successfully spawns the embedded server with its in-memory bearer. Advertising the token before spawn would 401 against any process
+/// already listening on the port that never received this token.
 #[test]
-fn new_does_not_publish_global_endpoint() {
+fn new_does_not_publish_global_token() {
     let _env_lock = env_lock();
-    let before = current_endpoint();
-    let _handle = CoreProcessHandle::new(19002);
-    assert_eq!(before, current_endpoint());
+    let before = current_rpc_token();
+    let handle = CoreProcessHandle::new(19002);
+    let after = current_rpc_token();
+
+    assert_ne!(
+        after.as_deref(),
+        Some(handle.rpc_token()),
+        "new() must not publish its token to CURRENT_RPC_TOKEN before ensure_running() spawns"
+    );
+    assert_eq!(
+        before, after,
+        "new() must leave CURRENT_RPC_TOKEN unchanged"
+    );
 }
 
 /// Two handles constructed sequentially must each have a unique token.
@@ -554,7 +615,8 @@ fn each_handle_has_unique_token() {
     let h2 = CoreProcessHandle::new(19004);
 
     assert_ne!(
-        h1.rpc_token, h2.rpc_token,
+        h1.rpc_token(),
+        h2.rpc_token(),
         "each handle must have a unique token"
     );
 }
@@ -768,424 +830,4 @@ fn recover_port_conflict_succeeds_when_port_is_free() {
         outcome.new_port.is_some(),
         "new_port should be set on success"
     );
-}
-
-fn endpoint(handle: &CoreProcessHandle) -> (String, String) {
-    let endpoint = handle.rpc_endpoint().expect("an endpoint");
-    (endpoint.url, endpoint.token)
-}
-
-fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .expect("bind ephemeral port")
-        .local_addr()
-        .expect("local addr")
-        .port()
-}
-
-async fn wait_for_installed_task(
-    handle: &CoreProcessHandle,
-    start: &tokio::task::JoinHandle<Result<(), String>>,
-) {
-    tokio::time::timeout(std::time::Duration::from_secs(15), async {
-        loop {
-            if handle.task.lock().await.is_some() {
-                return;
-            }
-            assert!(
-                !start.is_finished(),
-                "the start ended before installing its task"
-            );
-            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-        }
-    })
-    .await
-    .expect("the start installs its task in time");
-}
-
-#[test]
-fn restart_keeps_the_port_bound() {
-    let _env_lock = env_lock();
-    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
-    let _workspace = test_workspace();
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let handle = CoreProcessHandle::new(free_port());
-        handle.ensure_running().await.expect("core starts");
-        let before = endpoint(&handle);
-        let port: u16 = before
-            .0
-            .trim_start_matches("http://127.0.0.1:")
-            .trim_end_matches("/rpc")
-            .parse()
-            .expect("port in url");
-
-        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let prober = tokio::spawn({
-            let stop = stop.clone();
-            async move {
-                let mut bound_elsewhere = 0;
-                while !stop.load(std::sync::atomic::Ordering::SeqCst) {
-                    if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
-                        bound_elsewhere += 1;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                }
-                bound_elsewhere
-            }
-        });
-        let restarted = handle.restart().await;
-        stop.store(true, std::sync::atomic::Ordering::SeqCst);
-        let bound_elsewhere = prober.await.expect("prober");
-        let after = endpoint(&handle);
-        handle.shutdown().await;
-
-        assert!(restarted.is_ok(), "restart succeeds: {restarted:?}");
-        assert_eq!(
-            bound_elsewhere, 0,
-            "no other socket may bind the core's port"
-        );
-        assert_eq!(after, before, "the endpoint survives a restart");
-    });
-}
-
-#[test]
-fn overlapping_starts_report_only_the_bound_port() {
-    let _env_lock = env_lock();
-    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
-    let _workspace = test_workspace();
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let occupant = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind occupant");
-        let preferred = occupant.local_addr().expect("addr").port();
-        let handle = CoreProcessHandle::new(preferred);
-
-        let first = tokio::spawn({
-            let handle = handle.clone();
-            async move { handle.ensure_running().await }
-        });
-        wait_for_installed_task(&handle, &first).await;
-        let second = handle.ensure_running().await;
-        let (url, _) = endpoint(&handle);
-        let first = first.await.expect("first start");
-        handle.shutdown().await;
-
-        assert!(first.is_ok(), "first start: {first:?}");
-        assert!(second.is_ok(), "second start: {second:?}");
-        assert_ne!(
-            url,
-            format!("http://127.0.0.1:{preferred}/rpc"),
-            "a start never reports a port the core does not hold"
-        );
-        drop(occupant);
-    });
-}
-
-#[test]
-fn openhuman_listener_that_cannot_be_taken_over_fails_the_start() {
-    let _env_lock = env_lock();
-    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
-    let _workspace = test_workspace();
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let occupant = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind occupant");
-        let preferred = occupant.local_addr().expect("addr").port();
-        let answering = tokio::spawn(async move {
-            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-            let body = r#"{"name":"openhuman"}"#;
-            loop {
-                let Ok((mut stream, _)) = occupant.accept().await else {
-                    return;
-                };
-                let mut request = [0u8; 1024];
-                let _ = stream.read(&mut request).await;
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
-                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(response.as_bytes()).await;
-            }
-        });
-
-        let handle = CoreProcessHandle::new(preferred);
-        let result = handle.ensure_running().await;
-        let published = handle.rpc_endpoint();
-        let notice = handle.take_last_port_fallback_notice();
-        handle.shutdown().await;
-        answering.abort();
-
-        assert!(
-            result.is_err(),
-            "the takeover failure is returned: {result:?}"
-        );
-        assert_eq!(published, None, "no endpoint is published");
-        assert_eq!(notice, None, "no other port is tried");
-    });
-}
-
-#[test]
-fn a_terminated_handle_neither_starts_nor_publishes() {
-    let _env_lock = env_lock();
-    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let port = free_port();
-        let handle = CoreProcessHandle::new(port);
-        handle.send_terminate_signal().await;
-
-        assert!(handle.ensure_running().await.is_err());
-        assert_eq!(handle.rpc_endpoint(), None);
-        assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
-    });
-}
-
-#[test]
-fn shutdown_during_startup_ends_the_start() {
-    let _env_lock = env_lock();
-    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
-    let _workspace = test_workspace();
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let handle = CoreProcessHandle::new(free_port());
-        let start = tokio::spawn({
-            let handle = handle.clone();
-            async move { handle.ensure_running().await }
-        });
-        wait_for_installed_task(&handle, &start).await;
-        handle.shutdown().await;
-        let result = tokio::time::timeout(std::time::Duration::from_secs(15), start).await;
-
-        let result = result
-            .expect("the start ends soon after the shutdown")
-            .expect("start task");
-        assert!(result.is_err(), "a shut-down start is not reported ready");
-    });
-}
-
-#[test]
-fn a_dead_external_attachment_is_replaced_by_the_embedded_core() {
-    let _env_lock = env_lock();
-    let _reuse = EnvGuard::set("OPENHUMAN_CORE_REUSE_EXISTING", "1");
-    let _workspace = test_workspace();
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let occupant = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind occupant");
-        let port = occupant.local_addr().expect("addr").port();
-        let handle = CoreProcessHandle::new(port);
-        handle.ensure_running().await.expect("attaches");
-        assert!(
-            handle.task.lock().await.is_none(),
-            "attachment starts no core"
-        );
-
-        drop(occupant);
-        let result = handle.ensure_running().await;
-        let held = std::net::TcpListener::bind(("127.0.0.1", port)).is_err();
-        handle.shutdown().await;
-
-        assert!(result.is_ok(), "the embedded core starts: {result:?}");
-        assert!(held, "the shell holds the port after the attachment died");
-    });
-}
-
-#[test]
-fn the_published_port_is_the_one_the_listener_bound() {
-    let _env_lock = env_lock();
-    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
-    let _workspace = test_workspace();
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let handle = CoreProcessHandle::new(0);
-        let bound = handle.bind_listener().await.expect("bind");
-        let (url, _) = endpoint(&handle);
-        handle.send_terminate_signal().await;
-
-        assert_ne!(bound.1, 0);
-        assert_eq!(url, format!("http://127.0.0.1:{}/rpc", bound.1));
-    });
-}
-
-#[test]
-fn readiness_from_a_finished_task_is_not_accepted() {
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let handle = CoreProcessHandle::new(free_port());
-        let signal = || openhuman_rpc::host::EmbeddedReadySignal {
-            port: 1,
-            fallback_from: None,
-        };
-
-        let finished = tokio::spawn(async { Ok(()) });
-        while !finished.is_finished() {
-            tokio::task::yield_now().await;
-        }
-        *handle.task.lock().await = Some(finished);
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        tx.send(signal()).expect("send ready");
-        assert!(handle.wait_until_ready(rx).await.is_err());
-
-        *handle.task.lock().await = Some(tokio::spawn(std::future::pending()));
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        tx.send(signal()).expect("send ready");
-        let live = handle.wait_until_ready(rx).await;
-        handle.abort_task("", false).await;
-        assert!(live.is_ok(), "a live task that is ready passes: {live:?}");
-    });
-}
-
-#[test]
-fn the_shell_is_never_offered_as_the_foreign_port_owner() {
-    let own = PortOwner {
-        pid: std::process::id(),
-        name: "openhuman".into(),
-    };
-    let other = PortOwner {
-        pid: std::process::id().wrapping_add(1),
-        name: "other".into(),
-    };
-    assert!(exclude_own_pid(Some(own)).is_none());
-    assert_eq!(
-        exclude_own_pid(Some(other.clone())).map(|o| o.pid),
-        Some(other.pid)
-    );
-    assert!(exclude_own_pid(None).is_none());
-}
-
-#[test]
-fn readiness_after_shutdown_began_is_not_accepted() {
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let handle = CoreProcessHandle::new(free_port());
-        *handle.task.lock().await = Some(tokio::spawn(std::future::pending()));
-        handle
-            .closed
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        tx.send(openhuman_rpc::host::EmbeddedReadySignal {
-            port: 1,
-            fallback_from: None,
-        })
-        .expect("send ready");
-        let result = handle.wait_until_ready(rx).await;
-        handle.abort_task("", false).await;
-        assert!(result.is_err());
-        assert!(!handle.task_ready.load(std::sync::atomic::Ordering::SeqCst));
-    });
-}
-
-#[test]
-fn an_external_attachment_is_not_accepted_after_shutdown_began() {
-    let _env_lock = env_lock();
-    let _reuse = EnvGuard::set("OPENHUMAN_CORE_REUSE_EXISTING", "1");
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let occupant = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind occupant");
-        let handle = CoreProcessHandle::new(occupant.local_addr().expect("addr").port());
-        handle
-            .closed
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        assert!(handle.ensure_open().is_err());
-        assert!(handle.ensure_running().await.is_err());
-        assert_eq!(handle.rpc_endpoint(), None);
-    });
-}
-
-#[test]
-fn a_shell_held_fallback_listener_means_no_foreign_owner() {
-    let _env_lock = env_lock();
-    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let occupant = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind occupant");
-        let handle = CoreProcessHandle::new(occupant.local_addr().expect("addr").port());
-        let (_, held) = handle.bind_listener().await.expect("fallback bind");
-        let owner = handle.foreign_port_owner().await;
-        handle.send_terminate_signal().await;
-        assert_ne!(held, handle.preferred_port);
-        assert!(owner.is_none());
-    });
-}
-
-#[test]
-fn publishing_after_shutdown_began_is_an_error() {
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let handle = CoreProcessHandle::new(free_port());
-        handle
-            .closed
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        let result = handle.publish(super::Binding {
-            port: 1,
-            listener: None,
-        });
-        assert!(result.is_err());
-        assert_eq!(handle.rpc_endpoint(), None);
-    });
-}
-
-#[test]
-fn shutdown_waits_for_the_task_lock_before_closing_the_handle() {
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let handle = CoreProcessHandle::new(free_port());
-        let guard = handle.task.lock().await;
-        let terminate = tokio::spawn({
-            let handle = handle.clone();
-            async move { handle.send_terminate_signal().await }
-        });
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
-        assert!(!handle.closed.load(std::sync::atomic::Ordering::SeqCst));
-        drop(guard);
-        terminate.await.expect("terminate");
-        assert!(handle.closed.load(std::sync::atomic::Ordering::SeqCst));
-    });
-}
-
-#[test]
-fn a_ready_task_is_not_reused_once_shutdown_began() {
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let handle = CoreProcessHandle::new(free_port());
-        *handle.task.lock().await = Some(tokio::spawn(std::future::pending()));
-        handle
-            .task_ready
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        handle
-            .closed
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        let result = handle.ensure_running().await;
-        handle.abort_task("", false).await;
-        assert!(result.is_err());
-    });
-}
-
-#[test]
-fn shutdown_waits_for_a_publication_in_progress() {
-    let rt = core_test_runtime();
-    rt.block_on(async {
-        let handle = CoreProcessHandle::new(free_port());
-        let publishing = handle.binding.write();
-        let terminate = tokio::spawn({
-            let handle = handle.clone();
-            async move { handle.send_terminate_signal().await }
-        });
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        assert!(!handle.closed.load(std::sync::atomic::Ordering::SeqCst));
-        drop(publishing);
-        terminate.await.expect("terminate");
-        assert!(handle.closed.load(std::sync::atomic::Ordering::SeqCst));
-    });
 }
