@@ -395,6 +395,22 @@ fn replace_durably(source: &Path, destination: &Path) -> std::io::Result<()> {
 #[cfg(not(any(unix, windows)))]
 compile_error!("keyring durable replacement requires a platform implementation");
 
+trait OwnerOnly {
+    fn owner_only(&mut self) -> &mut Self;
+}
+
+impl OwnerOnly for OpenOptions {
+    #[cfg(unix)]
+    fn owner_only(&mut self) -> &mut Self {
+        std::os::unix::fs::OpenOptionsExt::mode(self, 0o600)
+    }
+
+    #[cfg(not(unix))]
+    fn owner_only(&mut self) -> &mut Self {
+        self
+    }
+}
+
 /// Reserve a fresh owner-only temp file, advancing past leftovers from crashed
 /// writers.
 fn reserve_temp_file(
@@ -402,11 +418,12 @@ fn reserve_temp_file(
 ) -> Result<(PathBuf, File), SecretStorageError> {
     loop {
         let tmp_path = next_path();
-        let mut options = OpenOptions::new();
-        options.create_new(true).write(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        match options.open(&tmp_path) {
+        match OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .owner_only()
+            .open(&tmp_path)
+        {
             Ok(file) => break Ok((tmp_path, file)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => {
