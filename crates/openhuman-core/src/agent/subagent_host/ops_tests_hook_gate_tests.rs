@@ -53,3 +53,18 @@ async fn subagent_start_hook_allows_ordinary_context() {
     .expect("an ordinary spawn runs");
     assert_eq!(outcome.output, "ran");
 }
+
+#[tokio::test]
+async fn subagent_start_hook_ignores_context_a_resumed_spawn_never_receives() {
+    install_prompt_hooks().await;
+    let provider = ScriptedProvider::new(vec![text_response("ran")]);
+    let mut options = options_with_context(provider, &format!("{BLOCK} forwarded notes"));
+    options.initial_history = Some(vec![
+        tinyagents_session::transcript::TranscriptMessage::system("saved"),
+        tinyagents_session::transcript::TranscriptMessage::user("saved task"),
+    ]);
+    let outcome = run_host_from_test_options(&hooked_definition(), "summarise the notes", options)
+        .await
+        .expect("a resumed spawn runs from its saved history");
+    assert_eq!(outcome.output, "ran");
+}

@@ -233,10 +233,14 @@ pub(crate) async fn run_subagent_direct_with_native_context(
             .as_deref()
             .and_then(|reg| reg.get(&parent.agent_definition_id));
         tier_gate_decision(parent_def, definition, &parent.agent_definition_id, &task_id)?;
-        let hook_task = options.context.as_deref().map_or_else(
-            || task_prompt.to_owned(),
-            |context| format!("[Context]\n{context}\n\n{task_prompt}"),
-        );
+        let hook_task = options
+            .context
+            .as_deref()
+            .filter(|_| options.initial_history.is_none())
+            .map_or_else(
+                || task_prompt.to_owned(),
+                |context| format!("[Context]\n{context}\n\n{task_prompt}"),
+            );
         if let Err(reason) = crate::hooks::ops::subagent_starting(
             tinyagents_hooks::command::context::TurnIdentity {
                 conversation_id: Some(parent.session_id.clone()),
