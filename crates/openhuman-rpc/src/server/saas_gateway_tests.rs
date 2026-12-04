@@ -431,3 +431,23 @@ fn a_profile_runs_a_bounded_number_of_requests_at_once() {
     let _again = admit_request("in-flight-a").expect("a finished request frees its place");
     assert!(admit_request("in-flight-a").is_none());
 }
+
+#[tokio::test]
+async fn a_response_over_the_byte_budget_is_refused() {
+    use axum::body::Body;
+    let small = bound_response(Response::new(Body::from(vec![0u8; 16])));
+    assert_eq!(small.status(), StatusCode::OK);
+    let big = bound_response(Response::new(Body::from(vec![
+        0u8;
+        MAX_RESPONSE_BYTES as usize
+            + 1
+    ])));
+    assert_eq!(big.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let body = axum::body::to_bytes(big.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({ "error": RESPONSE_TOO_LARGE })
+    );
+}

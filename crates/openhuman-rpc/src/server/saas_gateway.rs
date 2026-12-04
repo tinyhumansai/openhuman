@@ -20,7 +20,8 @@
 //!
 //! A profile runs at most [`MAX_IN_FLIGHT_PER_PROFILE`] requests at once; one
 //! past that is refused with `429` and `{"error":"profile_busy"}`, to retry
-//! later.
+//! later. A response whose body is known to exceed [`MAX_RESPONSE_BYTES`] is
+//! replaced by `413` and `{"error":"response_too_large"}`.
 //!
 //! # The gateway protocol
 //!
@@ -243,6 +244,23 @@ pub const PROFILE_BUSY: &str = "profile_busy";
 /// The most requests one profile may have in flight at once.
 pub const MAX_IN_FLIGHT_PER_PROFILE: usize = 32;
 
+/// The `error` code of a refusal for a response over [`MAX_RESPONSE_BYTES`].
+pub const RESPONSE_TOO_LARGE: &str = "response_too_large";
+
+/// The most bytes one profile response may carry, so a profile's in-flight
+/// bytes stay within `MAX_IN_FLIGHT_PER_PROFILE * MAX_RESPONSE_BYTES`.
+pub const MAX_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// `response`, or the refusal that replaces it when its body is known to be
+/// larger than [`MAX_RESPONSE_BYTES`]. Streamed bodies of unknown length pass.
+pub(crate) fn bound_response(response: Response) -> Response {
+    if axum::body::HttpBody::size_hint(response.body()).lower() > MAX_RESPONSE_BYTES {
+        log::warn!("[rpc:saas] a profile response was refused: body over the byte budget");
+        return refuse(413, RESPONSE_TOO_LARGE);
+    }
+    response
+}
+
 /// One of a profile's in-flight request places, given back on drop.
 #[derive(Debug)]
 pub(crate) struct InFlight(Arc<AtomicUsize>);
@@ -399,7 +417,7 @@ pub(crate) async fn saas_gateway(operator: Arc<CoreContext>, req: Request, next:
             let ctx = Arc::clone(profile.context());
             // Holding the state for the request keeps the profile from being
             // evicted under it.
-            let response = dispatch_in(ctx, req, next).await;
+            let response = bound_response(dispatch_in(ctx, req, next).await);
             drop(place);
             drop(profile);
             response
