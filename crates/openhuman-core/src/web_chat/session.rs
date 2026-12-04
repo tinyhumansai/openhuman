@@ -326,6 +326,13 @@ pub(super) fn fingerprint_diff(
             &next.model_registry_signature,
         ));
     }
+    if prior.tool_scope_signature != next.tool_scope_signature {
+        diff.push(describe_signature_change(
+            "tool_scope_signature",
+            &prior.tool_scope_signature,
+            &next.tool_scope_signature,
+        ));
+    }
     diff
 }
 
@@ -350,6 +357,7 @@ pub(super) fn build_session_fingerprint(
         autonomy_signature: autonomy_signature(config),
         model_registry_signature: model_registry_signature(config),
         workspace_dir: config.workspace_dir.clone(),
+        tool_scope_signature: crate::tools::ToolSelection::load(config).signature(),
     }
 }
 
@@ -402,15 +410,6 @@ pub(crate) async fn checkout_session_agent(
 ) -> Result<CheckedOutSession, String> {
     let map_key = super::ops::key_for(ctx, thread_id);
     let target_agent_id = pick_target_agent_id(config);
-    let effective = effective_session_config(config, model_override.as_deref(), temperature);
-    let provider_role = provider_role_for_model_override(effective.default_model.as_deref());
-    let fingerprint = build_session_fingerprint(
-        config,
-        model_override.clone(),
-        temperature,
-        target_agent_id.clone(),
-        provider_role,
-    );
 
     // A forked (parallel) turn never reuses or evicts the shared cached agent —
     // it always builds fresh from the history snapshot below.
@@ -421,13 +420,38 @@ pub(crate) async fn checkout_session_agent(
         sessions.remove(&map_key)
     };
 
+    // A host-authored turn runs under the settings the user's last turn chose.
+    let (model_override, temperature) = match &prior {
+        Some(entry)
+            if policy == CheckoutPolicy::AdoptCached
+                && entry.fingerprint.workspace_dir == config.workspace_dir =>
+        {
+            (
+                entry.fingerprint.model_override.clone(),
+                entry.fingerprint.temperature,
+            )
+        }
+        _ => (model_override, temperature),
+    };
+    let effective = effective_session_config(config, model_override.as_deref(), temperature);
+    let provider_role = provider_role_for_model_override(effective.default_model.as_deref());
+    let fingerprint = build_session_fingerprint(
+        config,
+        model_override.clone(),
+        temperature,
+        target_agent_id.clone(),
+        provider_role,
+    );
+
     let (agent, fingerprint) = match prior {
-        // `AdoptCached` takes the thread's agent whatever settings it was
-        // built with, but never one built for another workspace.
+        // `AdoptCached` takes the thread's agent whatever model settings it was
+        // built with, but never one built for another workspace or tool scope.
         Some(entry)
             if entry.fingerprint == fingerprint
                 || (policy == CheckoutPolicy::AdoptCached
-                    && entry.fingerprint.workspace_dir == fingerprint.workspace_dir) =>
+                    && entry.fingerprint.workspace_dir == fingerprint.workspace_dir
+                    && entry.fingerprint.tool_scope_signature
+                        == fingerprint.tool_scope_signature) =>
         {
             log::info!(
                 "[web-channel] reusing cached session agent id={} for client={} thread={}",
@@ -630,6 +654,9 @@ mod session_checkout_tests;
 #[cfg(test)]
 #[path = "session_checkout_agents_tests.rs"]
 mod session_checkout_agents_tests;
+#[cfg(test)]
+#[path = "session_checkout_tool_scope_tests.rs"]
+mod session_checkout_tool_scope_tests;
 
 #[cfg(test)]
 #[path = "session_routing_tests.rs"]
