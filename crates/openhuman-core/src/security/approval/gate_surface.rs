@@ -190,6 +190,7 @@ impl PromptSurface for Surface {
                     run_id: run_id.clone(),
                     tool_name: delivery.tool_name.clone(),
                     summary: delivery.summary.clone(),
+                    args_redacted: delivery.args_redacted.clone(),
                     agent_id: ctx.agent_id.clone(),
                 });
                 publish_flow_gate_notification(

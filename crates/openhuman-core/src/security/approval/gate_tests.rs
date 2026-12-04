@@ -163,7 +163,7 @@ fn flow_origin(flow_id: &str, require_approval: bool) -> AgentTurnOrigin {
 async fn find_flow_approval_requested(
     rx: &mut tinybus::events::EventReceiver<crate::core::events::DomainEvent>,
     expected_flow_id: &str,
-) -> (String, String, String) {
+) -> (String, String, String, serde_json::Value) {
     loop {
         match rx.recv().await {
             Some(crate::core::events::DomainEvent::FlowApprovalRequested {
@@ -171,8 +171,11 @@ async fn find_flow_approval_requested(
                 flow_id,
                 run_id,
                 tool_name,
+                args_redacted,
                 ..
-            }) if flow_id == expected_flow_id => return (request_id, run_id, tool_name),
+            }) if flow_id == expected_flow_id => {
+                return (request_id, run_id, tool_name, args_redacted)
+            }
             Some(_) => continue,
             None => panic!("the bus closed before the expected event arrived"),
         }
