@@ -77,16 +77,21 @@ const ToolsPanel = ({ embedded = false, bare = false }: ToolsPanelProps = {}) =>
   useEffect(() => {
     if (savingRef.current) return;
     const persisted = onboardingTasks?.enabledTools ?? [];
-    const configured = persisted.length > 0 || (onboardingTasks?.disabledTools?.length ?? 0) > 0;
+    const persistedOff = onboardingTasks?.disabledTools ?? [];
+    const configured = persisted.length > 0 || persistedOff.length > 0;
     // normalizeEnabledToolList converts persisted Rust tool names (e.g.
     // "web_search_tool") back to UI toggle IDs ("web_search") so the
     // includes() check below works regardless of what format was saved
     // (fixes #2742: web_search toggle auto-reverts to OFF).
-    const enabledList = configured ? normalizeEnabledToolList(persisted) : getDefaultEnabledTools();
+    const onList = configured ? normalizeEnabledToolList(persisted) : getDefaultEnabledTools();
+    const offList = normalizeEnabledToolList(persistedOff);
     const map: Record<string, boolean> = {};
     for (const cat of TOOL_CATEGORIES) {
       for (const tool of toolsByCategory[cat]) {
-        map[tool.id] = enabledList.includes(tool.id);
+        map[tool.id] =
+          persistedOff.length > 0
+            ? !offList.includes(tool.id) && (onList.includes(tool.id) || tool.defaultEnabled)
+            : onList.includes(tool.id);
       }
     }
     setEnabled(map);
