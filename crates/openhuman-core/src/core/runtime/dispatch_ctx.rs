@@ -208,6 +208,7 @@ impl DispatchCtx {
         self.resolved().map(|core| core.domains())
     }
 
+    #[cfg(feature = "channels")]
     pub(crate) fn hosted_runtimes(
         &self,
     ) -> Arc<crate::channels::providers::relay::hosted_runtime::HostedRuntimes> {

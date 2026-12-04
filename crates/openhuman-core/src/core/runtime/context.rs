@@ -132,6 +132,7 @@ pub struct CoreContext {
     profile_admission: Arc<()>,
     /// Runtime budget and per-account callback runtimes of the hosted relay,
     /// shared by every context derived from the same host.
+    #[cfg(feature = "channels")]
     hosted_runtimes: Arc<crate::channels::providers::relay::hosted_runtime::HostedRuntimes>,
     /// What the agent this context was derived for owns.
     agent: agent_parts::AgentParts,
@@ -206,15 +207,16 @@ impl CoreContext {
         self.derive_with_parent_config_inner(Some(parent_config), overlay, false)
     }
 
-    /// Whether `other` descends from the same admitted profile context
-    /// generation. This differs from context pointer identity: turn contexts
-    /// may be derived while the profile remains admitted.
+    #[cfg(feature = "channels")]
     pub(crate) fn hosted_runtimes(
         &self,
     ) -> Arc<crate::channels::providers::relay::hosted_runtime::HostedRuntimes> {
         Arc::clone(&self.hosted_runtimes)
     }
 
+    /// Whether `other` descends from the same admitted profile context
+    /// generation. This differs from context pointer identity: turn contexts
+    /// may be derived while the profile remains admitted.
     pub(crate) fn shares_profile_admission(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.profile_admission, &other.profile_admission)
     }
@@ -319,6 +321,7 @@ impl CoreContext {
             session_agent: overlay.session_agent.or_else(|| self.session_agent.clone()),
             profile: overlay.profile.or_else(|| self.profile.clone()),
             profile_admission,
+            #[cfg(feature = "channels")]
             hosted_runtimes: Arc::clone(&self.hosted_runtimes),
             agent,
             bare: self.bare,
