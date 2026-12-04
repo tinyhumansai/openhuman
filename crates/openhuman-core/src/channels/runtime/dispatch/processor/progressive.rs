@@ -90,13 +90,19 @@ impl NativeProgressiveTarget {
                         turn_id.to_owned(),
                         projection,
                     );
-                let runtime = crate::modules::channel_runtime::ChannelRuntimeLease::open(
+                let account = self
+                    .channel
+                    .account_id
+                    .as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("hosted relay has no account scope"))?;
+                let hosted = crate::channels::providers::relay::hosted_runtime::acquire(
                     client.clone(),
+                    account,
                     callback,
                 )
                 .await?;
                 NativeProgressiveReply::open_hosted(
-                    runtime,
+                    hosted,
                     self.channel.clone(),
                     self.conversation.clone(),
                     turn_id.to_owned(),

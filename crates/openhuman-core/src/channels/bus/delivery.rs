@@ -81,9 +81,7 @@ pub(super) struct ModuleProgressiveReply {
 pub(crate) struct NativeProgressiveReply {
     object: tinybus::module::ModuleObjectClient,
     handle: String,
-    // Hosted relay handles own their callback runtime. Keep that lease alive
-    // until Close is acknowledged or the final reply owner is dropped.
-    runtime: Option<ChannelRuntimeLease>,
+    hosted: Option<crate::channels::providers::relay::hosted_runtime::HostedTurn>,
 }
 
 impl NativeProgressiveReply {
@@ -110,7 +108,7 @@ impl NativeProgressiveReply {
                 Ok(Self {
                     object,
                     handle,
-                    runtime: None,
+                    hosted: None,
                 })
             }
             _ => {
@@ -121,13 +119,13 @@ impl NativeProgressiveReply {
     }
 
     pub(crate) async fn open_hosted(
-        runtime: ChannelRuntimeLease,
+        hosted: crate::channels::providers::relay::hosted_runtime::HostedTurn,
         channel: tinychannels_bus::channel::ChannelRef,
         conversation: tinychannels_bus::channel::ConversationRef,
         turn_id: String,
         lifetime: std::time::Duration,
     ) -> anyhow::Result<Self> {
-        let object = runtime.object().clone();
+        let object = hosted.object().clone();
         let result: ProgressiveResult = object
             .call_confidential(
                 methods::EXECUTE_PROGRESSIVE,
@@ -144,7 +142,7 @@ impl NativeProgressiveReply {
                 Ok(Self {
                     object,
                     handle,
-                    runtime: Some(runtime),
+                    hosted: Some(hosted),
                 })
             }
             _ => {
@@ -236,9 +234,6 @@ impl NativeProgressiveReply {
             crate::modules::report::malformed_reply("tinychannels");
             return Err(ModuleCallError::ModuleFault);
         }
-        if let Some(runtime) = &self.runtime {
-            runtime.close().await?;
-        }
         Ok(())
     }
 }
@@ -250,6 +245,7 @@ impl Drop for NativeProgressiveReply {
         };
         let object = self.object.clone();
         let handle = self.handle.clone();
+        let hosted = self.hosted.take();
         runtime.spawn(async move {
             let close = object.call_confidential::<ProgressiveResult>(
                 methods::EXECUTE_PROGRESSIVE,
@@ -262,6 +258,7 @@ impl Drop for NativeProgressiveReply {
                     tracing::debug!("[channels] native progressive cleanup did not complete")
                 }
             }
+            drop(hosted);
         });
     }
 }
