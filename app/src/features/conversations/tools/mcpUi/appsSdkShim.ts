@@ -117,18 +117,14 @@ export const APPS_SDK_SHIM_SOURCE = `(function () {
   }, function () {});
 })();`;
 
-/** `html` with `script` run first: placed right after `<head>`, or at the top. */
-export function injectScript(html: string, script: string): string {
-  const tag = `<script>${script.replace(/<\/script/gi, '<\\/script')}</script>`;
-  const head = /<head(\s[^>]*)?>/i.exec(html);
-  if (head) {
-    const at = head.index + head[0].length;
-    return html.slice(0, at) + tag + html.slice(at);
-  }
+/** `html` with `markup` placed at its very start, after a leading doctype if there is one. */
+export function prependToDocument(html: string, markup: string): string {
   const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
-  if (doctype) {
-    const at = doctype[0].length;
-    return html.slice(0, at) + tag + html.slice(at);
-  }
-  return tag + html;
+  const at = doctype ? doctype[0].length : 0;
+  return html.slice(0, at) + markup + html.slice(at);
+}
+
+/** `html` with `script` run before any of its own content. */
+export function injectScript(html: string, script: string): string {
+  return prependToDocument(html, `<script>${script.replace(/<\/script/gi, '<\\/script')}</script>`);
 }
