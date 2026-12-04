@@ -383,3 +383,104 @@ async fn a_prompt_no_hook_matches_passes_through_untouched() {
     assert_eq!(decision, IngressDecision::Continue);
     assert_eq!(request.text, "an ordinary message");
 }
+
+#[tokio::test]
+async fn a_hosted_turn_that_fails_before_its_output_opens_still_gets_a_reply() {
+    use crate::agent::host_agents::HostAgent;
+    use crate::core::runtime::{CoreContext, DispatchCtx, DomainSet};
+
+    let dispatch = DispatchCtx::new(CoreContext::for_test(DomainSet::full(), None));
+    let relay = Arc::new(crate::channels::providers::relay::RelayChannel::new(
+        "telegram",
+        "unopened-client",
+        "channel:telegram/sender/unopened-chat",
+        "unopened-request",
+        "unopened-message",
+    ));
+    let target = crate::channels::runtime::dispatch::hosted_relay_target(
+        &dispatch,
+        &crate::config::Config::default(),
+        Arc::clone(&relay),
+        tinychannels_bus::ChannelRef {
+            id: "telegram".into(),
+            account_id: Some("unopened-account".into()),
+        },
+        tinychannels_bus::ConversationRef {
+            id: "unopened-chat".into(),
+            ..Default::default()
+        },
+        "unopened-client".into(),
+        "channel:telegram/sender/unopened-chat".into(),
+        "unopened-request".into(),
+    );
+    let definition =
+        crate::agent_registry::host_definition::AgentDefinitionRegistry::builtins_only()
+            .get("orchestrator")
+            .cloned()
+            .expect("built-in orchestrator definition");
+    let trusted = Arc::new(crate::agent::turn_host::TrustedAgentTurn {
+        host_agent: HostAgent {
+            definition,
+            config: crate::config::Config::default(),
+            host_tools: None,
+            context: dispatch.core().expect("test context").clone(),
+            hooks: Default::default(),
+        },
+        channel: "telegram".into(),
+        session_key: "unopened-session".into(),
+        event_session_id: "event-unopened-session".into(),
+        origin: crate::core::runtime::turn_origin::AgentTurnOrigin::ExternalChannel {
+            sender_name: None,
+            channel: "telegram".into(),
+            sender: Some("sender".into()),
+            reply_target: "unopened-chat".into(),
+            message_id: "unopened-message".into(),
+            history_key: None,
+            channel_session: None,
+        },
+        approval: Default::default(),
+        relay_thread: Some("channel:telegram/sender/unopened-chat".into()),
+        imported_history: Vec::new(),
+        legacy_history: None,
+        native_target: Some(Arc::new(target)),
+    });
+    let request = TurnRequest {
+        scope: ScopeKey {
+            agent_id: "orchestrator".into(),
+            profile_id: None,
+        },
+        thread_id: "unopened-session".into(),
+        request_id: "unopened-request".into(),
+        text: "hello".into(),
+        payload: QueuedPayload {
+            ctx: Some(dispatch),
+            trusted_turn: Some(trusted),
+            ..Default::default()
+        },
+        host_authored: false,
+        disposition: QueueDisposition::Interrupt,
+        deadline: None,
+        idle_timeout: None,
+    };
+    let shared = Arc::new(NativeShared::default());
+    shared.begin_delivery_wait("unopened-request");
+
+    NativeEvents {
+        shared: Arc::clone(&shared),
+    }
+    .terminal(
+        &request,
+        TerminalEvent::Failed {
+            request_id: "unopened-request".into(),
+            message: "Something went wrong. Please try again.".into(),
+            class: "native_output_unavailable".into(),
+        },
+    )
+    .await;
+
+    assert_eq!(
+        relay.sent(),
+        vec!["Something went wrong. Please try again."]
+    );
+    assert_eq!(shared.take_delivery("unopened-request"), Some(true));
+}

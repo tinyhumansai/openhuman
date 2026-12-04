@@ -40,7 +40,11 @@ Each reply arrives on the caller's `GET /events?client_id=<client_id>` stream as
 ```
 
 Replies and progress use the compiled TinyChannels progressive contract; the
-relay sink does not expose provider reactions.
+relay sink does not expose provider reactions. The turns of one account share
+a TinyChannels callback runtime (`hosted_runtime.rs`) and are routed to their
+own scoped callback by turn id. A turn waits while its runtime, or the relay's
+runtime budget, is full. A turn whose output could not open still gets its
+failure reply on the relay sink.
 
 ## How a message runs
 
@@ -61,6 +65,8 @@ relay sink does not expose provider reactions.
 | `store.rs` | Recording the inbound message and the reply; history from the thread |
 | `ops.rs` | `channel_relay_inbound` and the turn runner |
 | `schemas.rs` | The `channel.relay_inbound` controller |
+| `progressive.rs` | Per-turn scoped progressive callbacks and the turn router |
+| `hosted_runtime.rs` | Callback runtimes shared per account, with backpressure |
 
 Tests sit beside each file (`*_tests.rs`). `tests/saas_mode_e2e.rs::a_profile_holds_web_and_relayed_channel_threads` covers the SaaS path end to end.
 

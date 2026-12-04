@@ -421,6 +421,8 @@ impl EventSink<QueuedPayload> for NativeEvents {
             false
         } else if let (Some(reply), Some(text)) = (reply.as_ref(), text.as_deref()) {
             super::processor::progressive::finish_native_reply(&Some(Arc::clone(reply)), text).await
+        } else if let (Some(target), Some(text)) = (unopened_target(request), text.as_deref()) {
+            target.reply_unopened(&request.request_id, text)
         } else {
             false
         };
@@ -465,6 +467,17 @@ impl EventSink<QueuedPayload> for NativeEvents {
         };
         self.terminal(request, event).await;
     }
+}
+
+fn unopened_target(
+    request: &TurnRequest<QueuedPayload>,
+) -> Option<&super::processor::progressive::NativeProgressiveTarget> {
+    request
+        .payload
+        .trusted_turn
+        .as_ref()?
+        .native_target
+        .as_deref()
 }
 
 struct NativeFailures;
@@ -709,7 +722,7 @@ async fn blocked_turn(
             }
             Err(error) => {
                 tracing::warn!("[channels::dispatch] blocked-turn reply unavailable: {error}");
-                false
+                target.reply_unopened(request_id, &reason)
             }
         },
         None => false,
