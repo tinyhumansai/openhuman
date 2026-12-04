@@ -32,7 +32,7 @@ use super::provider::resolve_subagent_source;
 
 #[path = "runner_prompt.rs"]
 mod runner_prompt;
-use runner_prompt::load_typed_prompt_source;
+use runner_prompt::{hook_task_text, load_typed_prompt_source};
 
 /// Runtime spawn-hierarchy gate decision for one delegation hop.
 ///
@@ -233,14 +233,7 @@ pub(crate) async fn run_subagent_direct_with_native_context(
             .as_deref()
             .and_then(|reg| reg.get(&parent.agent_definition_id));
         tier_gate_decision(parent_def, definition, &parent.agent_definition_id, &task_id)?;
-        let hook_task = options
-            .context
-            .as_deref()
-            .filter(|_| options.initial_history.is_none())
-            .map_or_else(
-                || task_prompt.to_owned(),
-                |context| format!("[Context]\n{context}\n\n{task_prompt}"),
-            );
+        let hook_task = hook_task_text(&options, task_prompt);
         if let Err(reason) = crate::hooks::ops::subagent_starting(
             tinyagents_hooks::command::context::TurnIdentity {
                 conversation_id: Some(parent.session_id.clone()),
