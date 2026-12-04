@@ -256,6 +256,7 @@ case "$ARCH" in
   *) echo "Unsupported arch: $ARCH"; exit 1 ;;
 esac
 VERSION=<version>   # the release you want, from the Releases page
+rm -rf /usr/local/bin/bundled-modules   # drop any module directory left by an older release
 curl -fsSL "https://github.com/tinyhumansai/openhuman/releases/download/v${VERSION}/openhuman-core-${VERSION}-${TARGET}.tar.gz" \
   | tar --no-same-owner -xz -C /usr/local/bin
 openhuman-core --version
