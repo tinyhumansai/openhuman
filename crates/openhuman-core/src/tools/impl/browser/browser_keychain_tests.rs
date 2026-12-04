@@ -75,7 +75,7 @@ fn the_password_is_masked_everywhere_in_a_reply() {
 #[tokio::test]
 async fn an_action_without_a_placeholder_is_left_alone() {
     let mut action = fill("Teeny");
-    let got = substitute(&client(None), &SessionId::new("s-1"), &mut action)
+    let got = substitute(&client(None), &SessionId::new("s-1"), None, &mut action)
         .await
         .unwrap();
     assert!(got.is_none());
@@ -85,7 +85,7 @@ async fn an_action_without_a_placeholder_is_left_alone() {
         new_tab: false,
     };
     assert!(
-        substitute(&client(None), &SessionId::new("s-1"), &mut click)
+        substitute(&client(None), &SessionId::new("s-1"), None, &mut click)
             .await
             .unwrap()
             .is_none()
@@ -95,7 +95,7 @@ async fn an_action_without_a_placeholder_is_left_alone() {
 #[tokio::test]
 async fn a_placeholder_without_a_keychain_or_in_part_of_a_value_is_refused() {
     let mut action = fill("{{keychain:example.com}}");
-    let error = substitute(&client(None), &SessionId::new("s-1"), &mut action)
+    let error = substitute(&client(None), &SessionId::new("s-1"), None, &mut action)
         .await
         .unwrap_err();
     assert!(
@@ -106,6 +106,7 @@ async fn a_placeholder_without_a_keychain_or_in_part_of_a_value_is_refused() {
     let error = substitute(
         &client(Some("/bin/true")),
         &SessionId::new("s-1"),
+        None,
         &mut partial,
     )
     .await
@@ -183,24 +184,26 @@ fn page(url: &str, roles: &[&str]) -> Snapshot {
 
 #[test]
 fn a_password_is_filled_only_on_a_page_of_the_site_without_frames() {
+    let url = "https://accounts.example.com/login";
+    let plain = SeenPage::of(&page(url, &["textbox", "button"]));
     assert_eq!(
-        fill_host(
-            &page("https://accounts.example.com/login", &["textbox", "button"]),
-            "example.com"
-        )
-        .unwrap(),
+        fill_host(url, Some(&plain), "example.com").unwrap(),
         "accounts.example.com"
     );
-    let framed = fill_host(
-        &page(
-            "https://example.com/login",
-            &["textbox", "Iframe", "textbox"],
-        ),
-        "example.com",
-    )
-    .unwrap_err();
-    assert!(framed.to_string().contains("frame"), "{framed}");
-    assert!(fill_host(&page("https://evil.io/", &["textbox"]), "example.com").is_err());
+    let framed_url = "https://example.com/login";
+    let framed = SeenPage::of(&page(framed_url, &["textbox", "Iframe", "textbox"]));
+    let error = fill_host(framed_url, Some(&framed), "example.com").unwrap_err();
+    assert!(error.to_string().contains("frame"), "{error}");
+    assert!(fill_host("https://evil.io/", Some(&plain), "example.com").is_err());
+}
+
+#[test]
+fn a_password_needs_a_snapshot_of_the_current_page() {
+    let url = "https://example.com/login";
+    let error = fill_host(url, None, "example.com").unwrap_err();
+    assert!(error.to_string().contains("snapshot"), "{error}");
+    let stale = SeenPage::of(&page("https://example.com/other", &["textbox"]));
+    assert!(fill_host(url, Some(&stale), "example.com").is_err());
 }
 
 #[test]

@@ -4,10 +4,11 @@
 //! `{{keychain:<site>}}` instead. The password is swapped in here, at the
 //! browser boundary, just before the action goes to TinyComputer, and only
 //! when the page it is typed into is on `<site>` (the host itself or a
-//! subdomain, over https) and holds no frame: a snapshot ref does not say
-//! which frame its element is in, so on a page with frames the field may
-//! belong to another site. A look-alike page, or a page with a frame, gets
-//! nothing: the action is refused and no password is fetched.
+//! subdomain, over https) and the snapshot the agent acts from lists no
+//! frame: a snapshot ref does not say which frame its element is in, so on a
+//! page with frames the field may belong to another site. A look-alike page,
+//! or a page with a frame, gets nothing: the action is refused and no
+//! password is fetched.
 //!
 //! The password comes from `[browser] keychain_command`, an executable the
 //! host configures (never the agent: the settings RPC cannot set it). It is
@@ -21,7 +22,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context};
 use serde_json::Value;
-use tinycomputer_bus::browser::{Action, SessionId, Snapshot, SnapshotRequest};
+use tinycomputer_bus::browser::{Action, ReadRequest, SessionId, Snapshot};
 use zeroize::Zeroizing;
 
 use crate::modules::browser::BrowserClient;
@@ -128,18 +129,42 @@ pub(super) fn host_on_site(page_url: &str, site: &str) -> Option<String> {
     (host == site || host.ends_with(&format!(".{site}"))).then_some(host)
 }
 
-/// The page host a keychain password may be typed on: `page` is an https
-/// page on `site` and lists no frame among its refs.
-pub(super) fn fill_host(page: &Snapshot, site: &str) -> anyhow::Result<String> {
-    let Some(host) = host_on_site(&page.url, site) else {
+/// The page the agent last took a snapshot of, and whether it listed a frame.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct SeenPage {
+    url: String,
+    framed: bool,
+}
+
+impl SeenPage {
+    pub(super) fn of(snapshot: &Snapshot) -> Self {
+        Self {
+            url: snapshot.url.clone(),
+            framed: snapshot
+                .refs
+                .iter()
+                .any(|element| element.role.to_ascii_lowercase().starts_with("iframe")),
+        }
+    }
+}
+
+/// The page host a keychain password may be typed on: `page_url` is an https
+/// page on `site`, and the snapshot the agent holds refs from is of that same
+/// page and lists no frame.
+pub(super) fn fill_host(
+    page_url: &str,
+    seen: Option<&SeenPage>,
+    site: &str,
+) -> anyhow::Result<String> {
+    let Some(host) = host_on_site(page_url, site) else {
         tracing::warn!(site = %site, "[browser-keychain] refused: the page is not on the placeholder's site");
         bail!("the page is not on {site}; the keychain fills a password only on its own site");
     };
-    let framed = page
-        .refs
-        .iter()
-        .any(|element| element.role.to_ascii_lowercase().starts_with("iframe"));
-    if framed {
+    let Some(seen) = seen.filter(|seen| seen.url == page_url) else {
+        tracing::warn!(site = %site, "[browser-keychain] refused: no snapshot of the current page");
+        bail!("take a snapshot of this page before filling a keychain password");
+    };
+    if seen.framed {
         tracing::warn!(site = %site, "[browser-keychain] refused: the page holds a frame");
         bail!("the page on {site} holds a frame; the keychain fills a password only on a page without frames");
     }
@@ -259,12 +284,14 @@ pub(super) async fn run_command(command: &str, host: &str) -> anyhow::Result<Zer
 }
 
 /// Swaps a `{{keychain:<site>}}` placeholder in a fill or type for the
-/// password, when the session's page is on that site and holds no frame.
+/// password, when the session's page is on that site and the snapshot the
+/// agent acts from lists no frame.
 /// Returns the password that was typed in, for the caller to mask in the
 /// reply; `None` when the action carries no placeholder.
 pub(super) async fn substitute(
     client: &BrowserClient,
     session: &SessionId,
+    seen: Option<&SeenPage>,
     action: &mut Action,
 ) -> anyhow::Result<Option<Zeroizing<String>>> {
     let Some(text) = typed_text(action) else {
@@ -284,16 +311,15 @@ pub(super) async fn substitute(
         .filter(|command| !command.trim().is_empty())
         .ok_or_else(|| anyhow!("no keychain is configured ([browser] keychain_command)"))?;
     let page = client
-        .snapshot(
+        .read_page(
             session,
-            SnapshotRequest {
-                compact: true,
+            ReadRequest {
                 max_chars: 1,
-                ..SnapshotRequest::default()
+                ..ReadRequest::default()
             },
         )
         .await?;
-    let host = fill_host(&page, &site)?;
+    let host = fill_host(&page.url, seen, &site)?;
     let secret = run_command(&command, &host).await?;
     remember(&secret);
     tracing::info!(site = %site, "[browser-keychain] filled a password from the keychain");
