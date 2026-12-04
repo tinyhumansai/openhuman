@@ -11,6 +11,9 @@ describe('injectScript', () => {
       '<!doctype html><script>A</script><p>hi</p>'
     );
     expect(injectScript('<p>hi</p>', 'A')).toBe('<script>A</script><p>hi</p>');
+    expect(injectScript('<!doctype html SYSTEM "a>b"><p>hi</p>', 'A')).toBe(
+      '<!doctype html SYSTEM "a>b"><script>A</script><p>hi</p>'
+    );
   });
 
   it('leaves a <head> written inside the document text alone', () => {

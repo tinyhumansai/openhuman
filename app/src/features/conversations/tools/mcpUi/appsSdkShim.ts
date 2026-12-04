@@ -119,7 +119,7 @@ export const APPS_SDK_SHIM_SOURCE = `(function () {
 
 /** `html` with `markup` placed at its very start, after a leading doctype if there is one. */
 export function prependToDocument(html: string, markup: string): string {
-  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
+  const doctype = /^\s*<!doctype(?:"[^"]*"|'[^']*'|[^>"'])*>/i.exec(html);
   const at = doctype ? doctype[0].length : 0;
   return html.slice(0, at) + markup + html.slice(at);
 }
