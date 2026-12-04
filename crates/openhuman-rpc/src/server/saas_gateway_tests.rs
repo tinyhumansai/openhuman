@@ -466,3 +466,15 @@ async fn a_request_holds_its_place_until_its_body_is_dropped() {
     drop(streams);
     assert!(admit_request("in-flight-body").is_some());
 }
+
+#[tokio::test]
+async fn a_declared_content_length_is_kept_for_a_bodiless_response() {
+    use axum::body::Body;
+    let mut response = Response::new(Body::empty());
+    response
+        .headers_mut()
+        .insert(header::CONTENT_LENGTH, 5.into());
+    let place = admit_request("in-flight-head").expect("room for the request");
+    let held = hold_until_body_ends(response, place);
+    assert_eq!(held.headers()[header::CONTENT_LENGTH], "5");
+}

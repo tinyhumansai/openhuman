@@ -296,7 +296,10 @@ pub(crate) fn admit_request(profile: &str) -> Option<InFlight> {
 pub(crate) fn hold_until_body_ends(response: Response, place: InFlight) -> Response {
     let (mut parts, body) = response.into_parts();
     if let Some(len) = axum::body::HttpBody::size_hint(&body).exact() {
-        parts.headers.insert(header::CONTENT_LENGTH, len.into());
+        parts
+            .headers
+            .entry(header::CONTENT_LENGTH)
+            .or_insert_with(|| len.into());
     }
     let stream = futures::StreamExt::map(body.into_data_stream(), move |chunk| {
         let _ = &place;
