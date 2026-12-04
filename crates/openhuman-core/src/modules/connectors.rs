@@ -275,14 +275,18 @@ pub async fn prime_catalogs(config: &Config) {
     }
 }
 
-/// The route description last sent to the module, as a fingerprint.
+/// The route description last sent to the module, as a fingerprint, behind the
+/// lock that keeps it stable while calls are in flight.
 ///
 /// Only a hash is kept: comparing routes means comparing bearer tokens, and a
 /// process-lifetime static holding one in cleartext is a credential sitting
 /// somewhere nothing needs it.
-fn last_route() -> &'static Mutex<Option<u64>> {
-    static LAST: std::sync::OnceLock<Mutex<Option<u64>>> = std::sync::OnceLock::new();
-    LAST.get_or_init(|| Mutex::new(None))
+static ROUTE: tokio::sync::RwLock<Option<u64>> = tokio::sync::RwLock::const_new(None);
+
+const ROUTE_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+pub(super) fn route_lock() -> &'static tokio::sync::RwLock<Option<u64>> {
+    &ROUTE
 }
 
 /// Hash a route description so it can be compared without being stored.
@@ -300,7 +304,7 @@ fn fingerprint(route: &serde_json::Value) -> u64 {
 /// same route proceed together.
 pub struct RoutedProxy {
     proxy: Proxy,
-    _route: tokio::sync::RwLockReadGuard<'static, ()>,
+    _route: tokio::sync::RwLockReadGuard<'static, Option<u64>>,
 }
 
 impl std::ops::Deref for RoutedProxy {
@@ -332,7 +336,7 @@ impl std::ops::Deref for RoutedProxy {
 async fn ensure_routed(
     config: &Config,
     proxy: &Proxy,
-) -> Result<tokio::sync::RwLockReadGuard<'static, ()>, String> {
+) -> Result<tokio::sync::RwLockReadGuard<'static, Option<u64>>, String> {
     let mut route = module_config(config)
         .await
         .unwrap_or_else(|_| serde_json::json!({ "route": "none" }));
@@ -354,15 +358,18 @@ async fn ensure_routed(
     .await;
 
     let current = fingerprint(&route);
-    let gate = inspection::route_lock();
-    let shared = gate.read().await;
-    if current_route() == Some(current) {
+    let shared = tokio::time::timeout(ROUTE_WAIT, ROUTE.read())
+        .await
+        .map_err(|_| route_wait_timeout())?;
+    if *shared == Some(current) {
         return Ok(shared);
     }
     drop(shared);
 
-    let exclusive = gate.write().await;
-    if current_route() != Some(current) {
+    let mut exclusive = tokio::time::timeout(ROUTE_WAIT, ROUTE.write())
+        .await
+        .map_err(|_| route_wait_timeout())?;
+    if *exclusive != Some(current) {
         tracing::debug!("[connectors] reconfiguring the module route");
         let inspection_binding = inspection::configured_binding_for_route(config, &route).await;
         proxy
@@ -372,18 +379,14 @@ async fn ensure_routed(
 
         // Recorded only after the module accepted it, so a failed reconfiguration
         // is retried on the next call rather than remembered as done.
-        *last_route()
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(current);
+        *exclusive = Some(current);
         inspection::record_configured_route(inspection_binding);
     }
     Ok(exclusive.downgrade())
 }
 
-fn current_route() -> Option<u64> {
-    *last_route()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
+fn route_wait_timeout() -> String {
+    "connectors: timed out waiting for calls on another route to finish".to_string()
 }
 
 /// A proxy to the connector module, loading it if this is the first call.
@@ -450,11 +453,8 @@ pub async fn reconcile_route_if_loaded(config: &Config) -> Result<(), String> {
 
 /// Whether the route the module last accepted is the signed-out one.
 #[cfg(test)]
-pub(crate) fn last_route_is_none() -> bool {
-    *last_route()
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        == Some(fingerprint(&serde_json::json!({ "route": "none" })))
+pub(crate) async fn last_route_is_none() -> bool {
+    *ROUTE.read().await == Some(fingerprint(&serde_json::json!({ "route": "none" })))
 }
 
 /// A proxy to the serving module that does NOT reconcile the route first —

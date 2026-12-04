@@ -534,3 +534,11 @@ async fn an_absent_connector_does_not_start_runtime_or_load_the_module() {
     );
     assert!(!crate::modules::runtime::is_started());
 }
+
+#[tokio::test(start_paused = true)]
+async fn an_existing_readonly_call_gives_up_while_another_route_is_being_set() {
+    let _route_guard = route_lock().write().await;
+    let config = Config::default();
+    let outcome = call_existing_readonly::<_, serde_json::Value>(&config, "Member", ()).await;
+    assert_eq!(outcome.err(), Some(ExistingCallError::Unavailable));
+}
