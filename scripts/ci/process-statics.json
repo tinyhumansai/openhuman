@@ -400,16 +400,6 @@
     "verification": "modules/connectors_tests.rs: the_backend_route_is_unavailable_without_a_registered_target"
   },
   {
-    "file": "crates/openhuman-core/src/modules/connectors.rs",
-    "scope": "",
-    "name": "ROUTE_TURN",
-    "type": "tokio::sync::Mutex<()>",
-    "count": 1,
-    "category": "A",
-    "reason": "Test-only (cfg(test)): serializes each TinyConnectors call with the route it sets, because libtest runs a crate's tests in one process and the module's route is process-global; it guards no data and carries no tenant state.",
-    "verification": "flows/tinyflows/caps/tools/composio_tests.rs: backend_dispatch_forwards_the_workflow_connection_id"
-  },
-  {
     "file": "crates/openhuman-core/src/modules/ops.rs",
     "scope": "",
     "name": "LOGGED",
