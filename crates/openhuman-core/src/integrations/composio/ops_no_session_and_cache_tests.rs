@@ -298,7 +298,7 @@ async fn composio_list_connections_drops_the_module_route_once_signed_out() {
             .unwrap();
     assert_eq!(outcome.value.connections.len(), 1);
     assert!(
-        !last_route_is_none(),
+        !last_route_is_none().await,
         "the signed-in call must have routed the module"
     );
 
@@ -314,7 +314,7 @@ async fn composio_list_connections_drops_the_module_route_once_signed_out() {
         .unwrap_err();
     assert!(err.contains("no backend session token"), "{err}");
     assert!(
-        last_route_is_none(),
+        last_route_is_none().await,
         "the module must have been told to drop its route"
     );
     // And the module really did drop it: a proxy that does NOT reconcile the
@@ -332,6 +332,88 @@ async fn composio_list_connections_drops_the_module_route_once_signed_out() {
     assert!(
         err.to_string().contains("without a connector route"),
         "{err}"
+    );
+}
+
+#[cfg(feature = "modules")]
+#[tokio::test]
+async fn a_call_keeps_its_route_until_it_returns() {
+    use crate::integrations::composio::types::ComposioConnectionsResponse;
+    use crate::modules::connectors::proxy;
+    use std::time::Duration;
+    use tinyconnectors_bus::names::methods;
+
+    let _serialised = module_guard().await;
+    let backend = |id: &'static str| {
+        Router::new().route(
+            "/agent-integrations/composio/connections",
+            get(move || async move {
+                Json(json!({
+                    "success": true,
+                    "data": {"connections": [{"id": id, "toolkit": "gmail", "status": "ACTIVE"}]}
+                }))
+            }),
+        )
+    };
+    let alpha_tmp = tempfile::tempdir().unwrap();
+    let alpha = config_with_backend(&alpha_tmp, start_mock_backend(backend("alpha")).await).await;
+    let beta_tmp = tempfile::tempdir().unwrap();
+    let beta = config_with_backend(&beta_tmp, start_mock_backend(backend("beta")).await).await;
+
+    let held = proxy(&alpha).await.expect("alpha is routed");
+    let mut other_route = tokio::spawn(async move {
+        let proxy = proxy(&beta).await?;
+        proxy
+            .call::<ComposioConnectionsResponse>(methods::LIST_CONNECTIONS, ())
+            .await
+            .map_err(|error| error.to_string())
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), &mut other_route)
+            .await
+            .is_err(),
+        "a call on another route waits for the one in flight"
+    );
+
+    let listed: ComposioConnectionsResponse = held
+        .call(methods::LIST_CONNECTIONS, ())
+        .await
+        .expect("alpha lists");
+    assert_eq!(listed.connections[0].id, "alpha");
+    drop(held);
+
+    let listed = other_route
+        .await
+        .expect("the beta call completes")
+        .expect("beta lists");
+    assert_eq!(listed.connections[0].id, "beta");
+}
+
+#[cfg(feature = "modules")]
+#[tokio::test]
+async fn a_route_change_stops_waiting_for_a_call_that_never_returns() {
+    use crate::modules::connectors::proxy;
+    use std::time::Duration;
+
+    let _serialised = module_guard().await;
+    let backend = Router::new().route(
+        "/agent-integrations/composio/connections",
+        get(|| async { Json(json!({"success": true, "data": {"connections": []}})) }),
+    );
+    let alpha_tmp = tempfile::tempdir().unwrap();
+    let alpha = config_with_backend(&alpha_tmp, start_mock_backend(backend.clone()).await).await;
+    let beta_tmp = tempfile::tempdir().unwrap();
+    let beta = config_with_backend(&beta_tmp, start_mock_backend(backend).await).await;
+
+    let held = proxy(&alpha).await.expect("alpha is routed");
+    let waiting = tokio::spawn(async move { proxy(&beta).await.map(drop) });
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(120)).await;
+    let outcome = waiting.await.expect("the beta call finishes");
+    drop(held);
+    assert!(
+        outcome.is_err(),
+        "a call on another route gives up instead of waiting forever"
     );
 }
 
