@@ -129,6 +129,7 @@ fn guard(
     local_only::guard(
         model,
         &selected.provider,
+        &selected.model,
         &selected.ollama_base_url,
         selected_mode,
     )

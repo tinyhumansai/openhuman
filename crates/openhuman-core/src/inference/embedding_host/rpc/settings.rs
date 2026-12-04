@@ -217,7 +217,7 @@ pub async fn update_settings(
     // its structured rejection policy.
     if let (_, Some(endpoint)) = split_custom_provider(&effective_provider) {
         local_only::enforce(
-            local_only::remote_provider(&effective_provider, "").as_deref(),
+            local_only::remote_provider(&effective_provider, "", "").as_deref(),
             None,
         )
         .map_err(|error| error.to_string())?;

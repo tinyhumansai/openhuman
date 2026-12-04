@@ -70,7 +70,7 @@ pub(super) fn local_only_violation(
 
 /// An Ollama `*-cloud` or `*:cloud` tag: the local daemon proxies it to ollama.com, so
 /// the prompt leaves the machine although the route is named local.
-pub(super) fn is_ollama_cloud_model(provider: &str) -> bool {
+pub(crate) fn is_ollama_cloud_model(provider: &str) -> bool {
     let Some((prefix, model)) = provider.trim().split_once(':') else {
         return false;
     };

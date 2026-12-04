@@ -11,18 +11,26 @@ use tinyinference_embeddings::{
 };
 
 use crate::config::PrivacyMode;
-use crate::inference::provider::factory::access_gates::is_loopback_endpoint;
+use crate::inference::provider::factory::access_gates::{
+    is_loopback_endpoint, is_ollama_cloud_model,
+};
 
 /// The provider that receives the input when `provider` is not on this
 /// machine, or `None` when it is.
-pub(super) fn remote_provider(provider: &str, ollama_base_url: &str) -> Option<String> {
+pub(super) fn remote_provider(
+    provider: &str,
+    model: &str,
+    ollama_base_url: &str,
+) -> Option<String> {
     let provider = provider.trim();
     if let Some(endpoint) = provider.strip_prefix("custom:") {
         return (!is_loopback_endpoint(endpoint)).then(|| "custom".to_owned());
     }
     match provider {
         "none" => None,
-        "ollama" => (!is_loopback_endpoint(ollama_base_url)).then(|| "ollama".to_owned()),
+        "ollama" => (!is_loopback_endpoint(ollama_base_url)
+            || is_ollama_cloud_model(&format!("ollama:{model}")))
+        .then(|| "ollama".to_owned()),
         "" | "cloud" | "managed" => Some("managed".to_owned()),
         other => Some(other.to_owned()),
     }
@@ -52,10 +60,11 @@ pub(super) fn enforce(remote: Option<&str>, selected: Option<PrivacyMode>) -> an
 pub(super) fn guard(
     inner: Box<dyn EmbeddingModel>,
     provider: &str,
+    model: &str,
     ollama_base_url: &str,
     selected: Option<PrivacyMode>,
 ) -> Box<dyn EmbeddingModel> {
-    match remote_provider(provider, ollama_base_url) {
+    match remote_provider(provider, model, ollama_base_url) {
         None => inner,
         Some(remote) => Box::new(LocalOnlyEmbeddingGuard {
             inner,

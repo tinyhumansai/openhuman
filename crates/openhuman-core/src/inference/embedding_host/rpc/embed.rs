@@ -105,7 +105,12 @@ pub async fn test_connection(
         ),
     );
     local_only::enforce(
-        local_only::remote_provider(&selected.provider, &selected.ollama_base_url).as_deref(),
+        local_only::remote_provider(
+            &selected.provider,
+            &selected.model,
+            &selected.ollama_base_url,
+        )
+        .as_deref(),
         None,
     )
     .map_err(|error| error.to_string())?;
@@ -194,7 +199,7 @@ pub(crate) async fn probe_dimensions_for_inspection(
         config.local_ai.base_url.as_deref(),
     );
     local_only::enforce(
-        local_only::remote_provider(provider_name, &base_url).as_deref(),
+        local_only::remote_provider(provider_name, model, &base_url).as_deref(),
         Some(config.privacy.mode),
     )
     .map_err(|_| InspectionEmbeddingError::ProviderUnavailable)?;

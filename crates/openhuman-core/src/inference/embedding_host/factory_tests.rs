@@ -341,6 +341,13 @@ async fn local_only_refuses_embedders_that_send_text_to_another_machine() {
         .unwrap();
     assert!(refused_as_local_only(ollama.embed(&input).await));
 
+    config.local_ai.base_url = Some("http://127.0.0.1:11434".into());
+    let cloud_tag =
+        create_embedding_provider_with_config(&config, "ollama", "glm:cloud", 4, "", None)
+            .await
+            .unwrap();
+    assert!(refused_as_local_only(cloud_tag.embed(&input).await));
+
     for provider in ["voyage", "openai", "cohere"] {
         let model = create_embedding_provider_with_credentials(provider, "m", 4, "key", None)
             .await
