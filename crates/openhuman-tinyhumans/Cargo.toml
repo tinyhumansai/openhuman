@@ -53,7 +53,6 @@ e2e-test-support = ["openhuman-embed/e2e-test-support"]
 # `__host` module, an explicit list kept in embed; there is no direct
 # `openhuman-core` edge (chain: core -> embed -> tinyhumans -> rpc -> hosts).
 openhuman-embed = { path = "../openhuman-embed", default-features = false }
-tinystoragedrivers-document = { path = "../../vendor/tinystoragedrivers/crates/tinystoragedrivers-document", default-features = false, features = ["file"] }
 # The vendored TinyHumans SDK: the only crate in the tree that may depend on
 # it. The hosted socket port is implemented on the SDK supervisor.
 tinyhumans-sdk = { path = "../../vendor/tinyhumans-sdk", default-features = false, features = ["socket"] }

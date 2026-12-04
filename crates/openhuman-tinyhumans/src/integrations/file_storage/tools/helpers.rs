@@ -80,7 +80,7 @@ pub(super) async fn write_download(
     let target = path.clone();
     let body = body.to_vec();
     tokio::task::spawn_blocking(move || {
-        tinystoragedrivers_document::fsio::write_atomic(&target, &body)
+        openhuman_embed::__host::storage::replace_file(&target, &body)
     })
     .await
     .map_err(|e| format!("failed to write {}: {e}", path.display()))?
