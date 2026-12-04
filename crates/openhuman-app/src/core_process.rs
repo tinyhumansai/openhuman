@@ -195,7 +195,7 @@ impl CoreProcessHandle {
             Some((Some(listener), port)) => Some((listener, port)),
             Some((None, port)) => {
                 if is_port_open(port).await {
-                    return Ok(());
+                    return self.ensure_open();
                 }
                 self.release_listener();
                 None
@@ -210,6 +210,7 @@ impl CoreProcessHandle {
                         "[core] OPENHUMAN_CORE_REUSE_EXISTING=1 — attaching to whatever is listening on port {} without identification",
                         self.preferred_port
                     );
+                    self.ensure_open()?;
                     self.publish(Binding {
                         port: self.preferred_port,
                         listener: None,
@@ -330,6 +331,13 @@ impl CoreProcessHandle {
         Ok((listener, port))
     }
 
+    fn ensure_open(&self) -> Result<(), String> {
+        if self.closed.load(Ordering::SeqCst) {
+            return Err("core is shutting down".into());
+        }
+        Ok(())
+    }
+
     fn publish(&self, binding: Binding) {
         let mut slot = self.binding.write();
         if self.closed.load(Ordering::SeqCst) {
@@ -380,7 +388,7 @@ impl CoreProcessHandle {
             };
             if !task.is_finished() {
                 if let Some(ready) = ready {
-                    drop(guard);
+                    self.ensure_open()?;
                     self.apply_embedded_ready_signal(ready);
                     return Ok(());
                 }
@@ -664,6 +672,19 @@ fn exclude_own_pid(owner: Option<PortOwner>) -> Option<PortOwner> {
 }
 
 impl CoreProcessHandle {
+    /// The process holding the preferred port, only while the shell holds no
+    /// listener of its own: otherwise the start failed for another reason.
+    async fn foreign_port_owner(&self) -> Option<PortOwner> {
+        if self.bound_port().is_some() {
+            return None;
+        }
+        let port = self.preferred_port;
+        let owner = tokio::task::spawn_blocking(move || identify_port_owner(port))
+            .await
+            .unwrap_or(None);
+        exclude_own_pid(owner)
+    }
+
     /// Attempt to recover from a port conflict: reap stale OpenHuman processes,
     /// wait briefly for the port to free, then start the embedded core.
     ///
@@ -703,11 +724,7 @@ impl CoreProcessHandle {
                 // Reaping stale OpenHuman processes didn't free the port, so a
                 // foreign process is holding it. Identify it (name + pid) so the
                 // frontend can surface it and offer a consent-gated force-quit.
-                let port = self.preferred_port;
-                let foreign_owner = tokio::task::spawn_blocking(move || identify_port_owner(port))
-                    .await
-                    .unwrap_or(None);
-                let foreign_owner = exclude_own_pid(foreign_owner);
+                let foreign_owner = self.foreign_port_owner().await;
                 log::warn!(
                     "[core_process] recover_port_conflict: recovery failed: {err}; foreign_owner={foreign_owner:?}"
                 );

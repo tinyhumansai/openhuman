@@ -1057,3 +1057,62 @@ fn the_shell_is_never_offered_as_the_foreign_port_owner() {
     );
     assert!(exclude_own_pid(None).is_none());
 }
+
+#[test]
+fn readiness_after_shutdown_began_is_not_accepted() {
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let handle = CoreProcessHandle::new(free_port());
+        *handle.task.lock().await = Some(tokio::spawn(std::future::pending()));
+        handle
+            .closed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tx.send(openhuman_rpc::host::EmbeddedReadySignal {
+            port: 1,
+            fallback_from: None,
+        })
+        .expect("send ready");
+        let result = handle.wait_until_ready(rx).await;
+        handle.abort_task("", false).await;
+        assert!(result.is_err());
+        assert!(!handle.task_ready.load(std::sync::atomic::Ordering::SeqCst));
+    });
+}
+
+#[test]
+fn an_external_attachment_is_not_accepted_after_shutdown_began() {
+    let _env_lock = env_lock();
+    let _reuse = EnvGuard::set("OPENHUMAN_CORE_REUSE_EXISTING", "1");
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let occupant = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind occupant");
+        let handle = CoreProcessHandle::new(occupant.local_addr().expect("addr").port());
+        handle
+            .closed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(handle.ensure_open().is_err());
+        assert!(handle.ensure_running().await.is_err());
+        assert_eq!(handle.rpc_endpoint(), None);
+    });
+}
+
+#[test]
+fn a_shell_held_fallback_listener_means_no_foreign_owner() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let occupant = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind occupant");
+        let handle = CoreProcessHandle::new(occupant.local_addr().expect("addr").port());
+        let (_, held) = handle.bind_listener().await.expect("fallback bind");
+        let owner = handle.foreign_port_owner().await;
+        handle.send_terminate_signal().await;
+        assert_ne!(held, handle.preferred_port);
+        assert!(owner.is_none());
+    });
+}
