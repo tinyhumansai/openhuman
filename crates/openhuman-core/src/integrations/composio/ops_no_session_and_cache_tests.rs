@@ -298,7 +298,7 @@ async fn composio_list_connections_drops_the_module_route_once_signed_out() {
             .unwrap();
     assert_eq!(outcome.value.connections.len(), 1);
     assert!(
-        !last_route_is_none(),
+        !last_route_is_none().await,
         "the signed-in call must have routed the module"
     );
 
@@ -314,7 +314,7 @@ async fn composio_list_connections_drops_the_module_route_once_signed_out() {
         .unwrap_err();
     assert!(err.contains("no backend session token"), "{err}");
     assert!(
-        last_route_is_none(),
+        last_route_is_none().await,
         "the module must have been told to drop its route"
     );
     // And the module really did drop it: a proxy that does NOT reconcile the
@@ -387,6 +387,34 @@ async fn a_call_keeps_its_route_until_it_returns() {
         .expect("the beta call completes")
         .expect("beta lists");
     assert_eq!(listed.connections[0].id, "beta");
+}
+
+#[cfg(feature = "modules")]
+#[tokio::test]
+async fn a_route_change_stops_waiting_for_a_call_that_never_returns() {
+    use crate::modules::connectors::proxy;
+    use std::time::Duration;
+
+    let _serialised = module_guard().await;
+    let backend = Router::new().route(
+        "/agent-integrations/composio/connections",
+        get(|| async { Json(json!({"success": true, "data": {"connections": []}})) }),
+    );
+    let alpha_tmp = tempfile::tempdir().unwrap();
+    let alpha = config_with_backend(&alpha_tmp, start_mock_backend(backend.clone()).await).await;
+    let beta_tmp = tempfile::tempdir().unwrap();
+    let beta = config_with_backend(&beta_tmp, start_mock_backend(backend).await).await;
+
+    let held = proxy(&alpha).await.expect("alpha is routed");
+    let waiting = tokio::spawn(async move { proxy(&beta).await.map(drop) });
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(120)).await;
+    let outcome = waiting.await.expect("the beta call finishes");
+    drop(held);
+    assert!(
+        outcome.is_err(),
+        "a call on another route gives up instead of waiting forever"
+    );
 }
 
 #[tokio::test]
