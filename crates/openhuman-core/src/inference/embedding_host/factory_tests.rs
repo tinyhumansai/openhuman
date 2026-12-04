@@ -309,3 +309,93 @@ async fn default_embedder_honors_configured_local_provider() {
     assert_eq!(vectors.first().map(|v| v.len()), Some(3));
     assert_eq!(*hit.count.lock().unwrap(), 1);
 }
+
+fn refused_as_local_only(result: tinyinference_embeddings::Result<Vec<Vec<f32>>>) -> bool {
+    matches!(result, Err(error) if error.to_string().contains("Local-only"))
+}
+
+#[tokio::test]
+async fn local_only_refuses_embedders_that_send_text_to_another_machine() {
+    let _guard = crate::inference::inference_test_guard_async().await;
+    let _mode =
+        crate::security::live_policy::test_privacy_scope(crate::config::PrivacyMode::LocalOnly);
+    let tmp = TempDir::new().unwrap();
+    let mut config = test_config(&tmp);
+    config.local_ai.base_url = Some("http://gpu.example.invalid:11434".into());
+    let input = ["hello".to_owned()];
+
+    let custom = create_embedding_provider_with_config(
+        &config,
+        "custom",
+        "m",
+        4,
+        "",
+        Some("https://embed.example.invalid/v1"),
+    )
+    .await
+    .unwrap();
+    assert!(refused_as_local_only(custom.embed(&input).await));
+
+    let ollama = create_embedding_provider_with_config(&config, "ollama", "m", 4, "", None)
+        .await
+        .unwrap();
+    assert!(refused_as_local_only(ollama.embed(&input).await));
+
+    config.local_ai.base_url = Some("http://127.0.0.1:11434".into());
+    let cloud_tag =
+        create_embedding_provider_with_config(&config, "ollama", "glm:cloud", 4, "", None)
+            .await
+            .unwrap();
+    assert!(refused_as_local_only(cloud_tag.embed(&input).await));
+
+    for provider in ["voyage", "openai", "cohere"] {
+        let model = create_embedding_provider_with_credentials(provider, "m", 4, "key", None)
+            .await
+            .unwrap();
+        assert!(
+            refused_as_local_only(model.embed(&input).await),
+            "{provider} was not refused"
+        );
+    }
+}
+
+#[tokio::test]
+async fn local_only_keeps_loopback_embedders_and_follows_the_live_mode() {
+    use axum::{routing::post, Json, Router};
+
+    let app = Router::new().route(
+        "/api/embed",
+        post(|| async { Json(serde_json::json!({ "embeddings": [[0.1_f32, 0.2, 0.3]] })) }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let _guard = crate::inference::inference_test_guard_async().await;
+    let tmp = TempDir::new().unwrap();
+    let mut config = test_config(&tmp);
+    config.local_ai.base_url = Some(base);
+    let input = ["hello".to_owned()];
+
+    let local = create_embedding_provider_with_config(&config, "ollama", "m", 3, "", None)
+        .await
+        .unwrap();
+    let remote = create_embedding_provider_with_config(
+        &config,
+        "custom",
+        "m",
+        4,
+        "",
+        Some("https://embed.example.invalid/v1"),
+    )
+    .await
+    .unwrap();
+    {
+        let _mode =
+            crate::security::live_policy::test_privacy_scope(crate::config::PrivacyMode::LocalOnly);
+        let vectors = local.embed(&input).await.expect("loopback stays allowed");
+        assert_eq!(vectors.first().map(Vec::len), Some(3));
+        assert!(refused_as_local_only(remote.embed(&input).await));
+    }
+    server.abort();
+}

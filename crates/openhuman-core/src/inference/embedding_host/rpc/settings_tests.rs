@@ -220,3 +220,22 @@ async fn settings_reports_native_effective_embedder_resolution() {
         "unconfigured"
     );
 }
+
+#[tokio::test]
+async fn local_only_refuses_to_probe_a_remote_custom_endpoint() {
+    let (_tmp, ctx) = config_context("none".to_string()).await;
+    let _mode =
+        crate::security::live_policy::test_privacy_scope(crate::config::PrivacyMode::LocalOnly);
+
+    let error = update_settings(
+        &ctx,
+        Some("custom".to_string()),
+        None,
+        None,
+        Some("https://embed.example.invalid/v1".to_string()),
+        None,
+    )
+    .await
+    .expect_err("a remote endpoint must not be probed under local-only");
+    assert!(error.contains("Local-only"), "{error}");
+}

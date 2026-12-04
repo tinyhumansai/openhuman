@@ -9,6 +9,7 @@
 
 use std::{collections::BTreeMap, time::Duration};
 
+use openhuman_embed::__host::egress::{emit_external_transfer, enforce_egress, EgressDescriptor};
 use serde_json::{json, Value};
 use tinyjevclient::{
     Answer, Choice, Client, Error as JevError, EvaluationFailure, EvaluationRequest, Noul,
@@ -122,11 +123,17 @@ fn map_failure(failure: EvaluationFailure) -> RankError {
 #[async_trait::async_trait]
 impl JevEvaluator for TinyJevEvaluator {
     async fn evaluate(&self, request: &JevRequest) -> Result<JevDecision, RankError> {
-        let wire = Self::build(request);
-        let result = tokio::time::timeout(self.deadline, self.client.evaluate(&wire))
-            .await
-            .map_err(|_elapsed| RankError::Timeout)?
-            .map_err(map_failure)?;
+        let egress = EgressDescriptor::inference("jev", request.model.clone(), true);
+        let result = tokio::time::timeout(self.deadline, async {
+            enforce_egress(&egress)
+                .await
+                .map_err(|error| RankError::backend(error.to_string()))?;
+            emit_external_transfer(None, egress);
+            let wire = Self::build(request);
+            self.client.evaluate(&wire).await.map_err(map_failure)
+        })
+        .await
+        .map_err(|_elapsed| RankError::Timeout)??;
         let Some(Answer::Choice(choice)) = result.response.answers.get(TOOL_QUESTION) else {
             return Err(RankError::backend(
                 "response has no choice answer for `tool`",
