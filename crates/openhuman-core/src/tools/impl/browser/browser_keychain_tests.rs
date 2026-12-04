@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::json;
 use std::sync::Arc;
-use tinycomputer_bus::browser::Target;
+use tinycomputer_bus::browser::{ElementRef, Snapshot, Target};
 
 fn client(command: Option<&str>) -> BrowserClient {
     let mut config = crate::config::Config::default();
@@ -75,7 +75,7 @@ fn the_password_is_masked_everywhere_in_a_reply() {
 #[tokio::test]
 async fn an_action_without_a_placeholder_is_left_alone() {
     let mut action = fill("Teeny");
-    let got = substitute(&client(None), &SessionId::new("s-1"), &mut action)
+    let got = substitute(&client(None), &SessionId::new("s-1"), None, &mut action)
         .await
         .unwrap();
     assert!(got.is_none());
@@ -85,7 +85,7 @@ async fn an_action_without_a_placeholder_is_left_alone() {
         new_tab: false,
     };
     assert!(
-        substitute(&client(None), &SessionId::new("s-1"), &mut click)
+        substitute(&client(None), &SessionId::new("s-1"), None, &mut click)
             .await
             .unwrap()
             .is_none()
@@ -95,7 +95,7 @@ async fn an_action_without_a_placeholder_is_left_alone() {
 #[tokio::test]
 async fn a_placeholder_without_a_keychain_or_in_part_of_a_value_is_refused() {
     let mut action = fill("{{keychain:example.com}}");
-    let error = substitute(&client(None), &SessionId::new("s-1"), &mut action)
+    let error = substitute(&client(None), &SessionId::new("s-1"), None, &mut action)
         .await
         .unwrap_err();
     assert!(
@@ -106,6 +106,7 @@ async fn a_placeholder_without_a_keychain_or_in_part_of_a_value_is_refused() {
     let error = substitute(
         &client(Some("/bin/true")),
         &SessionId::new("s-1"),
+        None,
         &mut partial,
     )
     .await
@@ -160,4 +161,69 @@ fn a_filled_password_stays_masked_in_later_replies() {
         format!(r#"textbox "Name" value="{MASK}""#)
     );
     assert_eq!(redact_filled("nothing here"), "nothing here");
+}
+
+fn page(url: &str, roles: &[&str]) -> Snapshot {
+    Snapshot {
+        url: url.into(),
+        title: String::new(),
+        sequence: 1,
+        tree: String::new(),
+        refs: roles
+            .iter()
+            .enumerate()
+            .map(|(n, role)| ElementRef {
+                id: format!("e{}", n + 1),
+                role: (*role).into(),
+                name: String::new(),
+            })
+            .collect(),
+        truncated: false,
+    }
+}
+
+#[test]
+fn a_password_is_filled_only_on_a_page_of_the_site_without_frames() {
+    let url = "https://accounts.example.com/login";
+    let plain = SeenPage::of(&page(url, &["textbox", "button"]));
+    assert_eq!(
+        fill_host(url, Some(&plain), "example.com").unwrap(),
+        "accounts.example.com"
+    );
+    let framed_url = "https://example.com/login";
+    let framed = SeenPage::of(&page(framed_url, &["textbox", "Iframe", "textbox"]));
+    let error = fill_host(framed_url, Some(&framed), "example.com").unwrap_err();
+    assert!(error.to_string().contains("frame"), "{error}");
+    assert!(fill_host("https://evil.io/", Some(&plain), "example.com").is_err());
+}
+
+#[test]
+fn a_password_needs_a_snapshot_of_the_current_page() {
+    let url = "https://example.com/login";
+    let error = fill_host(url, None, "example.com").unwrap_err();
+    assert!(error.to_string().contains("snapshot"), "{error}");
+    let stale = SeenPage::of(&page("https://example.com/other", &["textbox"]));
+    assert!(fill_host(url, Some(&stale), "example.com").is_err());
+}
+
+#[test]
+fn an_escaped_or_quoted_password_is_masked() {
+    let secret = r#"p"w\1"#;
+    let forms = [secret, r#"p\"w\\1"#, r#"p\\\"w\\\\1"#];
+    let in_tree = format!("textbox \"Password\" value={secret:?}");
+    let reply = json!({"tree": in_tree, "error": format!("typed {secret}")});
+    let pretty = serde_json::to_string_pretty(&reply).unwrap();
+    let twice = serde_json::to_string(&pretty).unwrap();
+    let from_value = redact_value(reply, secret).to_string();
+    for masked in [
+        redact(&in_tree, secret),
+        redact(&pretty, secret),
+        redact(&twice, secret),
+        from_value,
+    ] {
+        assert!(masked.contains(MASK), "{masked}");
+        for form in forms {
+            assert!(!masked.contains(form), "{form} in {masked}");
+        }
+    }
 }
