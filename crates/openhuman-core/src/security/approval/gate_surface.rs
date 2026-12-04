@@ -28,15 +28,15 @@ impl Parked {
         }
     }
 
-    /// Drop the thread → request mapping **only if** it still points at
-    /// `request_id`. Used by [`CancelGuard::drop`] on external teardown, where a
-    /// replacement turn may have already parked a new approval on the same
-    /// thread and overwritten the entry; clearing unconditionally would delete
-    /// the *new* request's routing (#4774).
+    /// Drop `request_id` from the thread's parked requests, leaving any other
+    /// request parked on the same thread routed.
     fn clear_thread_route_if_owned(&self, thread_key: &str, request_id: &str) {
         let mut map = self.thread_to_request.lock();
-        if map.get(thread_key).is_some_and(|rid| rid == request_id) {
-            map.remove(thread_key);
+        if let Some(requests) = map.get_mut(thread_key) {
+            requests.retain(|rid| rid != request_id);
+            if requests.is_empty() {
+                map.remove(thread_key);
+            }
         }
     }
 }
@@ -130,7 +130,9 @@ impl PromptSurface for Surface {
                 parked
                     .thread_to_request
                     .lock()
-                    .insert(thread_key.clone(), request_id.clone());
+                    .entry(thread_key.clone())
+                    .or_default()
+                    .push(request_id.clone());
             }
             // Record the full routing correlation (thread/client/tool_call_id) so
             // whichever path resolves this request's decision — `decide()`, the

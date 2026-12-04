@@ -241,6 +241,8 @@ mod saas_grant_tests;
 mod subagent_tests;
 #[path = "gate_tenant_tests.rs"]
 mod tenant_tests;
+#[path = "gate_thread_route_tests.rs"]
+mod thread_route_tests;
 #[path = "gate_triage_tests.rs"]
 mod triage_tests;
 #[path = "gate_ttl_and_triage_tests.rs"]
