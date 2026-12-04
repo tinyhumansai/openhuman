@@ -199,6 +199,7 @@ async fn start_channels_inner(mut config: Config, session: CancellationToken) ->
     let proactive_sub = crate::channels::proactive::ProactiveMessageSubscriber::new(
         Arc::clone(&channels_by_name),
         config.channels_config.active_channel.clone(),
+        config.agent.channel_agents.clone(),
     );
     // Expose its active-channel handle so the `channels_set_default` RPC can
     // switch the default channel at runtime without a restart (issue #3712).
