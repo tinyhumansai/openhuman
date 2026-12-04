@@ -84,10 +84,11 @@ as a failed group.
 
 ## Gotchas
 
-- The scanner always talks to the embedded core, not the active gateway. If
-  the embedded core is not running (for example a remote gateway is in use),
-  `local_rpc_post` fails with "core is not running yet" and the tick is
-  skipped at debug level.
+- The scanner always talks to the embedded core, not the active gateway. While
+  the shell has no published embedded endpoint, `local_rpc_post` fails with
+  "core is not running yet" and the tick is skipped at debug level. After
+  `shutdown` the endpoint stays published, so the request itself fails or
+  times out instead.
 - `lib.rs` stops the scanner during exit teardown (`shutdown_imessage_scanner`)
   so the task does not outlive the core.
 - The allowlist match is exact (case-insensitive, trimmed) against

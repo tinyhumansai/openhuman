@@ -96,10 +96,11 @@ activation records `GatewayStatus::Failed { reason }` and leaves the working
 gateway active. `Provisioned::tear_down` asks TinyBox to close the resource and waits for its
 cleanup acknowledgement; the module retains unacknowledged native ownership.
 
-At launch, after a failed activation, and while the desktop gateway is
-selected, `registry::current` answers with the embedded core's endpoint, read
-from the handle on every call. It returns an error until the shell holds the
-core's listener. Active state is in memory only; after a restart
+At launch and while the desktop gateway is selected, `registry::current`
+answers with the embedded core's endpoint, read from the handle on every call.
+It returns an error until the shell holds the core's listener. After a failed
+activation it answers with the same endpoint only when no other gateway was
+already active; an active remote gateway stays in place. Active state is in memory only; after a restart
 the app starts on the desktop gateway until the frontend activates another.
 On exit, `lib.rs` calls `registry::shutdown`, which tears down any provisioned
 box.
