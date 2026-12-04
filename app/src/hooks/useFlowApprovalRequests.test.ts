@@ -63,6 +63,13 @@ describe('useFlowApprovalRequests', () => {
     expect(result.current.requests).toEqual([REQUEST]);
   });
 
+  it('keeps the redacted arguments of the call', () => {
+    const { result } = renderHook(() => useFlowApprovalRequests());
+    const args = { command: 'rm -rf /tmp/scratch' };
+    emit({ ...REQUEST, args_redacted: args });
+    expect(result.current.requests[0].args_redacted).toEqual(args);
+  });
+
   it('de-duplicates by request_id', () => {
     const { result } = renderHook(() => useFlowApprovalRequests());
     emit(REQUEST);

@@ -346,5 +346,15 @@ fn only_composio_claims_a_retained_input() {
     }
 }
 
+#[test]
+fn escalation_approval_shows_the_prompt_the_agent_receives() {
+    let envelope = envelope("esc-approval-args");
+    let args =
+        escalation_approval_args("ESCALATE", "orchestrator", "reply to the sender", &envelope);
+    assert_eq!(args["prompt"], "reply to the sender");
+    assert_eq!(args["target_agent"], "orchestrator");
+    assert_eq!(args["action"], "ESCALATE");
+}
+
 #[path = "escalation_model_tests.rs"]
 mod model_tests;

@@ -736,6 +736,7 @@ pub fn spawn_web_channel_bridge(io: SocketIo) {
                     run_id,
                     tool_name,
                     summary,
+                    args_redacted,
                     agent_id: _,
                 } => {
                     let payload = serde_json::json!({
@@ -744,6 +745,7 @@ pub fn spawn_web_channel_bridge(io: SocketIo) {
                         "run_id": run_id,
                         "tool_name": tool_name,
                         "summary": summary,
+                        "args_redacted": args_redacted,
                     });
                     log::info!(
                         "[socketio] broadcast flow_approval_request request_id={} flow_id={} run_id={} tool={}",
