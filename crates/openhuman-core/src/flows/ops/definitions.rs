@@ -206,8 +206,12 @@ pub async fn flows_list(config: &Config) -> Result<Outcome<Vec<Flow>>, String> {
 /// automatic-dispatch trigger (e.g. the schedule-trigger job). Removing the
 /// flow first means a failed delete leaves its still-existing schedule intact.
 /// Best-effort: a lookup failure is logged and does not block the delete.
-pub async fn flows_delete(config: &Config, id: &str) -> Result<Outcome<Value>, String> {
-    flows_delete_with_remove(config, id, |config, id| {
+pub async fn flows_delete(
+    ctx: &crate::core::runtime::DispatchCtx,
+    config: &Config,
+    id: &str,
+) -> Result<Outcome<Value>, String> {
+    flows_delete_with_remove(ctx, config, id, |config, id| {
         store::remove_flow(config, id).map_err(|e| e.to_string())
     })
     .await
@@ -216,6 +220,7 @@ pub async fn flows_delete(config: &Config, id: &str) -> Result<Outcome<Value>, S
 /// Delete implementation split at the fallible store operation so failure
 /// ordering can be exercised without corrupting the configured storage.
 pub(super) async fn flows_delete_with_remove(
+    ctx: &crate::core::runtime::DispatchCtx,
     config: &Config,
     id: &str,
     remove: impl FnOnce(&Config, &str) -> Result<(), String>,
@@ -255,7 +260,7 @@ pub(super) async fn flows_delete_with_remove(
     // flow must not leave stray `flow_memory_remember` items or run digests
     // behind. Memory off forgets nothing. Never fails the delete itself: the
     // flow row is already gone by this point.
-    match crate::flows::forget_matching(config, crate::flows::flow_filter(id)).await {
+    match crate::flows::forget_matching(ctx, config, crate::flows::flow_filter(id)).await {
         Ok(forgotten) => {
             tracing::debug!(target: "flows", flow_id = %id, forgotten, "[flows] flows_delete: forgot flow memory");
         }

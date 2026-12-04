@@ -86,6 +86,16 @@ pub(crate) async fn validate_agent_refs(
         if agent_ref.is_empty() {
             continue;
         }
+        if let Err(reason) = crate::flows::agent_route::check_agent_ref_owner(ctx, agent_ref) {
+            tracing::warn!(
+                target: "flows",
+                node = %node.id,
+                %agent_ref,
+                "[flows] agent-ref check: agent_ref outside the flow's own agent — rejecting"
+            );
+            errors.push(format!("Node '{}': {reason}", node.id));
+            continue;
+        }
 
         if !harness_registry_init_attempted && AgentDefinitionRegistry::global().is_none() {
             harness_registry_init_attempted = true;
