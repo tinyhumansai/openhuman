@@ -1,15 +1,5 @@
 [
   {
-    "rule": "file-mutation",
-    "path": "crates/openhuman-app/src/artifact_commands.rs",
-    "line": 41,
-    "text": "tokio::fs::copy(source, dest)",
-    "occurrence": 1,
-    "classification": "external-export",
-    "reason": "Explicit user-selected artifact export copies bytes to an external destination; native stored artifact content and export admission are separate.",
-    "issue": "https://github.com/tinyhumansai/openhuman/issues/7425"
-  },
-  {
     "rule": "json-write",
     "path": "crates/openhuman-app/src/core_process.rs",
     "line": 269,
@@ -438,16 +428,6 @@
     "classification": "machine",
     "reason": "Fresh owner-only service token written before any served gateway; installation/connection bootstrap is deliberately local.",
     "issue": "https://github.com/tinyhumansai/openhuman/issues/7432"
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-tinyhumans/src/integrations/file_storage/tools/download.rs",
-    "line": 89,
-    "text": "if let Err(e) = tokio::fs::write(&path, &body).await {",
-    "occurrence": 1,
-    "classification": "external-export",
-    "reason": "Downloads remote file bytes into the acting directory as a user-visible deliverable; local exported bytes do not replace the authoritative remote file record.",
-    "issue": "https://github.com/tinyhumansai/openhuman/issues/7425"
   },
   {
     "rule": "json-write",

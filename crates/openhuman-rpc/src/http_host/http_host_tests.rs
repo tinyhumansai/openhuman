@@ -167,3 +167,51 @@ fn register_controllers_adds_http_host_namespace_idempotently() {
         );
     }
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_directory_index_linked_out_of_the_hosted_directory_is_not_served() {
+    let _guard = TEST_MUTEX.lock().unwrap();
+    stop_all_hosted_dir_servers().await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("shared");
+    let outside = tmp.path().join("outside");
+    std::fs::create_dir_all(root.join("site")).unwrap();
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(root.join("site").join("index.html"), "site index").unwrap();
+    std::fs::write(outside.join("secret.html"), "not shared").unwrap();
+    std::os::unix::fs::symlink(outside.join("secret.html"), root.join("index.html")).unwrap();
+
+    let server = start_hosted_dir_server(
+        &DispatchCtx::host_default(),
+        StartHostedDirParams {
+            directory: root.display().to_string(),
+            port: 0,
+            bind_host: "127.0.0.1".to_string(),
+            server_name: Some("index-test".to_string()),
+            disable_auth: true,
+            username: None,
+        },
+    )
+    .await
+    .unwrap();
+
+    let client = reqwest::Client::builder().build().unwrap();
+    let linked = client.get(&server.local_url).send().await.unwrap();
+    let linked_status = linked.status();
+    let linked_body = linked.text().await.unwrap();
+    let site = client
+        .get(format!("{}site/", server.local_url))
+        .send()
+        .await
+        .unwrap();
+    let site_status = site.status();
+    let site_body = site.text().await.unwrap();
+    stop_hosted_dir_server(&server.server_id).await.unwrap();
+
+    assert_eq!(linked_status, StatusCode::BAD_REQUEST);
+    assert!(!linked_body.contains("not shared"), "{linked_body}");
+    assert_eq!(site_status, StatusCode::OK);
+    assert!(site_body.contains("site index"), "{site_body}");
+}
