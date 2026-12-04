@@ -35,12 +35,33 @@ async fn resolve_source(
     openhuman_rpc::embed::artifacts::resolve_ready_file(workspace_dir, roots, artifact_id).await
 }
 
-/// Copy `source` to `dest`, returning the byte count. Isolated so it is
-/// unit-testable without touching the real Downloads directory.
+/// Copy `source` to `dest`, returning the byte count. The bytes go to a new
+/// file beside `dest` that is then renamed over it, so an existing link at
+/// `dest` is replaced rather than written through.
 async fn copy_to_path(source: &Path, dest: &Path) -> Result<u64, String> {
-    tokio::fs::copy(source, dest)
-        .await
-        .map_err(|e| format!("failed to copy artifact to {:?}: {e}", dest))
+    let staged = staging_path(dest);
+    let result = async {
+        let bytes = tokio::fs::copy(source, &staged).await?;
+        tokio::fs::rename(&staged, dest).await?;
+        Ok::<u64, std::io::Error>(bytes)
+    }
+    .await;
+    if result.is_err() {
+        let _ = tokio::fs::remove_file(&staged).await;
+    }
+    result.map_err(|e| format!("failed to copy artifact to {:?}: {e}", dest))
+}
+
+fn staging_path(dest: &Path) -> PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let name = dest
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    dest.with_file_name(format!(".{name}.{}-{nanos}.part", std::process::id()))
 }
 
 /// Ask the user where to save an artifact (the OS save dialog, prefilled with
