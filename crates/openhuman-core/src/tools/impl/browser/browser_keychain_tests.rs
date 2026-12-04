@@ -1,7 +1,7 @@
 use super::*;
 use serde_json::json;
 use std::sync::Arc;
-use tinycomputer_bus::browser::Target;
+use tinycomputer_bus::browser::{ElementRef, Snapshot, Target};
 
 fn client(command: Option<&str>) -> BrowserClient {
     let mut config = crate::config::Config::default();
@@ -160,4 +160,45 @@ fn a_filled_password_stays_masked_in_later_replies() {
         format!(r#"textbox "Name" value="{MASK}""#)
     );
     assert_eq!(redact_filled("nothing here"), "nothing here");
+}
+
+fn page(url: &str, roles: &[&str]) -> Snapshot {
+    Snapshot {
+        url: url.into(),
+        title: String::new(),
+        sequence: 1,
+        tree: String::new(),
+        refs: roles
+            .iter()
+            .enumerate()
+            .map(|(n, role)| ElementRef {
+                id: format!("e{}", n + 1),
+                role: (*role).into(),
+                name: String::new(),
+            })
+            .collect(),
+        truncated: false,
+    }
+}
+
+#[test]
+fn a_password_is_filled_only_on_a_page_of_the_site_without_frames() {
+    assert_eq!(
+        fill_host(
+            &page("https://accounts.example.com/login", &["textbox", "button"]),
+            "example.com"
+        )
+        .unwrap(),
+        "accounts.example.com"
+    );
+    let framed = fill_host(
+        &page(
+            "https://example.com/login",
+            &["textbox", "Iframe", "textbox"],
+        ),
+        "example.com",
+    )
+    .unwrap_err();
+    assert!(framed.to_string().contains("frame"), "{framed}");
+    assert!(fill_host(&page("https://evil.io/", &["textbox"]), "example.com").is_err());
 }
