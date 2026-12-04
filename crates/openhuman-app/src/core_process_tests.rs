@@ -1,7 +1,7 @@
 use super::{
-    current_rpc_token, default_core_port, generate_rpc_token, is_expected_port_clash,
-    is_openhuman_root_body, parse_netstat_pid, parse_ps_comm, parse_tasklist_name,
-    validate_kill_target, CoreProcessHandle, PortOwner, RecoveryOutcome,
+    current_rpc_token, default_core_port, generate_rpc_token, is_port_open, parse_netstat_pid,
+    parse_ps_comm, parse_tasklist_name, validate_kill_target, CoreProcessHandle, PortOwner,
+    RecoveryOutcome,
 };
 // lsof is a unix tool, so its parser is only compiled there.
 #[cfg(unix)]
@@ -95,36 +95,6 @@ fn core_process_handle_new_creates_instance() {
     assert_eq!(handle.rpc_url(), "http://127.0.0.1:9999/rpc");
 }
 
-#[test]
-fn ready_signal_updates_runtime_port_and_fallback_notice() {
-    let _env_lock = env_lock();
-    let _rpc_url = EnvGuard::unset("OPENHUMAN_CORE_RPC_URL");
-    let handle = CoreProcessHandle::new(7788);
-    handle.apply_embedded_ready_signal(openhuman_rpc::host::EmbeddedReadySignal {
-        port: 7789,
-        fallback_from: Some(7788),
-    });
-    assert_eq!(handle.port(), 7789);
-    assert_eq!(handle.rpc_url(), "http://127.0.0.1:7789/rpc");
-    let notice = handle
-        .take_last_port_fallback_notice()
-        .expect("fallback notice should be present");
-    assert_eq!(notice.preferred_port, 7788);
-    assert_eq!(notice.chosen_port, 7789);
-    assert!(
-        handle.take_last_port_fallback_notice().is_none(),
-        "fallback notice should be consumed once"
-    );
-}
-
-/// Regression: `ensure_running` must NOT publish the per-launch RPC bearer
-/// to the `OPENHUMAN_CORE_TOKEN` environment variable.
-///
-/// The bearer is now handed to the in-process core in-memory via
-/// `DesktopOptions::rpc_token` of `openhuman_rpc::host::desktop`; setting it on
-/// the process env would put it within reach of any same-UID process
-/// reading `/proc/<pid>/environ` (Linux) or `sysctl KERN_PROCARGS2` /
-/// `ps eww -p <pid>` (macOS).
 #[test]
 fn ensure_running_does_not_publish_token_to_env() {
     let _env_lock = env_lock();
@@ -243,6 +213,93 @@ fn ensure_running_falls_back_for_unknown_listener_on_port() {
 }
 
 #[test]
+fn restart_keeps_the_same_held_port() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let _workspace = test_workspace();
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("bind probe");
+        let port = probe.local_addr().expect("addr").port();
+        drop(probe);
+        let handle = CoreProcessHandle::new(port);
+        handle.ensure_running().await.expect("first start");
+        assert_eq!(handle.port(), port);
+        handle.restart().await.expect("restart");
+        assert_eq!(handle.port(), port);
+        assert!(is_port_open(port).await);
+        handle.shutdown().await;
+        assert!(
+            is_port_open(port).await,
+            "the shell keeps holding the port while no server runs"
+        );
+        handle.send_terminate_signal().await;
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn ensure_running_takes_the_port_over_from_an_openhuman_holder() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let _workspace = test_workspace();
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("bind probe");
+    let port = probe.local_addr().expect("addr").port();
+    drop(probe);
+    let script = format!(
+        "import http.server\n\
+         class H(http.server.BaseHTTPRequestHandler):\n\
+        \x20   def do_GET(self):\n\
+        \x20       body = b'{{\"name\": \"openhuman\"}}'\n\
+        \x20       self.send_response(200)\n\
+        \x20       self.send_header('Content-Length', str(len(body)))\n\
+        \x20       self.end_headers()\n\
+        \x20       self.wfile.write(body)\n\
+         http.server.HTTPServer(('127.0.0.1', {port}), H).serve_forever()\n"
+    );
+    if std::process::Command::new("lsof")
+        .arg("-v")
+        .output()
+        .is_err()
+    {
+        eprintln!("[core_process tests] lsof unavailable; skipping takeover test");
+        return;
+    }
+    let Ok(mut child) = std::process::Command::new("python3")
+        .args(["-c", &script])
+        .spawn()
+    else {
+        eprintln!("[core_process tests] python3 unavailable; skipping takeover test");
+        return;
+    };
+    let rt = core_test_runtime();
+    let result = rt.block_on(async {
+        for _ in 0..50 {
+            if is_port_open(port).await {
+                break;
+            }
+            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        }
+        let handle = CoreProcessHandle::new(port);
+        let result = handle.ensure_running().await;
+        let notice = handle.take_last_port_fallback_notice();
+        let bound = handle.port();
+        handle.shutdown().await;
+        handle.send_terminate_signal().await;
+        (result, notice, bound)
+    });
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(
+        result.0.is_ok(),
+        "takeover should start the core: {:?}",
+        result.0
+    );
+    assert!(result.1.is_none(), "a takeover is not a fallback");
+    assert_eq!(result.2, port);
+}
+
+#[test]
 fn ensure_running_falls_back_to_7789_when_7788_is_busy() {
     let _env_lock = env_lock();
     let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
@@ -311,69 +368,6 @@ fn ensure_running_reuses_unknown_listener_when_override_set() {
         "override should restore legacy fast-path: {result:?}"
     );
 }
-
-// ---------------------------------------------------------------------------
-// Listener fingerprinting (issue #1130)
-// ---------------------------------------------------------------------------
-
-#[test]
-fn is_openhuman_root_body_matches_canonical_root_response() {
-    // Mirrors the JSON shape produced by `openhuman-rpc/src/server/http/mod.rs::root_handler`.
-    let body = r#"{
-        "name": "openhuman",
-        "ok": true,
-        "endpoints": {"health": "/health", "rpc": "/rpc"}
-    }"#;
-    assert!(is_openhuman_root_body(body));
-}
-
-#[test]
-fn is_openhuman_root_body_rejects_other_services() {
-    assert!(!is_openhuman_root_body(r#"{"name": "something-else"}"#));
-    assert!(!is_openhuman_root_body(r#"{"ok": true}"#));
-    assert!(!is_openhuman_root_body("not json at all"));
-    assert!(!is_openhuman_root_body(""));
-    // Wrong type for `name`.
-    assert!(!is_openhuman_root_body(r#"{"name": 42}"#));
-}
-
-#[test]
-fn expected_port_clash_classifier_matches_benign_probe_shapes() {
-    assert!(is_expected_port_clash(
-        "probe GET / failed: error sending request for url (http://127.0.0.1:7788/)"
-    ));
-    assert!(is_expected_port_clash(
-        "probe GET / failed: connection refused"
-    ));
-    assert!(is_expected_port_clash(
-        "probe GET / returned status 404 Not Found"
-    ));
-    assert!(is_expected_port_clash("probe GET / returned status 200 OK"));
-    assert!(is_expected_port_clash(
-        "probe GET / body did not identify as openhuman (\"hello\")"
-    ));
-}
-
-#[test]
-fn expected_port_clash_classifier_matches_windows_acl_bind_shapes() {
-    assert!(is_expected_port_clash(
-        "Failed to bind to 127.0.0.1:7788: access denied (os error 10013)"
-    ));
-    assert!(is_expected_port_clash(
-        "Failed to bind to 127.0.0.1:7788: WSAEACCES"
-    ));
-}
-
-#[test]
-fn expected_port_clash_classifier_rejects_unknown_probe_shapes() {
-    assert!(!is_expected_port_clash(
-        "probe GET / failed: TLS handshake failed: protocol error"
-    ));
-    assert!(!is_expected_port_clash(
-        "probe GET / body read failed: unexpected eof"
-    ));
-}
-
 #[cfg(unix)]
 #[test]
 fn parse_lsof_pid_picks_first_pid() {
@@ -666,7 +660,7 @@ fn startup_timeout_cleanup_aborts_task_and_clears_slot() {
             *guard = Some(task);
         }
 
-        let message = handle.cleanup_startup_timeout(false, false, 2).await;
+        let message = handle.cleanup_startup_timeout().await;
 
         // One loose check that the human-readable diagnostic names the failure,
         // instead of pinning six exact substrings of its formatting (plan.md
