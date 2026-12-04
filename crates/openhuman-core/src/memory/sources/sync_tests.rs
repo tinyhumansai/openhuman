@@ -404,3 +404,33 @@ async fn github_files_per_repository_only_when_switched_on() {
         "one belief build per node written"
     );
 }
+
+#[test]
+fn network_readers_are_anchored_in_the_memory_state_dir() {
+    let tmp = tempfile::tempdir().unwrap();
+    let config = Config {
+        action_dir: tmp.path().join("actions"),
+        ..config_in(&tmp)
+    };
+    for kind in [
+        MemorySourceKind::Github,
+        MemorySourceKind::Link,
+        MemorySourceKind::Rss,
+    ] {
+        let anchor = reader_anchor(&config, kind);
+        assert_eq!(anchor, config.workspace_dir.join("memory"));
+        assert!(!anchor.starts_with(&config.action_dir));
+    }
+}
+
+#[test]
+fn folder_and_file_readers_stay_anchored_on_the_action_dir() {
+    let tmp = tempfile::tempdir().unwrap();
+    let config = Config {
+        action_dir: tmp.path().join("actions"),
+        ..config_in(&tmp)
+    };
+    for kind in [MemorySourceKind::Folder, MemorySourceKind::File] {
+        assert_eq!(reader_anchor(&config, kind), config.action_dir);
+    }
+}
