@@ -114,6 +114,12 @@ static SYNCERS: LazyLock<Mutex<HashMap<PathBuf, Slot>>> =
 fn syncer_for(config: &Config) -> Syncer {
     let mut all = SYNCERS.lock().unwrap_or_else(PoisonError::into_inner);
     let (syncer, slot) = all.entry(config.workspace_dir.clone()).or_insert_with(|| {
+        if config.action_dir.join("git_cache").is_dir() {
+            tracing::info!(
+                dir = %config.action_dir.join("git_cache").display(),
+                "[memory:sources] repository sources now sync into the memory state dir; the old clone folder is no longer used"
+            );
+        }
         let slot = Arc::new(Mutex::new(config.clone()));
         let registry = HostRegistry {
             workspace: config.workspace_dir.clone(),
@@ -136,9 +142,16 @@ async fn run(config: &Config, source: &MemorySourceConfig) -> std::result::Resul
         .await
         .engine()
         .map_err(|error| SyncError::Invalid(error.to_string()))?;
+    let anchor = reader_anchor(config, source.kind);
+    tracing::debug!(
+        id = %source.id,
+        kind = ?source.kind,
+        anchor = %anchor.display(),
+        "[memory:sources] reading source"
+    );
     let collected = module::read_source(
         &registered(source),
-        &config.action_dir,
+        &anchor,
         &crate::modules::memory_converter::converter(config),
     )
     .await?;
@@ -151,6 +164,17 @@ async fn run(config: &Config, source: &MemorySourceConfig) -> std::result::Resul
         &layout,
     )
     .await
+}
+
+/// Where a reader keeps its files and resolves relative targets: the agent's
+/// folder for folder and file sources, the memory state dir for the rest.
+fn reader_anchor(config: &Config, kind: MemorySourceKind) -> PathBuf {
+    match kind {
+        MemorySourceKind::Folder | MemorySourceKind::File => config.action_dir.clone(),
+        MemorySourceKind::Link | MemorySourceKind::Github | MemorySourceKind::Rss => {
+            config.workspace_dir.join("memory")
+        }
+    }
 }
 
 /// Uses the module to file `items` into `layout`'s brain, and queues its
