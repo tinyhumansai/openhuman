@@ -1,6 +1,7 @@
 use super::{
-    current_endpoint, default_core_port, generate_rpc_token, parse_netstat_pid, parse_ps_comm,
-    parse_tasklist_name, validate_kill_target, CoreProcessHandle, PortOwner, RecoveryOutcome,
+    current_endpoint, default_core_port, exclude_own_pid, generate_rpc_token, parse_netstat_pid,
+    parse_ps_comm, parse_tasklist_name, validate_kill_target, CoreProcessHandle, PortOwner,
+    RecoveryOutcome,
 };
 // lsof is a unix tool, so its parser is only compiled there.
 #[cfg(unix)]
@@ -782,6 +783,26 @@ fn free_port() -> u16 {
         .port()
 }
 
+async fn wait_for_installed_task(
+    handle: &CoreProcessHandle,
+    start: &tokio::task::JoinHandle<Result<(), String>>,
+) {
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        loop {
+            if handle.task.lock().await.is_some() {
+                return;
+            }
+            assert!(
+                !start.is_finished(),
+                "the start ended before installing its task"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("the start installs its task in time");
+}
+
 #[test]
 fn restart_keeps_the_port_bound() {
     let _env_lock = env_lock();
@@ -845,9 +866,7 @@ fn overlapping_starts_report_only_the_bound_port() {
             let handle = handle.clone();
             async move { handle.ensure_running().await }
         });
-        while handle.task.lock().await.is_none() {
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
+        wait_for_installed_task(&handle, &first).await;
         let second = handle.ensure_running().await;
         let (url, _) = endpoint(&handle);
         let first = first.await.expect("first start");
@@ -865,7 +884,7 @@ fn overlapping_starts_report_only_the_bound_port() {
 }
 
 #[test]
-fn openhuman_listener_that_cannot_be_taken_over_falls_back() {
+fn openhuman_listener_that_cannot_be_taken_over_fails_the_start() {
     let _env_lock = env_lock();
     let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
     let _workspace = test_workspace();
@@ -895,18 +914,17 @@ fn openhuman_listener_that_cannot_be_taken_over_falls_back() {
 
         let handle = CoreProcessHandle::new(preferred);
         let result = handle.ensure_running().await;
-        let (url, _) = endpoint(&handle);
+        let published = handle.rpc_endpoint();
         let notice = handle.take_last_port_fallback_notice();
         handle.shutdown().await;
         answering.abort();
 
-        assert!(result.is_ok(), "start falls back: {result:?}");
-        assert_ne!(url, format!("http://127.0.0.1:{preferred}/rpc"));
-        assert_eq!(
-            notice.map(|notice| notice.preferred_port),
-            Some(preferred),
-            "the fallback is reported"
+        assert!(
+            result.is_err(),
+            "the takeover failure is returned: {result:?}"
         );
+        assert_eq!(published, None, "no endpoint is published");
+        assert_eq!(notice, None, "no other port is tried");
     });
 }
 
@@ -938,9 +956,7 @@ fn shutdown_during_startup_ends_the_start() {
             let handle = handle.clone();
             async move { handle.ensure_running().await }
         });
-        while handle.task.lock().await.is_none() {
-            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
-        }
+        wait_for_installed_task(&handle, &start).await;
         handle.shutdown().await;
         let result = tokio::time::timeout(std::time::Duration::from_secs(15), start).await;
 
@@ -949,4 +965,95 @@ fn shutdown_during_startup_ends_the_start() {
             .expect("start task");
         assert!(result.is_err(), "a shut-down start is not reported ready");
     });
+}
+
+#[test]
+fn a_dead_external_attachment_is_replaced_by_the_embedded_core() {
+    let _env_lock = env_lock();
+    let _reuse = EnvGuard::set("OPENHUMAN_CORE_REUSE_EXISTING", "1");
+    let _workspace = test_workspace();
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let occupant = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind occupant");
+        let port = occupant.local_addr().expect("addr").port();
+        let handle = CoreProcessHandle::new(port);
+        handle.ensure_running().await.expect("attaches");
+        assert!(
+            handle.task.lock().await.is_none(),
+            "attachment starts no core"
+        );
+
+        drop(occupant);
+        let result = handle.ensure_running().await;
+        let held = std::net::TcpListener::bind(("127.0.0.1", port)).is_err();
+        handle.shutdown().await;
+
+        assert!(result.is_ok(), "the embedded core starts: {result:?}");
+        assert!(held, "the shell holds the port after the attachment died");
+    });
+}
+
+#[test]
+fn the_published_port_is_the_one_the_listener_bound() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let _workspace = test_workspace();
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let handle = CoreProcessHandle::new(0);
+        let bound = handle.bind_listener().await.expect("bind");
+        let (url, _) = endpoint(&handle);
+        handle.send_terminate_signal().await;
+
+        assert_ne!(bound.1, 0);
+        assert_eq!(url, format!("http://127.0.0.1:{}/rpc", bound.1));
+    });
+}
+
+#[test]
+fn readiness_from_a_finished_task_is_not_accepted() {
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let handle = CoreProcessHandle::new(free_port());
+        let signal = || openhuman_rpc::host::EmbeddedReadySignal {
+            port: 1,
+            fallback_from: None,
+        };
+
+        let finished = tokio::spawn(async { Ok(()) });
+        while !finished.is_finished() {
+            tokio::task::yield_now().await;
+        }
+        *handle.task.lock().await = Some(finished);
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tx.send(signal()).expect("send ready");
+        assert!(handle.wait_until_ready(rx).await.is_err());
+
+        *handle.task.lock().await = Some(tokio::spawn(std::future::pending()));
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tx.send(signal()).expect("send ready");
+        let live = handle.wait_until_ready(rx).await;
+        handle.abort_task("", false).await;
+        assert!(live.is_ok(), "a live task that is ready passes: {live:?}");
+    });
+}
+
+#[test]
+fn the_shell_is_never_offered_as_the_foreign_port_owner() {
+    let own = PortOwner {
+        pid: std::process::id(),
+        name: "openhuman".into(),
+    };
+    let other = PortOwner {
+        pid: std::process::id().wrapping_add(1),
+        name: "other".into(),
+    };
+    assert!(exclude_own_pid(Some(own)).is_none());
+    assert_eq!(
+        exclude_own_pid(Some(other.clone())).map(|o| o.pid),
+        Some(other.pid)
+    );
+    assert!(exclude_own_pid(None).is_none());
 }

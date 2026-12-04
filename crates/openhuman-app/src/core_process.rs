@@ -191,9 +191,19 @@ impl CoreProcessHandle {
             .read()
             .as_ref()
             .map(|binding| (binding.listener.clone(), binding.port));
-        let (listener, port) = match existing {
-            Some((Some(listener), port)) => (listener, port),
-            Some((None, _)) => return Ok(()),
+        let held = match existing {
+            Some((Some(listener), port)) => Some((listener, port)),
+            Some((None, port)) => {
+                if is_port_open(port).await {
+                    return Ok(());
+                }
+                self.release_listener();
+                None
+            }
+            None => None,
+        };
+        let (listener, port) = match held {
+            Some(held) => held,
             None => {
                 if reuse_existing_listener_enabled() && is_port_open(self.preferred_port).await {
                     log::warn!(
@@ -283,21 +293,19 @@ impl CoreProcessHandle {
                 .await
             {
                 Err(PickListenPortError::WouldTakeOver { fingerprint, .. }) => {
-                    log::warn!(
-                        "[core] port {preferred} is held by {fingerprint}; taking it over"
-                    );
-                    if let Err(err) = self.takeover_stale_listener().await {
-                        log::warn!(
-                            "[core] could not take over port {preferred} ({err}); using a fallback port"
-                        );
-                    }
+                    log::warn!("[core] port {preferred} is held by {fingerprint}; taking it over");
+                    self.takeover_stale_listener().await?;
                     pick_listen_port_for_host_with(CORE_HOST, preferred, OccupiedByCore::Fallback)
                         .await
                 }
                 picked => picked,
             }
             .map_err(|err| format!("could not bind the core RPC listener: {err}"))?;
-        let port = picked.port;
+        let port = picked
+            .listener
+            .local_addr()
+            .map_err(|err| format!("could not read the core RPC listener address: {err}"))?
+            .port();
         let listener = Arc::new(picked.listener.into_std().map_err(|err| {
             format!("could not hold the core RPC listener on port {port}: {err}")
         })?);
@@ -323,16 +331,22 @@ impl CoreProcessHandle {
     }
 
     fn publish(&self, binding: Binding) {
+        let mut slot = self.binding.write();
         if self.closed.load(Ordering::SeqCst) {
             return;
         }
-        log::info!("[core] rpc endpoint is {}", rpc_url_for(binding.port));
-        *self.binding.write() = Some(binding);
-        *CURRENT_ENDPOINT.write() = self.rpc_endpoint();
+        let url = rpc_url_for(binding.port);
+        log::info!("[core] rpc endpoint is {url}");
+        *CURRENT_ENDPOINT.write() = Some(CoreEndpoint {
+            url,
+            token: self.rpc_token.to_string(),
+        });
+        *slot = Some(binding);
     }
 
     fn release_listener(&self) {
-        if let Some(binding) = self.binding.write().take() {
+        let mut slot = self.binding.write();
+        if let Some(binding) = slot.take() {
             log::info!(
                 "[core] releasing the core RPC listener on port {}",
                 binding.port
@@ -364,10 +378,12 @@ impl CoreProcessHandle {
             let Some(task) = guard.as_ref() else {
                 return Err("core start ended by a shutdown before the core became ready".into());
             };
-            if let Some(ready) = ready {
-                drop(guard);
-                self.apply_embedded_ready_signal(ready);
-                return Ok(());
+            if !task.is_finished() {
+                if let Some(ready) = ready {
+                    drop(guard);
+                    self.apply_embedded_ready_signal(ready);
+                    return Ok(());
+                }
             }
             if task.is_finished() {
                 let task = guard.take().expect("checked is_some");
@@ -643,6 +659,10 @@ pub struct RecoveryOutcome {
     pub foreign_owner: Option<PortOwner>,
 }
 
+fn exclude_own_pid(owner: Option<PortOwner>) -> Option<PortOwner> {
+    owner.filter(|owner| owner.pid != std::process::id())
+}
+
 impl CoreProcessHandle {
     /// Attempt to recover from a port conflict: reap stale OpenHuman processes,
     /// wait briefly for the port to free, then start the embedded core.
@@ -687,6 +707,7 @@ impl CoreProcessHandle {
                 let foreign_owner = tokio::task::spawn_blocking(move || identify_port_owner(port))
                     .await
                     .unwrap_or(None);
+                let foreign_owner = exclude_own_pid(foreign_owner);
                 log::warn!(
                     "[core_process] recover_port_conflict: recovery failed: {err}; foreign_owner={foreign_owner:?}"
                 );
