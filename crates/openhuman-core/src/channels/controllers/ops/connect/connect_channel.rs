@@ -176,7 +176,7 @@ fn apply_yuanbao_dm_access(
 
 fn parse_user_list(value: &Value) -> Vec<String> {
     let entries: Vec<&str> = match value {
-        Value::String(text) => text.split([',', '\n']).collect(),
+        Value::String(text) => text.split([',', '，', '\n']).collect(),
         Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
         _ => Vec::new(),
     };

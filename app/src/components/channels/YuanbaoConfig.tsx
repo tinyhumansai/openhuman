@@ -105,7 +105,11 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
       }
     }
     const allowAnyone = fieldValues.allow_anyone === 'true';
-    const allowedUsers = fieldValues.allowed_users?.trim() ?? '';
+    const allowedUsers = (fieldValues.allowed_users ?? '')
+      .split(/[,，\n]/)
+      .map(entry => entry.trim())
+      .filter(Boolean)
+      .join(',');
     if (!allowAnyone && !allowedUsers) {
       errors.allowed_users = t('channels.yuanbao.allowedUsersRequired');
     }

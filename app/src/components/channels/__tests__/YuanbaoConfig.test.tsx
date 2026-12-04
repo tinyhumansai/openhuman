@@ -140,7 +140,7 @@ describe('YuanbaoConfig', () => {
 
   it('requires allowed user IDs unless anyone may message the bot', () => {
     renderWithProviders(<YuanbaoConfig definition={yuanbaoDef} />);
-    fillCredentials('');
+    fillCredentials(' , ，');
     fireEvent.click(screen.getByText('Connect'));
 
     expect(

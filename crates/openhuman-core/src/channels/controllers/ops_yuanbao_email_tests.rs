@@ -173,7 +173,7 @@ async fn new_yuanbao_connection_answers_only_listed_users() {
         &config,
         "yuanbao",
         ChannelAuthMode::ApiKey,
-        serde_json::json!({"app_key":"k", "app_secret":"s", "allowed_users":"owner-1, friend-2"}),
+        serde_json::json!({"app_key":"k", "app_secret":"s", "allowed_users":"owner-1，friend-2"}),
         module_yuanbao_default(),
     )
     .await
