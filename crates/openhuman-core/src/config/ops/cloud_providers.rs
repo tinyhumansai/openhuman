@@ -153,7 +153,17 @@ pub(crate) fn carry_stored_headers(
                 if value != REDACTED_HEADER_VALUE {
                     return true;
                 }
-                match previous.and_then(|p| p.headers.get(name)) {
+                // Header names are case-insensitive on the wire, so a client
+                // that re-cases one still names the stored header.
+                let stored_value = previous.and_then(|p| {
+                    p.headers.get(name).or_else(|| {
+                        p.headers
+                            .iter()
+                            .find(|(stored, _)| stored.eq_ignore_ascii_case(name))
+                            .map(|(_, v)| v)
+                    })
+                });
+                match stored_value {
                     Some(stored_value) => {
                         *value = stored_value.clone();
                         true

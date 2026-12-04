@@ -181,6 +181,46 @@ async fn apply_model_settings_restores_stored_values_for_echoed_placeholders() {
 }
 
 #[tokio::test]
+async fn apply_model_settings_restores_placeholders_whatever_the_header_name_case() {
+    use crate::config::schema::cloud_providers::{
+        AuthStyle, CloudProviderCreds, REDACTED_HEADER_VALUE,
+    };
+
+    let tmp = tempdir().unwrap();
+    let mut cfg = tmp_config(&tmp);
+    let entry = |headers: &[(&str, &str)]| CloudProviderCreds {
+        id: "gw-1".into(),
+        slug: "gateway".into(),
+        label: "Gateway".into(),
+        endpoint: "https://gateway.example/v1".into(),
+        auth_style: AuthStyle::Bearer,
+        headers: headers
+            .iter()
+            .map(|(n, v)| (n.to_string(), v.to_string()))
+            .collect(),
+        default_model: None,
+    };
+    cfg.cloud_providers = vec![entry(&[("X-Api-Key", "sk-live-123")])];
+
+    let _ = apply_model_settings(
+        &mut cfg,
+        ModelSettingsPatch {
+            cloud_providers: Some(vec![entry(&[("x-api-key", REDACTED_HEADER_VALUE)])]),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("apply");
+
+    let headers = &cfg.cloud_providers[0].headers;
+    assert_eq!(headers.len(), 1, "{headers:?}");
+    assert_eq!(
+        headers.get("x-api-key").map(String::as_str),
+        Some("sk-live-123")
+    );
+}
+
+#[tokio::test]
 async fn apply_model_settings_drops_stored_headers_when_the_endpoint_changes() {
     // A stored header may be a credential for the host it was set for, so it
     // must not follow the entry to another one, neither through an omitted

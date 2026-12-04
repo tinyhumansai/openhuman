@@ -244,3 +244,21 @@ fn agent_metadata_is_blanked_whatever_its_keys() {
     assert_eq!(entry["id"], "helper");
     assert_eq!(entry["metadata"]["Authorization"], "");
 }
+
+#[tokio::test]
+async fn snapshot_shows_the_placeholder_for_secret_named_provider_headers() {
+    use crate::config::schema::cloud_providers::REDACTED_HEADER_VALUE;
+    let mut config = config_with_every_secret();
+    config.cloud_providers[0]
+        .headers
+        .insert("x-auth-token".to_string(), SENTINEL.to_string());
+    config.cloud_providers[0]
+        .headers
+        .insert("x-api-secret".to_string(), SENTINEL.to_string());
+    let snapshot = snapshot_config_json(&config).await.unwrap();
+    let headers = &snapshot["config"]["cloud_providers"][0]["headers"];
+    // A blank here would be saved back over the stored credential.
+    assert_eq!(headers["x-auth-token"], REDACTED_HEADER_VALUE);
+    assert_eq!(headers["x-api-secret"], REDACTED_HEADER_VALUE);
+    assert!(!snapshot.to_string().contains(SENTINEL));
+}

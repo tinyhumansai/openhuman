@@ -22,6 +22,11 @@ pub async fn snapshot_config_json(config: &Config) -> Result<serde_json::Value, 
     let mut value = serde_json::to_value(&masked).map_err(|e| e.to_string())?;
     // Channel secrets that are not sealed on disk are not in that list.
     mask_secret_named_strings_outside_data_keyed_maps(&mut value);
+    // That pass blanks a header whose name ends in `token` or `secret`; a
+    // client that echoes the snapshot back on save would then overwrite the
+    // stored value with "". Put the placeholder back, the one value the save
+    // path recognizes as an echo (#7865).
+    restore_provider_header_placeholders(&mut value, &masked);
     // A broker URL may carry credentials too; show it redacted.
     if let Some(url) = config.inbound.queue_url.as_deref() {
         value["inbound"]["queue_url"] =
@@ -94,6 +99,21 @@ fn mask_unsealed_credentials(config: &mut Config) {
     .flatten()
     {
         *url = redact_url(url);
+    }
+}
+
+/// Sets every provider header value in `value` back to the redaction
+/// placeholder, after the generic masker has blanked some of them.
+fn restore_provider_header_placeholders(value: &mut serde_json::Value, config: &Config) {
+    let Some(serde_json::Value::Array(entries)) = value.get_mut("cloud_providers") else {
+        return;
+    };
+    for (entry, provider) in entries.iter_mut().zip(&config.cloud_providers) {
+        if let Ok(headers) = serde_json::to_value(
+            crate::config::schema::cloud_providers::redacted_headers(&provider.headers),
+        ) {
+            entry["headers"] = headers;
+        }
     }
 }
 
