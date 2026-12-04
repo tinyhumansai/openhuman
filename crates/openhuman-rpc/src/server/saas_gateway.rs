@@ -18,6 +18,10 @@
 //! `X-OpenHuman-Profile-Owner` header naming the holder: the gateway routes
 //! the user there, or retries after `retry_after_ms`.
 //!
+//! A profile runs at most [`MAX_IN_FLIGHT_PER_PROFILE`] requests at once; one
+//! past that is refused with `429` and `{"error":"profile_busy"}`, to retry
+//! later.
+//!
 //! # The gateway protocol
 //!
 //! The gateway authenticates users and calls the core with the service bearer
@@ -38,7 +42,9 @@
 //! (`ProfileHost::resolve_user`); the headers, the signature and the
 //! refusal statuses are this module's.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::core_host::core::runtime::{CoreContext, DispatchCtx};
@@ -230,6 +236,43 @@ pub async fn resolve_user_on(
     .map_err(|error| GatewayRefusal::from_resolve_error(error, now_ms()))
 }
 
+/// The `error` code of a refusal for a profile already running
+/// [`MAX_IN_FLIGHT_PER_PROFILE`] requests.
+pub const PROFILE_BUSY: &str = "profile_busy";
+
+/// The most requests one profile may have in flight at once.
+pub const MAX_IN_FLIGHT_PER_PROFILE: usize = 32;
+
+/// One of a profile's in-flight request places, given back on drop.
+#[derive(Debug)]
+pub(crate) struct InFlight(Arc<AtomicUsize>);
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn in_flight() -> &'static Mutex<HashMap<String, Arc<AtomicUsize>>> {
+    static IN_FLIGHT: OnceLock<Mutex<HashMap<String, Arc<AtomicUsize>>>> = OnceLock::new();
+    IN_FLIGHT.get_or_init(Default::default)
+}
+
+/// A place for one more request of `profile`, or `None` when it already runs
+/// [`MAX_IN_FLIGHT_PER_PROFILE`].
+pub(crate) fn admit_request(profile: &str) -> Option<InFlight> {
+    let count = {
+        let mut table = in_flight().lock().unwrap_or_else(|e| e.into_inner());
+        Arc::clone(table.entry(profile.to_owned()).or_default())
+    };
+    let place = InFlight(Arc::clone(&count));
+    if count.fetch_add(1, Ordering::AcqRel) >= MAX_IN_FLIGHT_PER_PROFILE {
+        log::warn!("[rpc:saas] profile={profile} refused a request: too many in flight");
+        return None;
+    }
+    Some(place)
+}
+
 /// Route prefixes a SaaS core never serves.
 pub(crate) const CLOSED_IN_SAAS: &[&str] = &[
     "/v1",
@@ -350,10 +393,14 @@ pub(crate) async fn saas_gateway(operator: Arc<CoreContext>, req: Request, next:
     match resolve_scope(Some(&user), signature.as_deref(), secret, now).await {
         Err(refusal) => refusal_response(refusal),
         Ok(GatewayScope::User(profile)) => {
+            let Some(place) = admit_request(profile.id.as_str()) else {
+                return refuse(429, PROFILE_BUSY);
+            };
             let ctx = Arc::clone(profile.context());
             // Holding the state for the request keeps the profile from being
             // evicted under it.
             let response = dispatch_in(ctx, req, next).await;
+            drop(place);
             drop(profile);
             response
         }

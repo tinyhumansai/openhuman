@@ -413,3 +413,21 @@ mod protocol {
         assert!(refusal.held_by.is_none());
     }
 }
+
+#[test]
+fn a_profile_runs_a_bounded_number_of_requests_at_once() {
+    let mut held: Vec<_> = (0..MAX_IN_FLIGHT_PER_PROFILE)
+        .map(|_| admit_request("in-flight-a").expect("room for the request"))
+        .collect();
+    assert!(
+        admit_request("in-flight-a").is_none(),
+        "a request past the cap is refused"
+    );
+    assert!(
+        admit_request("in-flight-b").is_some(),
+        "another profile has its own budget"
+    );
+    held.pop();
+    let _again = admit_request("in-flight-a").expect("a finished request frees its place");
+    assert!(admit_request("in-flight-a").is_none());
+}
