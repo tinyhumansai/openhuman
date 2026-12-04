@@ -236,9 +236,16 @@ fn a_profile_chat_model_stays_on_the_operator_providers() {
         LocalProviderKind::Omlx,
         LocalProviderKind::LocalOpenai,
     ] {
-        assert!(local_runtime_aliases(kind).contains(&kind.as_str()), "{kind:?}");
+        assert!(
+            local_runtime_aliases(kind).contains(&kind.as_str()),
+            "{kind:?}"
+        );
         for alias in local_runtime_aliases(kind) {
-            assert_eq!(LocalProviderKind::from_str_loose(alias), Some(kind), "{alias}");
+            assert_eq!(
+                LocalProviderKind::from_str_loose(alias),
+                Some(kind),
+                "{alias}"
+            );
             host_run.push((*alias).to_string());
             host_run.push(format!("{alias}:some-model"));
             host_run.push(format!(" {}:some-model ", alias.to_ascii_uppercase()));
