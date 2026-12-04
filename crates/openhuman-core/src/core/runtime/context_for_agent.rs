@@ -43,6 +43,7 @@ impl CoreContext {
             session_agent: Some(agent.to_string()),
             profile: self.profile.clone(),
             profile_admission: Arc::clone(&self.profile_admission),
+            hosted_runtimes: Arc::clone(&self.hosted_runtimes),
             agent: parts,
             bare: self.bare,
         })

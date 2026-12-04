@@ -21,6 +21,7 @@ enum ProgressiveTargetKind {
     Configured(tinybus::module::ModuleObjectClient),
     HostedRelay {
         client: tinybus::module::ModuleClient,
+        runtimes: Arc<crate::channels::providers::relay::hosted_runtime::HostedRuntimes>,
         channel: std::sync::Arc<crate::channels::providers::relay::RelayChannel>,
         ctx: crate::core::runtime::DispatchCtx,
         config: crate::config::Config,
@@ -62,6 +63,7 @@ impl NativeProgressiveTarget {
             }
             ProgressiveTargetKind::HostedRelay {
                 client,
+                runtimes,
                 channel,
                 ctx,
                 config,
@@ -95,12 +97,7 @@ impl NativeProgressiveTarget {
                     .account_id
                     .as_deref()
                     .ok_or_else(|| anyhow::anyhow!("hosted relay has no account scope"))?;
-                let hosted = crate::channels::providers::relay::hosted_runtime::acquire(
-                    client.clone(),
-                    account,
-                    callback,
-                )
-                .await?;
+                let hosted = runtimes.acquire(client.clone(), account, callback).await?;
                 NativeProgressiveReply::open_hosted(
                     hosted,
                     self.channel.clone(),
@@ -155,6 +152,7 @@ pub(crate) fn hosted_relay_target(
     NativeProgressiveTarget {
         kind: ProgressiveTargetKind::HostedRelay {
             client: crate::modules::client(config.clone()),
+            runtimes: ctx.hosted_runtimes(),
             channel,
             ctx: ctx.clone(),
             config: config.clone(),

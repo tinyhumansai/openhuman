@@ -130,6 +130,9 @@ pub struct CoreContext {
     /// this profile generation. Profile reopen creates a fresh context from
     /// the host root and therefore a fresh token.
     profile_admission: Arc<()>,
+    /// Runtime budget and per-account callback runtimes of the hosted relay,
+    /// shared by every context derived from the same host.
+    hosted_runtimes: Arc<crate::channels::providers::relay::hosted_runtime::HostedRuntimes>,
     /// What the agent this context was derived for owns.
     agent: agent_parts::AgentParts,
     /// A context that exists only to carry a turn origin where no core was
@@ -206,6 +209,12 @@ impl CoreContext {
     /// Whether `other` descends from the same admitted profile context
     /// generation. This differs from context pointer identity: turn contexts
     /// may be derived while the profile remains admitted.
+    pub(crate) fn hosted_runtimes(
+        &self,
+    ) -> Arc<crate::channels::providers::relay::hosted_runtime::HostedRuntimes> {
+        Arc::clone(&self.hosted_runtimes)
+    }
+
     pub(crate) fn shares_profile_admission(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.profile_admission, &other.profile_admission)
     }
@@ -310,6 +319,7 @@ impl CoreContext {
             session_agent: overlay.session_agent.or_else(|| self.session_agent.clone()),
             profile: overlay.profile.or_else(|| self.profile.clone()),
             profile_admission,
+            hosted_runtimes: Arc::clone(&self.hosted_runtimes),
             agent,
             bare: self.bare,
         })

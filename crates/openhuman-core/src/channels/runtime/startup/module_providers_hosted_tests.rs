@@ -417,13 +417,13 @@ async fn hosted_target_projects_typed_media_and_voice_to_web_and_gateway_once() 
 }
 
 fn hosted_target_for(
+    ctx: &crate::core::runtime::DispatchCtx,
     account: &str,
     turn: &str,
 ) -> (
     Arc<crate::channels::providers::relay::RelayChannel>,
     crate::channels::runtime::dispatch::NativeProgressiveTarget,
 ) {
-    use crate::core::runtime::{CoreContext, DispatchCtx, DomainSet};
     let relay = Arc::new(crate::channels::providers::relay::RelayChannel::new(
         "telegram",
         format!("{turn}-client"),
@@ -432,7 +432,7 @@ fn hosted_target_for(
         format!("{turn}-message"),
     ));
     let target = crate::channels::runtime::dispatch::hosted_relay_target(
-        &DispatchCtx::new(CoreContext::for_test(DomainSet::full(), None)),
+        ctx,
         &Config::default(),
         Arc::clone(&relay),
         tinychannels_bus::ChannelRef {
@@ -456,10 +456,14 @@ async fn concurrent_hosted_turns_beyond_capacity_wait_and_then_complete() {
     let _storage = crate::channels::module_fixture::install_memory_storage();
     crate::channels::module_fixture::client().await;
 
+    let ctx = crate::core::runtime::DispatchCtx::new(crate::core::runtime::CoreContext::for_test(
+        crate::core::runtime::DomainSet::full(),
+        None,
+    ));
     let account = format!("busy-account-{}", uuid::Uuid::new_v4().simple());
     let mut held = Vec::new();
     for index in 0..16 {
-        let (relay, target) = hosted_target_for(&account, &format!("held-turn-{index}"));
+        let (relay, target) = hosted_target_for(&ctx, &account, &format!("held-turn-{index}"));
         let reply = target
             .open(&format!("held-turn-{index}"))
             .await
@@ -467,7 +471,7 @@ async fn concurrent_hosted_turns_beyond_capacity_wait_and_then_complete() {
         held.push((relay, reply));
     }
 
-    let (late_relay, late_target) = hosted_target_for(&account, "late-turn");
+    let (late_relay, late_target) = hosted_target_for(&ctx, &account, "late-turn");
     let mut late = tokio::spawn(async move {
         let reply = late_target.open("late-turn").await?;
         reply.finish("late reply").await?;
