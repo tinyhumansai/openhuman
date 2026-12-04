@@ -421,6 +421,8 @@ impl EventSink<QueuedPayload> for NativeEvents {
             false
         } else if let (Some(reply), Some(text)) = (reply.as_ref(), text.as_deref()) {
             super::processor::progressive::finish_native_reply(&Some(Arc::clone(reply)), text).await
+        } else if let (Some(target), Some(text)) = (unopened_target(request), text.as_deref()) {
+            target.reply_unopened(&request.request_id, text)
         } else {
             false
         };
@@ -465,6 +467,17 @@ impl EventSink<QueuedPayload> for NativeEvents {
         };
         self.terminal(request, event).await;
     }
+}
+
+fn unopened_target(
+    request: &TurnRequest<QueuedPayload>,
+) -> Option<&super::processor::progressive::NativeProgressiveTarget> {
+    request
+        .payload
+        .trusted_turn
+        .as_ref()?
+        .native_target
+        .as_deref()
 }
 
 struct NativeFailures;
@@ -686,6 +699,8 @@ pub(crate) async fn run(
     }
 }
 
+const BLOCKED_REPLY_OPEN_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// A turn `beforeSubmitPrompt` refused never reaches the model: its staged
 /// uploads are released and the hook's reason is the reply. A native target
 /// gets it here; the legacy path sends the returned text.
@@ -703,15 +718,18 @@ async fn blocked_turn(
         }
     }
     let delivered = match trusted.native_target.as_ref() {
-        Some(target) => match target.open(request_id).await {
-            Ok(reply) => {
-                super::processor::progressive::finish_native_reply(&Some(reply), &reason).await
+        Some(target) => {
+            match tokio::time::timeout(BLOCKED_REPLY_OPEN_WAIT, target.open(request_id)).await {
+                Ok(Ok(reply)) => {
+                    super::processor::progressive::finish_native_reply(&Some(reply), &reason).await
+                }
+                Ok(Err(error)) => {
+                    tracing::warn!("[channels::dispatch] blocked-turn reply unavailable: {error}");
+                    target.reply_unopened(request_id, &reason)
+                }
+                Err(_) => target.reply_unopened(request_id, &reason),
             }
-            Err(error) => {
-                tracing::warn!("[channels::dispatch] blocked-turn reply unavailable: {error}");
-                false
-            }
-        },
+        }
         None => false,
     };
     NativeTurnExecution {

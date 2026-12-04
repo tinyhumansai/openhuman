@@ -21,6 +21,7 @@ enum ProgressiveTargetKind {
     Configured(tinybus::module::ModuleObjectClient),
     HostedRelay {
         client: tinybus::module::ModuleClient,
+        runtimes: Arc<crate::channels::providers::relay::hosted_runtime::HostedRuntimes>,
         channel: std::sync::Arc<crate::channels::providers::relay::RelayChannel>,
         ctx: crate::core::runtime::DispatchCtx,
         config: crate::config::Config,
@@ -62,6 +63,7 @@ impl NativeProgressiveTarget {
             }
             ProgressiveTargetKind::HostedRelay {
                 client,
+                runtimes,
                 channel,
                 ctx,
                 config,
@@ -90,13 +92,14 @@ impl NativeProgressiveTarget {
                         turn_id.to_owned(),
                         projection,
                     );
-                let runtime = crate::modules::channel_runtime::ChannelRuntimeLease::open(
-                    client.clone(),
-                    callback,
-                )
-                .await?;
+                let account = self
+                    .channel
+                    .account_id
+                    .as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("hosted relay has no account scope"))?;
+                let hosted = runtimes.acquire(client.clone(), account, callback).await?;
                 NativeProgressiveReply::open_hosted(
-                    runtime,
+                    hosted,
                     self.channel.clone(),
                     self.conversation.clone(),
                     turn_id.to_owned(),
@@ -106,6 +109,33 @@ impl NativeProgressiveTarget {
             }
         };
         Ok(std::sync::Arc::new(reply))
+    }
+
+    /// Deliver `text` for a turn whose progressive output never opened. Only a
+    /// hosted relay can answer without its module output.
+    pub(crate) fn reply_unopened(&self, turn_id: &str, text: &str) -> bool {
+        let ProgressiveTargetKind::HostedRelay { channel, ctx, .. } = &self.kind else {
+            return false;
+        };
+        tracing::debug!("[dispatch] hosted relay reply sent without progressive output");
+        let parts = [tinychannels_bus::OutboundContentPart::Content {
+            part: tinychannels_bus::ContentPart::Text {
+                text: text.to_owned(),
+                markdown_dialect: None,
+            },
+        }];
+        channel.publish_typed_reply(
+            ctx,
+            &self.channel,
+            &self.conversation,
+            turn_id,
+            0,
+            0,
+            &format!("{turn_id}:unopened"),
+            &parts,
+            text,
+        );
+        true
     }
 }
 
@@ -122,6 +152,7 @@ pub(crate) fn hosted_relay_target(
     NativeProgressiveTarget {
         kind: ProgressiveTargetKind::HostedRelay {
             client: crate::modules::client(config.clone()),
+            runtimes: ctx.hosted_runtimes(),
             channel,
             ctx: ctx.clone(),
             config: config.clone(),

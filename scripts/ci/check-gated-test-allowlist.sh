@@ -40,6 +40,10 @@ core/dispatch_tests.rs
 core/invoke_tests.rs
 core/legacy_aliases_tests.rs
 core/runtime/services.rs
+core/runtime/context.rs
+core/runtime/context_tests.rs
+core/runtime/context_test_support.rs
+core/runtime/dispatch_ctx.rs
 core/schema_test_support_tests.rs
 core/runtime/subscribers.rs
 mcp/server/resources.rs
