@@ -257,6 +257,14 @@ fn ensure_running_takes_the_port_over_from_an_openhuman_holder() {
         \x20       self.wfile.write(body)\n\
          http.server.HTTPServer(('127.0.0.1', {port}), H).serve_forever()\n"
     );
+    if std::process::Command::new("lsof")
+        .arg("-v")
+        .output()
+        .is_err()
+    {
+        eprintln!("[core_process tests] lsof unavailable; skipping takeover test");
+        return;
+    }
     let Ok(mut child) = std::process::Command::new("python3")
         .args(["-c", &script])
         .spawn()
