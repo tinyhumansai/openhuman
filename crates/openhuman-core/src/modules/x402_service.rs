@@ -187,8 +187,20 @@ async fn signing_secret(
 struct X402Service {
     workspace: PathBuf,
     accounts: tinywallet_bus::wire::WalletAccountsResponse,
+    host_budget: (u64, u64, u64),
     config: X402ConfigResponse,
     handle: X402ServiceHandle,
+}
+
+impl X402Service {
+    fn opened_for(
+        &self,
+        workspace: &std::path::Path,
+        accounts: &tinywallet_bus::wire::WalletAccountsResponse,
+        host_budget: (u64, u64, u64),
+    ) -> bool {
+        self.workspace == workspace && &self.accounts == accounts && self.host_budget == host_budget
+    }
 }
 
 /// The per-request budget of the active ledger, readable from the module's
@@ -225,13 +237,10 @@ async fn ensure_service(
         .map_err(WalletCallError::Failed)?;
     let budget = budget_from(|name| std::env::var(name).ok());
 
-    if active.as_ref().is_some_and(|current| {
-        current.workspace != workspace
-            || current.accounts != accounts
-            || current.config.per_request_max_atomic != budget.0
-            || current.config.daily_max_atomic != budget.1
-            || current.config.monthly_max_atomic != budget.2
-    }) {
+    if active
+        .as_ref()
+        .is_some_and(|current| !current.opened_for(&workspace, &accounts, budget))
+    {
         if let Some(current) = active.as_ref() {
             wallet::call::<_, ()>(
                 config,
@@ -274,6 +283,7 @@ async fn ensure_service(
         *active = Some(X402Service {
             workspace,
             accounts,
+            host_budget: budget,
             config: service_config,
             handle,
         });
