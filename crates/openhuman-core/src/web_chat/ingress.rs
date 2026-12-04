@@ -162,12 +162,25 @@ impl WebIngress {
         let Some(gate) = crate::security::approval::ApprovalGate::try_global() else {
             return IngressDecision::Continue;
         };
-        let Some(approval_id) = gate.pending_for_thread(&request.thread_id) else {
+        let pending = gate.pending_requests_for_thread(&request.thread_id);
+        if pending.is_empty() {
             return IngressDecision::Continue;
-        };
+        }
         let Some(decision) = crate::security::approval::parse_approval_reply(&request.text) else {
             return IngressDecision::Continue;
         };
+        let [approval_id] = pending.as_slice() else {
+            log::info!(
+                "{LOG} typed approval reply not routed: {} approvals parked thread_id={}",
+                pending.len(),
+                request.thread_id
+            );
+            return self.refuse(
+                request,
+                StartChatError::Other(crate::security::approval::SEVERAL_APPROVALS_REPLY.into()),
+            );
+        };
+        let approval_id = approval_id.clone();
         match gate.decide(&approval_id, decision) {
             Ok(Some(_)) => {
                 log::info!(
