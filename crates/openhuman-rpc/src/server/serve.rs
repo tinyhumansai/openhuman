@@ -43,6 +43,31 @@ async fn await_http_server(
         .map_err(anyhow::Error::from)
 }
 
+fn refuse_public_bind(host: &str, runtime: &CoreRuntime) -> anyhow::Result<()> {
+    if super::public_bind::is_public_bind(host) && !runtime.has_operator_token() {
+        log::error!(
+            "[core] SECURITY: refusing to bind on public address {host} without an \
+             explicit operator-supplied RPC token. Set {} in your environment (or hand the \
+             bearer in-memory via the embedded core handle) to secure the RPC endpoint.",
+            crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
+        );
+        eprintln!(
+            "\n\x1b[1;31m[SECURITY]\x1b[0m Refusing to bind on {host} without {}.\n\
+             The auto-generated {{workspace}}/core.token does NOT secure a public bind —\n\
+             remote clients cannot read it. Set {} in your environment to secure the\n\
+             RPC endpoint, or bind on a loopback address.\n",
+            crate::core_host::core::auth::CORE_TOKEN_ENV_VAR,
+            crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
+        );
+        anyhow::bail!(
+            "refusing to bind on non-loopback address {host} without an explicit \
+             operator-supplied RPC token ({})",
+            crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
+        );
+    }
+    Ok(())
+}
+
 /// Spawn `runtime`'s selected background services and, when
 /// `ServiceSet::rpc_http` is set, bind the HTTP listener and serve until
 /// shutdown.
@@ -52,7 +77,8 @@ async fn await_http_server(
 ///
 /// With `listener` the server accepts on a duplicate of that socket and never
 /// binds or releases a port itself; the caller keeps the socket open across
-/// restarts. Without one it resolves and binds its own port.
+/// restarts. A public listener is refused without an operator token. Without
+/// one it resolves and binds its own port.
 ///
 /// With `shutdown_token` the server stops when it is cancelled (the embedded
 /// desktop core); without one it stops on the process shutdown signal.
@@ -72,6 +98,7 @@ pub async fn serve(
     let (listener, listen_port, bind_addr, fallback_from) = match listener {
         Some(held) => {
             let local_addr = held.local_addr()?;
+            refuse_public_bind(&local_addr.ip().to_string(), &runtime)?;
             let clone = held.try_clone()?;
             clone.set_nonblocking(true)?;
             runtime.listener_bound(local_addr);
@@ -115,33 +142,7 @@ pub async fn serve(
                 "[core] Bind resolution: host={resolved_host} (from {host_source}), port={resolved_port} (from {port_source})"
             );
 
-            // Safety check: refuse to bind on a non-loopback address without an
-            // explicit operator-supplied RPC token. Without this, the entire RPC
-            // surface (tool execution, file access, credentials) is unauthenticated
-            // and reachable from the network. See issue #1919. The self-generated
-            // {workspace}/core.token does NOT count — remote clients cannot read it,
-            // so treating it as "explicit" would be fail-open.
-            if super::public_bind::is_public_bind(&resolved_host) && !runtime.has_operator_token() {
-                log::error!(
-                "[core] SECURITY: refusing to bind on public address {resolved_host} without an \
-                     explicit operator-supplied RPC token. Set {} in your environment (or hand the \
-                     bearer in-memory via the embedded core handle) to secure the RPC endpoint.",
-                crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
-            );
-                eprintln!(
-                "\n\x1b[1;31m[SECURITY]\x1b[0m Refusing to bind on {resolved_host} without {}.\n\
-                     The auto-generated {{workspace}}/core.token does NOT secure a public bind —\n\
-                     remote clients cannot read it. Set {} in your environment to secure the\n\
-                     RPC endpoint, or bind on a loopback address.\n",
-                crate::core_host::core::auth::CORE_TOKEN_ENV_VAR,
-                crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
-            );
-                anyhow::bail!(
-                    "refusing to bind on non-loopback address {resolved_host} without an explicit \
-                     operator-supplied RPC token ({})",
-                    crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
-                );
-            }
+            refuse_public_bind(&resolved_host, &runtime)?;
 
             let preferred_port = resolved_port;
             let host = resolved_host;
