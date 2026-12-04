@@ -109,8 +109,8 @@ pub async fn activate(
             progress("starting the local core");
             desktop.ensure_running().await?;
             log::debug!(
-                "[gateway][activate] desktop core ready at {:?}",
-                desktop.rpc_endpoint().map(|endpoint| endpoint.url)
+                "[gateway][activate] desktop core ready on {}",
+                desktop.port()
             );
             Ok(None)
         }
@@ -145,10 +145,10 @@ pub fn endpoint_of(
     desktop: &crate::core_process::CoreProcessHandle,
 ) -> Option<ActiveGateway> {
     match &gateway.spec {
-        GatewaySpec::Desktop => desktop.rpc_endpoint().map(|endpoint| ActiveGateway {
+        GatewaySpec::Desktop => Some(ActiveGateway {
             id: gateway.id.clone(),
-            rpc_url: endpoint.url,
-            token: Some(endpoint.token),
+            rpc_url: desktop.rpc_url(),
+            token: Some(desktop.rpc_token().to_owned()),
         }),
         GatewaySpec::Remote { url, token } => Some(ActiveGateway {
             id: gateway.id.clone(),

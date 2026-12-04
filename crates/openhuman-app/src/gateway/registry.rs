@@ -12,13 +12,13 @@ use std::sync::Arc;
 use tokio::sync::Mutex;
 
 use super::ops::{self, Provisioned};
-use super::types::{ActiveGateway, Gateway, GatewaySpec, GatewayStatus, DESKTOP_ID};
+use super::types::{ActiveGateway, Gateway, GatewayStatus, DESKTOP_ID};
 
 /// The active gateway and whatever is keeping it alive.
 #[derive(Default)]
 struct State {
-    /// Where RPC currently goes. `None` while the in-process core is selected,
-    /// whose endpoint [`current`] reads from the handle on every call.
+    /// Where RPC currently goes. `None` before the first activation, which the
+    /// desktop fallback in [`current`] covers.
     active: Option<ActiveGateway>,
     /// Held open for as long as this gateway is selected.
     provisioned: Option<Provisioned>,
@@ -46,26 +46,19 @@ static ACTIVATION_LOCK: std::sync::LazyLock<Mutex<()>> =
 
 /// Where RPC should currently go.
 ///
-/// The in-process core unless another gateway is active: at launch, after a
-/// failed activation, and once the desktop gateway is activated again.
-///
-/// # Errors
-///
-/// The in-process core is selected and the shell does not hold its listener.
-pub async fn current(
-    desktop: &crate::core_process::CoreProcessHandle,
-) -> Result<ActiveGateway, String> {
+/// Falls back to the in-process core when nothing has been activated — which is
+/// the state at launch, and the state after a failed activation. There is
+/// always a working answer, because the core in this process is always
+/// reachable.
+pub async fn current(desktop: &crate::core_process::CoreProcessHandle) -> ActiveGateway {
     if let Some(active) = STATE.lock().await.active.clone() {
-        return Ok(active);
+        return active;
     }
-    let endpoint = desktop
-        .rpc_endpoint()
-        .ok_or_else(|| crate::core_process::CORE_NOT_RUNNING.to_owned())?;
-    Ok(ActiveGateway {
+    ActiveGateway {
         id: DESKTOP_ID.to_owned(),
-        rpc_url: endpoint.url,
-        token: Some(endpoint.token),
-    })
+        rpc_url: desktop.rpc_url(),
+        token: Some(desktop.rpc_token().to_owned()),
+    }
 }
 
 /// The active gateway's id, without resolving its endpoint.
@@ -191,7 +184,7 @@ pub async fn activate(
     let previous = {
         let mut state = STATE.lock().await;
         let previous = state.provisioned.take();
-        state.active = (!matches!(gateway.spec, GatewaySpec::Desktop)).then(|| active.clone());
+        state.active = Some(active.clone());
         state.provisioned = provisioned;
         state.status = Some(GatewayStatus::Connected {
             endpoint: crate::core_rpc::redact_url_for_log(&active.rpc_url),
