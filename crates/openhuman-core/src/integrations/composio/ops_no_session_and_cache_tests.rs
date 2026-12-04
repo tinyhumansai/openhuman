@@ -335,6 +335,60 @@ async fn composio_list_connections_drops_the_module_route_once_signed_out() {
     );
 }
 
+#[cfg(feature = "modules")]
+#[tokio::test]
+async fn a_call_keeps_its_route_until_it_returns() {
+    use crate::integrations::composio::types::ComposioConnectionsResponse;
+    use crate::modules::connectors::proxy;
+    use std::time::Duration;
+    use tinyconnectors_bus::names::methods;
+
+    let _serialised = module_guard().await;
+    let backend = |id: &'static str| {
+        Router::new().route(
+            "/agent-integrations/composio/connections",
+            get(move || async move {
+                Json(json!({
+                    "success": true,
+                    "data": {"connections": [{"id": id, "toolkit": "gmail", "status": "ACTIVE"}]}
+                }))
+            }),
+        )
+    };
+    let alpha_tmp = tempfile::tempdir().unwrap();
+    let alpha = config_with_backend(&alpha_tmp, start_mock_backend(backend("alpha")).await).await;
+    let beta_tmp = tempfile::tempdir().unwrap();
+    let beta = config_with_backend(&beta_tmp, start_mock_backend(backend("beta")).await).await;
+
+    let held = proxy(&alpha).await.expect("alpha is routed");
+    let mut other_route = tokio::spawn(async move {
+        let proxy = proxy(&beta).await?;
+        proxy
+            .call::<ComposioConnectionsResponse>(methods::LIST_CONNECTIONS, ())
+            .await
+            .map_err(|error| error.to_string())
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(500), &mut other_route)
+            .await
+            .is_err(),
+        "a call on another route waits for the one in flight"
+    );
+
+    let listed: ComposioConnectionsResponse = held
+        .call(methods::LIST_CONNECTIONS, ())
+        .await
+        .expect("alpha lists");
+    assert_eq!(listed.connections[0].id, "alpha");
+    drop(held);
+
+    let listed = other_route
+        .await
+        .expect("the beta call completes")
+        .expect("beta lists");
+    assert_eq!(listed.connections[0].id, "beta");
+}
+
 #[tokio::test]
 async fn composio_authorize_clears_pending_meta_connection_before_handoff() {
     let _serialised = module_guard().await;
