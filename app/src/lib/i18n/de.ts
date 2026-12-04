@@ -1726,6 +1726,14 @@ const messages: TranslationMap = {
     'Wähle unten eine Methode: schreibe dem verwalteten OpenHuman-Bot, um ihn zu verknüpfen, oder füge deinen eigenen Bot-Token von @BotFather ein.',
   'channels.connectHelp.slackNote':
     'Du suchst Slack? Slack wird als App unter Verbindungen → OAuth verbunden, nicht als Messaging-Kanal hier.',
+  'channels.yuanbao.allowAnyone': 'Jeder darf dem Bot schreiben',
+  'channels.yuanbao.allowAnyoneHint':
+    'Jeder, der den Bot findet, kann mit deinem Agenten sprechen.',
+  'channels.yuanbao.allowedUsers': 'Erlaubte Yuanbao-Benutzer-IDs',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'Durch Kommas getrennte Yuanbao-Benutzer-IDs, die dem Bot schreiben dürfen',
+  'channels.yuanbao.allowedUsersRequired':
+    'Füge mindestens eine Yuanbao-Benutzer-ID hinzu oder erlaube allen, dem Bot zu schreiben',
   'channels.yuanbao.connect': 'Verbinden',
   'channels.yuanbao.connecting': 'Verbinde…',
   'channels.yuanbao.fieldRequired': '{field} ist erforderlich',

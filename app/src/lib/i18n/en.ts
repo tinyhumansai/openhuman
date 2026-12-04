@@ -1950,6 +1950,13 @@ const en: TranslationMap = {
     'Looking for Slack? Slack connects as an app under Connections → OAuth, not as a messaging channel here.',
 
   // Web
+  'channels.yuanbao.allowAnyone': 'Let anyone message the bot',
+  'channels.yuanbao.allowAnyoneHint': 'Anyone who finds the bot can talk to your agent.',
+  'channels.yuanbao.allowedUsers': 'Allowed Yuanbao user IDs',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'Comma-separated Yuanbao user IDs that may message the bot',
+  'channels.yuanbao.allowedUsersRequired':
+    'Add at least one Yuanbao user ID, or let anyone message the bot',
   'channels.yuanbao.connect': 'Connect',
   'channels.yuanbao.connecting': 'Connecting…',
   'channels.yuanbao.fieldRequired': '{field} is required',
