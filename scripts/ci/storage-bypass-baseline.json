@@ -1,104 +1,6 @@
 [
   {
     "rule": "json-write",
-    "path": "crates/openhuman-core/src/artifacts/tools/document.rs",
-    "line": 324,
-    "text": "if let Err(err) = tokio::fs::write(&output_path, &bytes).await {",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/artifacts/tools/presentation.rs",
-    "line": 403,
-    "text": "if let Err(err) = tokio::fs::write(&output_path, &bytes).await {",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/attachments/legacy.rs",
-    "line": 143,
-    "text": "let mut file = tokio::fs::OpenOptions::new()",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/attachments/mod.rs",
-    "line": 315,
-    "text": "let mut file = tokio::fs::OpenOptions::new()",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/attachments/provider_cache.rs",
-    "line": 167,
-    "text": "let mut file = tokio::fs::OpenOptions::new()",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/attachments/provider_source.rs",
-    "line": 232,
-    "text": "let mut file = tokio::fs::OpenOptions::new()",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/attachments/secure_open.rs",
-    "line": 20,
-    "text": "let filesystem_root = std::fs::OpenOptions::new()",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/config/ops/ui.rs",
-    "line": 260,
-    "text": "std::fs::write(&flag_path, \"\")",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/config/schema/load/atomic_commit.rs",
-    "line": 166,
-    "text": "} else if fs::write(backup_path, as_upgraded).await.is_err() {",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/config/schema/load/source/file.rs",
-    "line": 91,
-    "text": "let mut temp_file = OpenOptions::new()",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/config/schema/load_user_state.rs",
-    "line": 175,
-    "text": "let mut temp_file = std::fs::OpenOptions::new()",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/config/workspace/ops.rs",
-    "line": 39,
-    "text": "std::fs::write(&path, contents)",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/config/workspace/rpc.rs",
-    "line": 154,
-    "text": "std::fs::write(&path, contents).map_err(|e| {",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
-    "path": "crates/openhuman-core/src/config/workspace/rpc.rs",
-    "line": 190,
-    "text": "std::fs::write(&path, default_contents).map_err(|e| {",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
     "path": "crates/openhuman-core/src/agent/cli/debug/dump_writer.rs",
     "line": 48,
     "text": "std::fs::write(&prompt_path, &dumped.text)",
@@ -134,8 +36,99 @@
   },
   {
     "rule": "json-write",
+    "path": "crates/openhuman-core/src/artifacts/tools/document.rs",
+    "line": 324,
+    "text": "if let Err(err) = tokio::fs::write(&output_path, &bytes).await {",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
+    "path": "crates/openhuman-core/src/artifacts/tools/presentation.rs",
+    "line": 403,
+    "text": "if let Err(err) = tokio::fs::write(&output_path, &bytes).await {",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
+    "path": "crates/openhuman-core/src/attachments/legacy.rs",
+    "line": 143,
+    "text": "let mut file = tokio::fs::OpenOptions::new()",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
+    "path": "crates/openhuman-core/src/attachments/mod.rs",
+    "line": 355,
+    "text": "let mut file = tokio::fs::OpenOptions::new()",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
+    "path": "crates/openhuman-core/src/attachments/provider_cache.rs",
+    "line": 123,
+    "text": "let mut file = tokio::fs::OpenOptions::new()",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
+    "path": "crates/openhuman-core/src/attachments/provider_source.rs",
+    "line": 260,
+    "text": "let mut file = tokio::fs::OpenOptions::new()",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
+    "path": "crates/openhuman-core/src/attachments/secure_open.rs",
+    "line": 20,
+    "text": "let filesystem_root = std::fs::OpenOptions::new()",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
+    "path": "crates/openhuman-core/src/config/ops/ui.rs",
+    "line": 260,
+    "text": "std::fs::write(&flag_path, \"\")",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
+    "path": "crates/openhuman-core/src/config/schema/load/source/file.rs",
+    "line": 140,
+    "text": "let mut temp_file = OpenOptions::new()",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
+    "path": "crates/openhuman-core/src/config/schema/load_user_state.rs",
+    "line": 175,
+    "text": "let mut temp_file = std::fs::OpenOptions::new()",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
+    "path": "crates/openhuman-core/src/config/workspace/ops.rs",
+    "line": 39,
+    "text": "std::fs::write(&path, contents)",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
+    "path": "crates/openhuman-core/src/config/workspace/rpc.rs",
+    "line": 154,
+    "text": "std::fs::write(&path, contents).map_err(|e| {",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
+    "path": "crates/openhuman-core/src/config/workspace/rpc.rs",
+    "line": 190,
+    "text": "std::fs::write(&path, default_contents).map_err(|e| {",
+    "occurrence": 1
+  },
+  {
+    "rule": "json-write",
     "path": "crates/openhuman-core/src/core/observability/progress_tracing/export.rs",
-    "line": 85,
+    "line": 54,
     "text": "let opened = std::fs::OpenOptions::new()",
     "occurrence": 1
   },
@@ -156,7 +149,7 @@
   {
     "rule": "json-write",
     "path": "crates/openhuman-core/src/flows/http_credentials.rs",
-    "line": 430,
+    "line": 435,
     "text": "fs::write(&tmp_path, &json)",
     "occurrence": 1
   },
@@ -198,21 +191,21 @@
   {
     "rule": "json-write",
     "path": "crates/openhuman-core/src/platform/update/core.rs",
-    "line": 192,
+    "line": 194,
     "text": "let mut out = std::fs::File::create(&tmp_path)",
     "occurrence": 1
   },
   {
     "rule": "json-write",
     "path": "crates/openhuman-core/src/platform/update/core.rs",
-    "line": 219,
+    "line": 221,
     "text": "let mut out = std::fs::File::create(&tmp_path)",
     "occurrence": 2
   },
   {
     "rule": "json-write",
     "path": "crates/openhuman-core/src/platform/update/core.rs",
-    "line": 516,
+    "line": 527,
     "text": "let mut file = std::fs::File::create(&tmp_path)",
     "occurrence": 1
   },
@@ -226,28 +219,28 @@
   {
     "rule": "json-write",
     "path": "crates/openhuman-core/src/prompts/workspace_files.rs",
-    "line": 91,
+    "line": 100,
     "text": "if let Err(e) = std::fs::write(&path, default_content) {",
     "occurrence": 1
   },
   {
     "rule": "json-write",
     "path": "crates/openhuman-core/src/prompts/workspace_files.rs",
-    "line": 101,
+    "line": 110,
     "text": "let _ = std::fs::write(&hash_path, &current_hash);",
     "occurrence": 1
   },
   {
     "rule": "json-write",
     "path": "crates/openhuman-core/src/security/secret_storage/file_store.rs",
-    "line": 99,
+    "line": 105,
     "text": "let mut options = OpenOptions::new();",
     "occurrence": 1
   },
   {
     "rule": "json-write",
     "path": "crates/openhuman-core/src/security/secret_storage/file_store.rs",
-    "line": 392,
+    "line": 421,
     "text": "match OpenOptions::new()",
     "occurrence": 1
   },
