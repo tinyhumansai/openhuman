@@ -257,7 +257,7 @@ case "$ARCH" in
 esac
 VERSION=<version>   # the release you want, from the Releases page
 curl -fsSL "https://github.com/tinyhumansai/openhuman/releases/download/v${VERSION}/openhuman-core-${VERSION}-${TARGET}.tar.gz" \
-  | tar -xz -C /usr/local/bin
+  | tar --no-same-owner -xz -C /usr/local/bin
 openhuman-core --version
 ```
 
