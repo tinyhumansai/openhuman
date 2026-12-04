@@ -78,6 +78,9 @@ export async function restartCoreProcess(): Promise<void> {
   }
   console.debug('[core] restartCoreProcess: invoking restart_core_process');
   await invoke<void>('restart_core_process');
+  // The Tauri shell mints a fresh `OPENHUMAN_CORE_TOKEN` for the new core
+  // process. Drop the cached bearer so token-bearing long-lived consumers
+  // (e.g. webhook SSE per #1922) reconnect with the new value.
   clearCoreRpcTokenCache();
   console.debug('[core] restartCoreProcess: done');
 }
