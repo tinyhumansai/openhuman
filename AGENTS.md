@@ -58,9 +58,9 @@ the root tests keep reaching into the core.
   `crates/openhuman-app/src/core_process.rs` (`openhuman_rpc::host::desktop`).
   The shell owns the core's loopback listener for the life of the app; the
   RPC endpoint (`core_rpc_endpoint`: URL and per-launch bearer) is published
-  only while that listener is held.
-- `OPENHUMAN_CORE_REUSE_EXISTING=1` connects the shell to an external core for
-  debugging.
+  only while that listener is held. The exception is
+  `OPENHUMAN_CORE_REUSE_EXISTING=1`, a debug mode that attaches to an external
+  core's port the shell does not hold.
 
 ## Common commands
 
