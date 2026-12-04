@@ -159,9 +159,17 @@ impl WebIngress {
     /// message is a yes/no reply, route it to the gate instead of starting a
     /// turn.
     fn approval_reply(&self, request: &TurnRequest<QueuedPayload>) -> IngressDecision {
-        let Some(gate) = crate::security::approval::ApprovalGate::try_global() else {
-            return IngressDecision::Continue;
-        };
+        match crate::security::approval::ApprovalGate::try_global() {
+            Some(gate) => self.approval_reply_to(&gate, request),
+            None => IngressDecision::Continue,
+        }
+    }
+
+    fn approval_reply_to(
+        &self,
+        gate: &crate::security::approval::ApprovalGate,
+        request: &TurnRequest<QueuedPayload>,
+    ) -> IngressDecision {
         let pending = gate.pending_requests_for_thread(&request.thread_id);
         if pending.is_empty() {
             return IngressDecision::Continue;
