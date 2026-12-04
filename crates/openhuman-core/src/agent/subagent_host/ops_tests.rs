@@ -320,6 +320,8 @@ fn gate(parent: Option<&AgentDefinition>, child: &AgentDefinition) -> Result<(),
     super::runner::tier_gate_decision(parent, child, "parent-agent", "task-1")
 }
 
+#[path = "ops_tests_hook_gate_tests.rs"]
+mod hook_gate_tests;
 #[path = "ops_tests_model_resolution_tests.rs"]
 mod model_resolution_tests;
 #[path = "ops_tests_nested_stack_tests.rs"]
