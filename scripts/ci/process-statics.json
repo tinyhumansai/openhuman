@@ -490,6 +490,16 @@
     "verification": "modules/wallet_host_tests.rs: x402_rpc_permit_is_active_only_while_its_future_runs"
   },
   {
+    "file": "crates/openhuman-core/src/profiles/turn_gate.rs",
+    "scope": "",
+    "name": "GATES",
+    "type": "OnceLock<Mutex<HashMap<String,Arc<Gate>>>>",
+    "count": 1,
+    "category": "B",
+    "reason": "Each entry is keyed by profile id and holds that profile's turn lock and a count of its queued turns; no turn or tenant data is stored, and a profile's count never affects another profile.",
+    "verification": "profiles/turn_gate_tests.rs: a_full_queue_refuses_the_next_turn_and_frees_places_as_turns_leave"
+  },
+  {
     "file": "crates/openhuman-core/src/prompts/section_renderers.rs",
     "scope": "",
     "name": "EMPTY_INTEGRATIONS",
