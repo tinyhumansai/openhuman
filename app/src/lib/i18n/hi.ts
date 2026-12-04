@@ -1680,6 +1680,14 @@ const messages: TranslationMap = {
     'नीचे एक तरीका चुनें: लिंक करने के लिए मैनेज्ड OpenHuman बॉट को मैसेज करें, या @BotFather से अपना खुद का बॉट टोकन पेस्ट करें।',
   'channels.connectHelp.slackNote':
     'Slack ढूँढ रहे हैं? Slack यहाँ मैसेजिंग चैनल के रूप में नहीं, बल्कि कनेक्शन → OAuth में एक ऐप के रूप में कनेक्ट होता है।',
+  'channels.yuanbao.allowAnyone': 'किसी को भी बॉट को संदेश भेजने दें',
+  'channels.yuanbao.allowAnyoneHint':
+    'बॉट को ढूँढने वाला कोई भी व्यक्ति आपके एजेंट से बात कर सकता है।',
+  'channels.yuanbao.allowedUsers': 'अनुमत Yuanbao उपयोगकर्ता ID',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'अल्पविराम से अलग Yuanbao उपयोगकर्ता ID जो बॉट को संदेश भेज सकते हैं',
+  'channels.yuanbao.allowedUsersRequired':
+    'कम से कम एक Yuanbao उपयोगकर्ता ID जोड़ें, या किसी को भी बॉट को संदेश भेजने दें',
   'channels.yuanbao.connect': 'कनेक्ट करें',
   'channels.yuanbao.connecting': 'कनेक्ट हो रहा है…',
   'channels.yuanbao.fieldRequired': '{field} आवश्यक है',

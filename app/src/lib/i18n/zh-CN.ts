@@ -1575,6 +1575,11 @@ const messages: TranslationMap = {
     '在下方选择一种方式：给托管的 OpenHuman 机器人发消息以完成关联，或粘贴你在 @BotFather 获取的机器人令牌。',
   'channels.connectHelp.slackNote':
     '在找 Slack？Slack 是在 连接 → OAuth 中作为应用连接的，而不是这里的消息渠道。',
+  'channels.yuanbao.allowAnyone': '允许任何人给机器人发消息',
+  'channels.yuanbao.allowAnyoneHint': '任何找到该机器人的人都可以与你的智能体对话。',
+  'channels.yuanbao.allowedUsers': '允许的元宝用户 ID',
+  'channels.yuanbao.allowedUsersPlaceholder': '可以给机器人发消息的元宝用户 ID，用逗号分隔',
+  'channels.yuanbao.allowedUsersRequired': '请至少添加一个元宝用户 ID，或允许任何人给机器人发消息',
   'channels.yuanbao.connect': '连接',
   'channels.yuanbao.connecting': '连接中…',
   'channels.yuanbao.fieldRequired': '{field} 不能为空',

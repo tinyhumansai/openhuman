@@ -48,6 +48,16 @@ impl ChannelSessionController {
         state.paused = true;
     }
 
+    fn restart(&self) {
+        let mut state = self
+            .0
+            .session
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        state.token.cancel();
+        state.token = CancellationToken::new();
+    }
+
     fn resume(&self) {
         let resumed = {
             let mut state = self
@@ -99,6 +109,11 @@ pub(crate) fn invalidate_channel_session() {
 /// Resume channel listeners after a credential has been successfully installed.
 pub(crate) fn resume_channel_service() {
     SESSION.resume();
+}
+
+/// Stop the running listener generation so a fresh one loads the saved channel config.
+pub(crate) fn restart_channel_service() {
+    SESSION.restart();
 }
 
 fn spawn_channel_service_with<F, Fut>(

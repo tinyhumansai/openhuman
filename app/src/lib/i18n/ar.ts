@@ -1647,6 +1647,13 @@ const messages: TranslationMap = {
     'اختر طريقة أدناه: راسل بوت OpenHuman المُدار لربطه، أو الصق رمز البوت الخاص بك من @BotFather.',
   'channels.connectHelp.slackNote':
     'تبحث عن Slack؟ يتصل Slack كتطبيق من خلال الاتصالات → OAuth، وليس كقناة مراسلة هنا.',
+  'channels.yuanbao.allowAnyone': 'السماح لأي شخص بمراسلة البوت',
+  'channels.yuanbao.allowAnyoneHint': 'يمكن لأي شخص يعثر على البوت التحدث إلى وكيلك.',
+  'channels.yuanbao.allowedUsers': 'معرّفات مستخدمي Yuanbao المسموح بها',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'معرّفات مستخدمي Yuanbao مفصولة بفواصل يُسمح لها بمراسلة البوت',
+  'channels.yuanbao.allowedUsersRequired':
+    'أضف معرّف مستخدم Yuanbao واحدًا على الأقل، أو اسمح لأي شخص بمراسلة البوت',
   'channels.yuanbao.connect': 'اتصال',
   'channels.yuanbao.connecting': 'جارٍ الاتصال…',
   'channels.yuanbao.fieldRequired': '{field} مطلوب',

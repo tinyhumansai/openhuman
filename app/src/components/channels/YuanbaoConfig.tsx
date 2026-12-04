@@ -10,7 +10,11 @@ import {
   upsertChannelConnection,
 } from '../../store/channelConnectionsSlice';
 import { useAppDispatch, useAppSelector } from '../../store/hooks';
-import type { ChannelConnectionStatus, ChannelDefinition } from '../../types/channels';
+import type {
+  ChannelConnectionStatus,
+  ChannelDefinition,
+  FieldRequirement,
+} from '../../types/channels';
 import { restartCoreProcess } from '../../utils/tauriCommands/core';
 import { Spinner } from '../ui';
 import Button from '../ui/Button';
@@ -32,6 +36,8 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
   const [fieldValues, setFieldValues] = useState<Record<string, string>>({
     app_key: '',
     app_secret: '',
+    allowed_users: '',
+    allow_anyone: 'false',
   });
   // Per-field inline validation errors, keyed by field.key.
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
@@ -48,6 +54,23 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
   }, []);
 
   const spec = definition.auth_modes[0];
+
+  const accessFields: FieldRequirement[] = [
+    {
+      key: 'allowed_users',
+      label: t('channels.yuanbao.allowedUsers'),
+      field_type: 'string',
+      required: fieldValues.allow_anyone !== 'true',
+      placeholder: t('channels.yuanbao.allowedUsersPlaceholder'),
+    },
+    {
+      key: 'allow_anyone',
+      label: t('channels.yuanbao.allowAnyone'),
+      field_type: 'boolean',
+      required: false,
+      placeholder: t('channels.yuanbao.allowAnyoneHint'),
+    },
+  ];
 
   // On mount, reset any stale 'connecting' state persisted from a previous session.
   useEffect(() => {
@@ -81,6 +104,15 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
         errors[field.key] = t('channels.yuanbao.fieldRequired').replace('{field}', field.label);
       }
     }
+    const allowAnyone = fieldValues.allow_anyone === 'true';
+    const allowedUsers = (fieldValues.allowed_users ?? '')
+      .split(/[,，\n]/)
+      .map(entry => entry.trim())
+      .filter(Boolean)
+      .join(',');
+    if (!allowAnyone && !allowedUsers) {
+      errors.allowed_users = t('channels.yuanbao.allowedUsersRequired');
+    }
     if (Object.keys(errors).length > 0) {
       log('handleConnect validation failed: %o', errors);
       setFieldErrors(errors);
@@ -100,6 +132,8 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
       const val = fieldValues[field.key]?.trim() ?? '';
       if (val) credentials[field.key] = val;
     }
+    credentials.dm_access = allowAnyone ? 'open' : 'allowlist';
+    if (allowedUsers) credentials.allowed_users = allowedUsers;
     log('dispatched connecting, credential keys=%o', Object.keys(credentials));
 
     void (async () => {
@@ -234,7 +268,7 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
 
         {spec.fields.length > 0 && (
           <div className="mt-3 space-y-2">
-            {spec.fields.map(field => {
+            {[...spec.fields, ...accessFields].map(field => {
               return (
                 <div key={field.key}>
                   <ChannelFieldInput

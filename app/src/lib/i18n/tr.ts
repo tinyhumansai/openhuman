@@ -1705,6 +1705,13 @@ const messages: TranslationMap = {
     "Aşağıdan bir yöntem seçin: bağlamak için yönetilen OpenHuman botuna mesaj gönderin veya @BotFather'dan aldığınız kendi bot token'ınızı yapıştırın.",
   'channels.connectHelp.slackNote':
     "Slack'i mi arıyorsunuz? Slack burada bir mesajlaşma kanalı olarak değil, Bağlantılar → OAuth altında bir uygulama olarak bağlanır.",
+  'channels.yuanbao.allowAnyone': 'Herkesin bota mesaj göndermesine izin ver',
+  'channels.yuanbao.allowAnyoneHint': 'Botu bulan herkes ajanınızla konuşabilir.',
+  'channels.yuanbao.allowedUsers': 'İzin verilen Yuanbao kullanıcı kimlikleri',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'Bota mesaj gönderebilecek, virgülle ayrılmış Yuanbao kullanıcı kimlikleri',
+  'channels.yuanbao.allowedUsersRequired':
+    'En az bir Yuanbao kullanıcı kimliği ekleyin veya herkesin bota mesaj göndermesine izin verin',
   'channels.yuanbao.connect': 'Bağlan',
   'channels.yuanbao.connecting': 'Bağlanıyor…',
   'channels.yuanbao.fieldRequired': '{field} gerekli',
