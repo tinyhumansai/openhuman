@@ -1116,3 +1116,40 @@ fn a_shell_held_fallback_listener_means_no_foreign_owner() {
         assert!(owner.is_none());
     });
 }
+
+#[test]
+fn publishing_after_shutdown_began_is_an_error() {
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let handle = CoreProcessHandle::new(free_port());
+        handle
+            .closed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let result = handle.publish(super::Binding {
+            port: 1,
+            listener: None,
+        });
+        assert!(result.is_err());
+        assert_eq!(handle.rpc_endpoint(), None);
+    });
+}
+
+#[test]
+fn shutdown_waits_for_the_task_lock_before_closing_the_handle() {
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let handle = CoreProcessHandle::new(free_port());
+        let guard = handle.task.lock().await;
+        let terminate = tokio::spawn({
+            let handle = handle.clone();
+            async move { handle.send_terminate_signal().await }
+        });
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!handle.closed.load(std::sync::atomic::Ordering::SeqCst));
+        drop(guard);
+        terminate.await.expect("terminate");
+        assert!(handle.closed.load(std::sync::atomic::Ordering::SeqCst));
+    });
+}

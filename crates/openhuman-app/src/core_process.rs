@@ -210,12 +210,10 @@ impl CoreProcessHandle {
                         "[core] OPENHUMAN_CORE_REUSE_EXISTING=1 — attaching to whatever is listening on port {} without identification",
                         self.preferred_port
                     );
-                    self.ensure_open()?;
-                    self.publish(Binding {
+                    return self.publish(Binding {
                         port: self.preferred_port,
                         listener: None,
                     });
-                    return Ok(());
                 }
                 self.bind_listener().await?
             }
@@ -327,7 +325,7 @@ impl CoreProcessHandle {
         self.publish(Binding {
             port,
             listener: Some(Arc::clone(&listener)),
-        });
+        })?;
         Ok((listener, port))
     }
 
@@ -338,10 +336,10 @@ impl CoreProcessHandle {
         Ok(())
     }
 
-    fn publish(&self, binding: Binding) {
+    fn publish(&self, binding: Binding) -> Result<(), String> {
         let mut slot = self.binding.write();
         if self.closed.load(Ordering::SeqCst) {
-            return;
+            return Err("core is shutting down".into());
         }
         let url = rpc_url_for(binding.port);
         log::info!("[core] rpc endpoint is {url}");
@@ -350,6 +348,7 @@ impl CoreProcessHandle {
             token: self.rpc_token.to_string(),
         });
         *slot = Some(binding);
+        Ok(())
     }
 
     fn release_listener(&self) {
@@ -619,7 +618,10 @@ impl CoreProcessHandle {
     /// bounded moment to drain, abort what is left, then release the listener
     /// and withdraw the endpoint. The handle cannot start a core afterwards.
     pub async fn send_terminate_signal(&self) {
-        self.closed.store(true, Ordering::SeqCst);
+        {
+            let _task = self.task.lock().await;
+            self.closed.store(true, Ordering::SeqCst);
+        }
         self.cancel_shutdown_token(" on app shutdown").await;
         self.drain_task_briefly().await;
         self.abort_task(" on app shutdown", false).await;
