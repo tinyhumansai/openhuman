@@ -142,9 +142,16 @@ async fn run(config: &Config, source: &MemorySourceConfig) -> std::result::Resul
         .await
         .engine()
         .map_err(|error| SyncError::Invalid(error.to_string()))?;
+    let anchor = reader_anchor(config, source.kind);
+    tracing::debug!(
+        id = %source.id,
+        kind = ?source.kind,
+        anchor = %anchor.display(),
+        "[memory:sources] reading source"
+    );
     let collected = module::read_source(
         &registered(source),
-        &reader_anchor(config, source.kind),
+        &anchor,
         &crate::modules::memory_converter::converter(config),
     )
     .await?;
