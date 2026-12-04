@@ -21,6 +21,9 @@ const MAX_RUNTIMES: usize = 8;
 /// Open hosted outputs one TinyChannels runtime accepts.
 const MAX_TURNS_PER_RUNTIME: usize = 16;
 
+const STOP_ATTEMPTS: usize = 5;
+const STOP_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+
 static RUNTIME_BUDGET: LazyLock<Arc<Semaphore>> =
     LazyLock::new(|| Arc::new(Semaphore::new(MAX_RUNTIMES)));
 
@@ -38,16 +41,28 @@ struct SharedRuntime {
 
 impl Drop for SharedRuntime {
     fn drop(&mut self) {
-        let budget = self.budget.take();
+        let Some(budget) = self.budget.take() else {
+            return;
+        };
         let Ok(handle) = tokio::runtime::Handle::try_current() else {
+            budget.forget();
             return;
         };
         let lease = self.lease.clone();
         handle.spawn(async move {
-            if let Err(error) = lease.close().await {
-                tracing::debug!(?error, "[channels::relay] shared runtime stop is pending");
+            for _ in 0..STOP_ATTEMPTS {
+                match lease.close().await {
+                    Ok(()) => {
+                        drop(budget);
+                        return;
+                    }
+                    Err(error) => {
+                        tracing::debug!(?error, "[channels::relay] shared runtime stop is pending");
+                        tokio::time::sleep(STOP_RETRY_DELAY).await;
+                    }
+                }
             }
-            drop(budget);
+            budget.forget();
         });
     }
 }
