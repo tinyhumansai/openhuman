@@ -2182,6 +2182,8 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': '仍然启用',
   'flows.enableApproval.granting': '正在批准…',
   'flows.enableApproval.error': '无法保存批准，请重试。',
+  'flows.enableApproval.changed':
+    '该工作流在您审阅后已被修改，因此未批准或启用任何内容。请重新审阅。',
   'flows.enableApproval.blockedHint': '已被您的代理访问设置阻止。',
   'flows.enableApproval.dynamicHint': '在工作流运行时决定；如有需要会再询问您。',
   'flows.enableApproval.agentHint': '此 AI 步骤可能会为其自身操作另行请求许可。',

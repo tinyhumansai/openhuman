@@ -1483,7 +1483,7 @@ function FlowEditor({
             <FlowPreauthorizationOverlay
               entries={preauth.pending.manifest.entries}
               busy={preauth.busy}
-              errorMsg={preauth.errorKey ? t('flows.enableApproval.error') : null}
+              errorMsg={preauth.errorKey ? t(preauth.errorKey) : null}
               onApproveAll={() => void preauth.approveAll()}
               onDeny={() => void preauth.deny()}
             />
