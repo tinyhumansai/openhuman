@@ -45,6 +45,8 @@ struct Owners {
     terminal_driver_task_order: VecDeque<String>,
     driver_cancel_reasons: HashMap<String, String>,
     deleting_threads: HashMap<DriverThreadScope, ThreadDeletionFence>,
+    agent_by_id: HashMap<String, String>,
+    agent_order: VecDeque<String>,
 }
 
 #[derive(Clone, Debug, Hash, PartialEq, Eq)]
@@ -337,13 +339,42 @@ pub(crate) fn driver_tasks_for_parent(
         .collect()
 }
 
-/// Note the calling task's profile as an owner of each id. A no-op outside a
-/// profile (the desktop, embedded agents).
+/// Note the calling task's owner for each id: its profile, or outside a
+/// profile the embedded agent it acts for. A no-op for the host's own
+/// orchestrator.
 pub(crate) fn note(ctx: &crate::core::runtime::DispatchCtx, ids: &[&str]) {
-    let Ok(Some(profile)) = ctx.tenant().map(|t| t.profile) else {
+    let Ok(tenant) = ctx.tenant() else {
         return;
     };
-    note_profile(ids, &profile);
+    match (tenant.profile, tenant.agent) {
+        (Some(profile), _) => note_profile(ids, &profile),
+        (None, Some(agent)) => note_agent(ids, &agent),
+        (None, None) => {}
+    }
+}
+
+/// Note embedded agent `agent` as the owner of each id.
+fn note_agent(ids: &[&str], agent: &str) {
+    let mut st = owners();
+    for id in ids {
+        if st
+            .agent_by_id
+            .insert((*id).to_string(), agent.to_string())
+            .is_none()
+        {
+            st.agent_order.push_back((*id).to_string());
+        }
+    }
+    while st.agent_order.len() > OWNERS_CAP {
+        if let Some(oldest) = st.agent_order.pop_front() {
+            st.agent_by_id.remove(&oldest);
+        }
+    }
+}
+
+/// The embedded agent noted as the owner of `id`, if any.
+pub(crate) fn agent_of(id: &str) -> Option<String> {
+    owners().agent_by_id.get(id).cloned()
 }
 
 /// Note `profile` as an owner of each id.
