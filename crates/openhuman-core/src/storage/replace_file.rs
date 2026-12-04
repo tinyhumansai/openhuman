@@ -1,8 +1,17 @@
+use std::io::Write;
 use std::path::Path;
 
-/// Replace `path` with `bytes`: the bytes go to a new file beside it that is
-/// then renamed over it, so a link at `path` is replaced, not written through.
+/// Replace `path` with `bytes`: the bytes go to a new file created beside it
+/// that is then renamed over it, so a link at `path` is replaced, not written
+/// through.
 pub fn replace_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    tinystoragedrivers_document::fsio::write_atomic(path, bytes)
-        .map_err(|error| std::io::Error::other(error.to_string()))
+    let dir = match path.parent() {
+        Some(dir) if !dir.as_os_str().is_empty() => dir,
+        _ => Path::new("."),
+    };
+    let mut staged = tempfile::NamedTempFile::new_in(dir)?;
+    staged.write_all(bytes)?;
+    staged.as_file().sync_all()?;
+    staged.persist(path).map_err(|error| error.error)?;
+    Ok(())
 }
