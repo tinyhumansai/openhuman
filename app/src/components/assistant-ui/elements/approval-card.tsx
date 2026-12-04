@@ -109,6 +109,7 @@ export function ApprovalCard({
       </div>
 
       <div
+        tabIndex={0}
         className={cn(
           field,
           'text-muted-foreground max-h-48 overflow-auto rounded-xl px-3.5 py-2.5 font-mono text-xs break-all whitespace-pre-wrap'

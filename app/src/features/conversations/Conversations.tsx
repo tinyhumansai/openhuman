@@ -2181,7 +2181,9 @@ const Conversations = ({
             ariaLabel={t('chat.flowApproval.title')}
             title={t('chat.flowApproval.title')}
             subtitle={request.summary || t('chat.flowApproval.fallback')}
-            command={formatApprovalArgs(request.args_redacted)}
+            command={[request.flow_id, formatApprovalArgs(request.args_redacted)]
+              .filter(Boolean)
+              .join('\n')}
             toolName={request.tool_name}
             alwaysDecision="approve_always_for_flow"
             alwaysHint={t('chat.flowApproval.approveAlwaysHint')}
