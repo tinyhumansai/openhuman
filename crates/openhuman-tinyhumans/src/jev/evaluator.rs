@@ -124,15 +124,16 @@ fn map_failure(failure: EvaluationFailure) -> RankError {
 impl JevEvaluator for TinyJevEvaluator {
     async fn evaluate(&self, request: &JevRequest) -> Result<JevDecision, RankError> {
         let egress = EgressDescriptor::inference("jev", request.model.clone(), true);
-        enforce_egress(&egress)
-            .await
-            .map_err(|error| RankError::backend(error.to_string()))?;
-        emit_external_transfer(None, egress);
-        let wire = Self::build(request);
-        let result = tokio::time::timeout(self.deadline, self.client.evaluate(&wire))
-            .await
-            .map_err(|_elapsed| RankError::Timeout)?
-            .map_err(map_failure)?;
+        let result = tokio::time::timeout(self.deadline, async {
+            enforce_egress(&egress)
+                .await
+                .map_err(|error| RankError::backend(error.to_string()))?;
+            emit_external_transfer(None, egress);
+            let wire = Self::build(request);
+            self.client.evaluate(&wire).await.map_err(map_failure)
+        })
+        .await
+        .map_err(|_elapsed| RankError::Timeout)??;
         let Some(Answer::Choice(choice)) = result.response.answers.get(TOOL_QUESTION) else {
             return Err(RankError::backend(
                 "response has no choice answer for `tool`",
