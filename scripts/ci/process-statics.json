@@ -400,6 +400,16 @@
     "verification": "modules/connectors_tests.rs: the_backend_route_is_unavailable_without_a_registered_target"
   },
   {
+    "file": "crates/openhuman-core/src/modules/connectors.rs",
+    "scope": "",
+    "name": "ROUTE",
+    "type": "tokio::sync::RwLock<Option<u64>>",
+    "count": 1,
+    "category": "A",
+    "reason": "Composio route fingerprint and the lock that holds a call on it until it returns: calls on one route run together, a different route waits for them. It holds a hash, never tenant data or a credential.",
+    "verification": "integrations/composio/ops_no_session_and_cache_tests.rs: a_call_keeps_its_route_until_it_returns"
+  },
+  {
     "file": "crates/openhuman-core/src/modules/ops.rs",
     "scope": "",
     "name": "LOGGED",
