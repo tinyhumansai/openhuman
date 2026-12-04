@@ -81,7 +81,7 @@ pub(crate) fn route_custom_entry_lookup(
 /// belongs to no agent (the operator's).
 pub(crate) fn flow_agent(ctx: &DispatchCtx) -> Option<String> {
     ctx.resolved()
-        .and_then(|core| core.session_agent().map(str::to_owned))
+        .and_then(|core| crate::core::runtime::Tenant::of(&core).agent)
 }
 
 /// Refuses an `agent_ref` naming an agent other than the one the flow
