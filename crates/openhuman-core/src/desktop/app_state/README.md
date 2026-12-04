@@ -42,7 +42,7 @@ The signed-in identity for prompts and Sentry is `credentials::identity::peek_cr
 
 - [`crates/openhuman-core/src/core/all.rs`](../../core/all.rs): registers `all_app_state_registered_controllers()`; the shell reaches them through `coreRpcClient` → `relay_http_rpc`.
 - [`crates/openhuman-core/src/core/runtime/bootstrap.rs`](../../core/runtime/bootstrap.rs): `latch_from_config` at runtime bootstrap.
-- [`crates/openhuman-core/src/agent/session_host/builder/factory.rs`](../../agent/session_host/builder/factory.rs): `load_stored_app_state` to read the saved tool selection (`crate::tools::ToolSelection`) for tool filtering.
+- [`crates/openhuman-core/src/agent/session_host/builder/factory/build_session.rs`](../../agent/session_host/builder/factory/build_session.rs): `crate::tools::ToolSelection::load` (in `tools/user_filter.rs`) calls `load_stored_app_state` to read the saved tool selection for tool filtering.
 - [`crates/openhuman-core/src/security/keyring_consent/ops.rs`](../../security/keyring_consent/ops.rs): persists the consent choice through `update_local_state`.
 
 ## Tests
