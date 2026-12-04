@@ -272,6 +272,10 @@ pub struct DesktopOptions {
     /// The per-launch bearer, handed over in memory. `None` keeps the
     /// env-or-file token.
     pub rpc_token: Option<Arc<String>>,
+    /// A bound loopback socket the caller holds for the life of the app. The
+    /// server accepts on a duplicate of it, so a restart never frees the port;
+    /// `host` and `port` are then unused.
+    pub listener: Option<Arc<std::net::TcpListener>>,
 }
 
 #[cfg(feature = "server")]
@@ -282,6 +286,7 @@ impl Default for DesktopOptions {
             port: None,
             socketio: true,
             rpc_token: None,
+            listener: None,
         }
     }
 }
@@ -295,6 +300,7 @@ impl std::fmt::Debug for DesktopOptions {
             .field("port", &self.port)
             .field("socketio", &self.socketio)
             .field("rpc_token", &self.rpc_token.as_ref().map(|_| "<redacted>"))
+            .field("listener", &self.listener)
             .finish()
     }
 }
@@ -331,24 +337,19 @@ pub fn desktop_builder(options: &DesktopOptions) -> RuntimeBuilder {
 /// Boot the embedded desktop core and serve it until `shutdown_token` is
 /// cancelled: [`desktop_builder`], connected, then [`serve_desktop`].
 ///
-/// With `listener` the server accepts on that socket, which the caller holds
-/// for as long as it publishes the endpoint; `options.host` and
-/// `options.port` are then unused.
-///
 /// # Errors
 ///
 /// The transport or runtime could not be built, or the listener failed.
 #[cfg(feature = "server")]
 pub async fn desktop(
     options: DesktopOptions,
-    listener: Option<Arc<std::net::TcpListener>>,
     shutdown_token: CancellationToken,
     ready_tx: tokio::sync::oneshot::Sender<EmbeddedReadySignal>,
 ) -> anyhow::Result<()> {
     log::debug!("[rpc:host] desktop options={options:?}");
     serve_desktop(
         desktop_builder(&options),
-        listener,
+        options.listener,
         shutdown_token,
         ready_tx,
     )
@@ -357,9 +358,9 @@ pub async fn desktop(
 
 /// Connect `builder` and serve it as the embedded desktop core: the session
 /// store installed, the runtime built, background services started, the
-/// handed `listener` adopted (or, without one, a listener bound, taking over a
-/// stale listener of our own on the preferred port, else falling back),
-/// `ready_tx` signalled with the port, and the server run until
+/// listener bound (the handed-in `listener`, else one bound on the preferred
+/// port, taking over a stale listener of our own or falling back),
+/// `ready_tx` signalled with the bound port, and the server run until
 /// `shutdown_token` is cancelled.
 ///
 /// # Errors
@@ -378,8 +379,13 @@ pub async fn serve_desktop(
         log::warn!("[rpc:host] desktop: TinyHumans connection failed: {error}");
         anyhow::Error::new(error)
     })?;
-    crate::server::shims::build_and_serve(builder, listener, Some(ready_tx), Some(shutdown_token))
-        .await
+    crate::server::shims::build_and_serve_on(
+        builder,
+        listener,
+        Some(ready_tx),
+        Some(shutdown_token),
+    )
+    .await
 }
 
 /// The terminal UI's builder: the `tui` preset (every domain, no transport,

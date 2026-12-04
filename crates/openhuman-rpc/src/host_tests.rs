@@ -61,6 +61,7 @@ fn desktop_builder_carries_bearer_listener_and_services() {
         port: Some(7799),
         socketio: false,
         rpc_token: Some(Arc::new("launch-bearer".into())),
+        listener: None,
     };
     let summary = desktop_builder(&options).into_embed().summary();
     assert_eq!(summary.host_kind, HostKind::TauriShell);
