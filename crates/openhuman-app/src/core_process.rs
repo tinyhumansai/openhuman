@@ -213,12 +213,17 @@ impl CoreProcessHandle {
         let options = openhuman_rpc::host::DesktopOptions {
             socketio: true,
             rpc_token: Some(self.rpc_token.clone()),
-            listener: Some(listener),
             ..Default::default()
         };
         log::debug!("[core] host::desktop options={options:?}");
         *guard = Some(tokio::spawn(async move {
-            openhuman_rpc::host::desktop(options, shutdown_token, ready_tx).await
+            openhuman_rpc::host::desktop_with_listener(
+                options,
+                Some(listener),
+                shutdown_token,
+                ready_tx,
+            )
+            .await
         }));
         drop(guard);
         *CURRENT_RPC_TOKEN.write() = Some(self.rpc_token.to_string());

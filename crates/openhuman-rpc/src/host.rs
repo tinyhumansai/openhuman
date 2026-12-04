@@ -272,10 +272,6 @@ pub struct DesktopOptions {
     /// The per-launch bearer, handed over in memory. `None` keeps the
     /// env-or-file token.
     pub rpc_token: Option<Arc<String>>,
-    /// A bound loopback socket the caller holds for the life of the app. The
-    /// server accepts on a duplicate of it, so a restart never frees the port;
-    /// `host` and `port` are then unused.
-    pub listener: Option<Arc<std::net::TcpListener>>,
 }
 
 #[cfg(feature = "server")]
@@ -286,7 +282,6 @@ impl Default for DesktopOptions {
             port: None,
             socketio: true,
             rpc_token: None,
-            listener: None,
         }
     }
 }
@@ -300,7 +295,6 @@ impl std::fmt::Debug for DesktopOptions {
             .field("port", &self.port)
             .field("socketio", &self.socketio)
             .field("rpc_token", &self.rpc_token.as_ref().map(|_| "<redacted>"))
-            .field("listener", &self.listener)
             .finish()
     }
 }
@@ -346,10 +340,27 @@ pub async fn desktop(
     shutdown_token: CancellationToken,
     ready_tx: tokio::sync::oneshot::Sender<EmbeddedReadySignal>,
 ) -> anyhow::Result<()> {
+    desktop_with_listener(options, None, shutdown_token, ready_tx).await
+}
+
+/// [`desktop`] serving on `listener`, a loopback socket the caller holds for
+/// the life of the app. The server accepts on a duplicate of it, so a restart
+/// never frees the port; `options.host` and `options.port` are then unused.
+///
+/// # Errors
+///
+/// The transport or runtime could not be built, or the listener failed.
+#[cfg(feature = "server")]
+pub async fn desktop_with_listener(
+    options: DesktopOptions,
+    listener: Option<Arc<std::net::TcpListener>>,
+    shutdown_token: CancellationToken,
+    ready_tx: tokio::sync::oneshot::Sender<EmbeddedReadySignal>,
+) -> anyhow::Result<()> {
     log::debug!("[rpc:host] desktop options={options:?}");
-    serve_desktop(
+    serve_desktop_on(
         desktop_builder(&options),
-        options.listener,
+        listener,
         shutdown_token,
         ready_tx,
     )
@@ -358,16 +369,29 @@ pub async fn desktop(
 
 /// Connect `builder` and serve it as the embedded desktop core: the session
 /// store installed, the runtime built, background services started, the
-/// listener bound (the handed-in `listener`, else one bound on the preferred
-/// port, taking over a stale listener of our own or falling back),
-/// `ready_tx` signalled with the bound port, and the server run until
-/// `shutdown_token` is cancelled.
+/// listener bound (taking over a stale listener of our own on the preferred
+/// port, else falling back), `ready_tx` signalled with the bound port, and
+/// the server run until `shutdown_token` is cancelled.
 ///
 /// # Errors
 ///
 /// The transport or runtime could not be built, or the listener failed.
 #[cfg(feature = "server")]
 pub async fn serve_desktop(
+    builder: RuntimeBuilder,
+    shutdown_token: CancellationToken,
+    ready_tx: tokio::sync::oneshot::Sender<EmbeddedReadySignal>,
+) -> anyhow::Result<()> {
+    serve_desktop_on(builder, None, shutdown_token, ready_tx).await
+}
+
+/// [`serve_desktop`] on `listener` when the host holds one.
+///
+/// # Errors
+///
+/// The transport or runtime could not be built, or the listener failed.
+#[cfg(feature = "server")]
+pub async fn serve_desktop_on(
     builder: RuntimeBuilder,
     listener: Option<Arc<std::net::TcpListener>>,
     shutdown_token: CancellationToken,

@@ -18,7 +18,7 @@ There are two ways in, and both end in `serve`. (`crate::host::cli` and
 connected on the builder; `host::cli` hands that builder to the core CLI and
 `host::desktop` enters at `build_and_serve`.)
 
-`DesktopOptions::listener` hands the server a socket the shell holds; it
+`host::desktop_with_listener` hands the server a socket the shell holds; it
 enters through `serve_with_listener` and accepts on a duplicate, so a restart
 keeps the port.
 
