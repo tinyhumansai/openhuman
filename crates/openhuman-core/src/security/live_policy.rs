@@ -78,12 +78,9 @@ pub fn install(
 /// every change of the signed-in user, so the process never answers one user's
 /// calls with another profile's policy.
 pub fn install_from_config(config: &crate::config::Config) -> Arc<SecurityPolicy> {
-    let policy = SecurityPolicy::from_config(
-        &config.autonomy,
-        &config.workspace_dir,
-        &config.action_dir,
-    )
-    .with_privacy_mode(config.privacy.mode);
+    let policy =
+        SecurityPolicy::from_config(&config.autonomy, &config.workspace_dir, &config.action_dir)
+            .with_privacy_mode(config.privacy.mode);
     install(
         Arc::new(policy),
         config.workspace_dir.clone(),

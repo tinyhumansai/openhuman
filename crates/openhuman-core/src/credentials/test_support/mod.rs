@@ -143,7 +143,13 @@ pub(crate) fn install_policy_as_at_boot(config: &crate::config::Config) {
 /// workspace.
 pub(crate) fn assert_process_policy_is(config: &crate::config::Config, what: &str) {
     let policy = crate::security::live_policy::current().expect("a process policy is installed");
-    assert_eq!(policy.privacy_mode, config.privacy.mode, "{what}: privacy mode");
+    assert_eq!(
+        policy.privacy_mode, config.privacy.mode,
+        "{what}: privacy mode"
+    );
     assert_eq!(policy.enabled, config.autonomy.enabled, "{what}: autonomy");
-    assert_eq!(policy.workspace_dir, config.workspace_dir, "{what}: workspace");
+    assert_eq!(
+        policy.workspace_dir, config.workspace_dir,
+        "{what}: workspace"
+    );
 }

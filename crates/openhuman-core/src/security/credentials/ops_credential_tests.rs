@@ -705,13 +705,22 @@ async fn signing_in_and_out_loads_each_profiles_security_policy() {
     fixture::restrict_profile_config(tmp.path(), "user-42");
     let pre_login = crate::config::load_config_with_timeout().await.unwrap();
     assert_eq!(pre_login.privacy.mode, crate::config::PrivacyMode::Standard);
-    assert!(!pre_login.autonomy.enabled, "the pre-login profile has autonomy off");
+    assert!(
+        !pre_login.autonomy.enabled,
+        "the pre-login profile has autonomy off"
+    );
     fixture::install_policy_as_at_boot(&pre_login);
     fixture::assert_process_policy_is(&pre_login, "before sign-in");
 
     let user_scoped = sign_in_as(&pre_login, "user-42").await;
-    assert_eq!(user_scoped.privacy.mode, crate::config::PrivacyMode::LocalOnly);
-    assert!(user_scoped.autonomy.enabled, "the fixture saves autonomy on for the user");
+    assert_eq!(
+        user_scoped.privacy.mode,
+        crate::config::PrivacyMode::LocalOnly
+    );
+    assert!(
+        user_scoped.autonomy.enabled,
+        "the fixture saves autonomy on for the user"
+    );
     fixture::assert_process_policy_is(&user_scoped, "after sign-in");
 
     clear_session(&DispatchCtx::process_default(), &user_scoped)

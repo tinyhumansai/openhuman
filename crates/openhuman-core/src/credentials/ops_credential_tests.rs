@@ -747,7 +747,10 @@ async fn sign_in_with_boot_policy(
     user: &str,
 ) -> crate::config::Config {
     assert_eq!(pre_login.privacy.mode, crate::config::PrivacyMode::Standard);
-    assert!(!pre_login.autonomy.enabled, "the pre-login profile has autonomy off");
+    assert!(
+        !pre_login.autonomy.enabled,
+        "the pre-login profile has autonomy off"
+    );
     crate::credentials::test_support::install_policy_as_at_boot(pre_login);
     crate::credentials::test_support::assert_process_policy_is(pre_login, "before sign-in");
 
@@ -758,7 +761,10 @@ async fn sign_in_with_boot_policy(
         crate::config::PrivacyMode::LocalOnly,
         "the fixture saves Local-only for the user"
     );
-    assert!(user_scoped.autonomy.enabled, "the fixture saves autonomy on for the user");
+    assert!(
+        user_scoped.autonomy.enabled,
+        "the fixture saves autonomy on for the user"
+    );
     user_scoped
 }
 
