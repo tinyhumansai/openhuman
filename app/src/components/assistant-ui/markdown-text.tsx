@@ -150,7 +150,7 @@ const MarkdownTextImpl = ({ citations }: { citations: boolean }) => {
         // gated as before. Runs before the smooth reveal, so the text is
         // normalised once rather than per frame.
         preprocess={preprocess}
-        className="aui-md"
+        className="aui-md overflow-x-auto overflow-y-hidden [contain:paint]"
         urlTransform={transformAssistantUrl}
         components={defaultComponents}
         defer
