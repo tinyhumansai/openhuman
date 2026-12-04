@@ -72,21 +72,36 @@ async fn a_gateway_that_is_not_active_reports_inactive() {
     assert_eq!(status, super::types::GatewayStatus::Inactive);
 }
 
-#[tokio::test]
-async fn a_failed_activation_leaves_rpc_pointing_somewhere_that_works() {
-    // The ordering that matters: tear down the old gateway only after the new
-    // one is up. Otherwise a typo in an SSH destination takes the app offline.
-    let desktop = crate::core_process::CoreProcessHandle::new(7788);
-    let before = registry::current(&desktop).await;
+#[test]
+fn a_failed_activation_leaves_rpc_pointing_somewhere_that_works() {
+    let _env_lock = crate::test_env::env_lock();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    runtime.block_on(async {
+        let port = std::net::TcpListener::bind("127.0.0.1:0")
+            .and_then(|listener| listener.local_addr())
+            .expect("free port")
+            .port();
+        let desktop = crate::core_process::CoreProcessHandle::new(port);
+        desktop
+            .bind_listener()
+            .await
+            .expect("hold the core listener");
+        let before = registry::current(&desktop)
+            .await
+            .expect("a working gateway");
 
-    let outcome = registry::activate(&unreachable(), &desktop).await;
+        let outcome = registry::activate(&unreachable(), &desktop).await;
+        let after = registry::current(&desktop)
+            .await
+            .expect("a working gateway");
+        desktop.send_terminate_signal().await;
 
-    assert!(outcome.is_err(), "example.invalid must not activate");
-    let after = registry::current(&desktop).await;
-    assert_eq!(
-        after.map(|active| active.rpc_url),
-        before.map(|active| active.rpc_url)
-    );
+        assert!(outcome.is_err(), "example.invalid must not activate");
+        assert_eq!(after.rpc_url, before.rpc_url);
+    });
 }
 
 #[test]
