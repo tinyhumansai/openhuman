@@ -105,7 +105,18 @@ async fn serve_file(path: &Path) -> Response {
 }
 
 async fn serve_directory(root_dir: &Path, dir: &Path, requested_path: &str) -> Response {
-    let index_path = dir.join("index.html");
+    let index_request = format!("{}/index.html", requested_path.trim_end_matches('/'));
+    let index_path = match resolve_request_path(root_dir, &index_request) {
+        Ok(path) => path,
+        Err(error) => {
+            log::warn!(
+                "{LOG_PREFIX} rejected index path='{}': {}",
+                index_request,
+                error
+            );
+            return (StatusCode::BAD_REQUEST, error).into_response();
+        }
+    };
     if tokio::fs::metadata(&index_path)
         .await
         .map(|metadata| metadata.is_file())
