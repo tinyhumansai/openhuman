@@ -2366,6 +2366,8 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Activer quand même',
   'flows.enableApproval.granting': 'Approbation en cours…',
   'flows.enableApproval.error': 'Impossible d’enregistrer les approbations. Veuillez réessayer.',
+  'flows.enableApproval.changed':
+    "Ce workflow a été modifié après votre vérification, donc rien n'a été approuvé ni activé. Vérifiez-le à nouveau.",
   'flows.enableApproval.blockedHint': 'Bloqué par vos paramètres d’accès de l’agent.',
   'flows.enableApproval.dynamicHint':
     'Déterminé pendant l’exécution ; il vous demandera si nécessaire.',

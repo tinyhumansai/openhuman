@@ -2354,6 +2354,8 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Activar de todos modos',
   'flows.enableApproval.granting': 'Aprobando…',
   'flows.enableApproval.error': 'No se pudieron guardar las aprobaciones. Inténtalo de nuevo.',
+  'flows.enableApproval.changed':
+    'Este flujo de trabajo cambió después de que lo revisaras, así que no se aprobó ni se activó nada. Revísalo de nuevo.',
   'flows.enableApproval.blockedHint': 'Bloqueado por tu configuración de acceso del agente.',
   'flows.enableApproval.dynamicHint':
     'Se decide durante la ejecución; te preguntará si es necesario.',

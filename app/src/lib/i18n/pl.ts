@@ -2346,6 +2346,8 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Włącz mimo to',
   'flows.enableApproval.granting': 'Zatwierdzanie…',
   'flows.enableApproval.error': 'Nie udało się zapisać zatwierdzeń. Spróbuj ponownie.',
+  'flows.enableApproval.changed':
+    'Ten przepływ pracy zmienił się po Twoim przeglądzie, więc nic nie zostało zatwierdzone ani włączone. Przejrzyj go ponownie.',
   'flows.enableApproval.blockedHint': 'Zablokowane przez ustawienia dostępu agenta.',
   'flows.enableApproval.dynamicHint':
     'Ustalane podczas działania przepływu; w razie potrzeby zapyta.',

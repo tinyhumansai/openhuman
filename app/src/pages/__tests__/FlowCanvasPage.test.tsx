@@ -1259,7 +1259,7 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
 
       expect(updateFlow).toHaveBeenCalledTimes(1);
       expect(setFlowEnabled).toHaveBeenCalledTimes(1);
-      expect(setFlowEnabled).toHaveBeenCalledWith('test-id', true);
+      expect(setFlowEnabled).toHaveBeenCalledWith('test-id', true, undefined);
     });
 
     it('calls setFlowEnabled with the newly-created id on a draft', async () => {
@@ -1303,7 +1303,7 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
 
       expect(createFlow).toHaveBeenCalledTimes(1);
       await waitFor(() => expect(setFlowEnabled).toHaveBeenCalledTimes(1));
-      expect(setFlowEnabled).toHaveBeenCalledWith('created-id', true);
+      expect(setFlowEnabled).toHaveBeenCalledWith('created-id', true, undefined);
     });
 
     it('on a draft "Save & enable", runs enable BEFORE navigating, and swallows an enable failure (flow saved, armed from its own page)', async () => {
@@ -1367,7 +1367,9 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
       // navigate to the real flow and let the user arm it there. (Contrast the
       // existing-flow rethrow test above, which keeps the proposal for retry.)
       expect(createFlow).toHaveBeenCalledTimes(1);
-      await waitFor(() => expect(setFlowEnabled).toHaveBeenCalledWith('created-id', true));
+      await waitFor(() =>
+        expect(setFlowEnabled).toHaveBeenCalledWith('created-id', true, undefined)
+      );
       expect(caughtErr).toBeUndefined();
       // Navigation to the real flow happened afterward (its page fetches it).
       await waitFor(() => expect(getFlow).toHaveBeenCalledWith('created-id'));

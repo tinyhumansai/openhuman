@@ -2426,6 +2426,8 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Yine de etkinleştir',
   'flows.enableApproval.granting': 'Onaylanıyor…',
   'flows.enableApproval.error': 'Onaylar kaydedilemedi. Lütfen tekrar deneyin.',
+  'flows.enableApproval.changed':
+    'Bu iş akışı siz inceledikten sonra değişti, bu yüzden hiçbir şey onaylanmadı veya açılmadı. Yeniden inceleyin.',
   'flows.enableApproval.blockedHint': 'Ajan erişim ayarlarınız tarafından engellendi.',
   'flows.enableApproval.dynamicHint': 'İş akışı çalışırken seçilir; gerekirse size sorulur.',
   'flows.enableApproval.agentHint':
