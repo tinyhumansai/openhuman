@@ -217,7 +217,7 @@ impl SessionHostBuilder {
         let event_session_id = self
             .event_session_id
             .clone()
-            .unwrap_or_else(|| "standalone".to_string());
+            .unwrap_or_else(|| format!("standalone-{}", uuid::Uuid::new_v4()));
         let event_channel = self
             .event_channel
             .clone()
