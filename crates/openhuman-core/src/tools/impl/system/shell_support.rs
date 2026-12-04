@@ -146,7 +146,10 @@ pub(super) fn with_unbuffered_python(
 /// sandboxed, readable location instead of the world-shared /tmp.
 pub(super) fn use_scratch_tmp(env: &mut std::collections::BTreeMap<String, String>) {
     let scratch_dir = crate::security::openhuman_scratch_dir();
-    if let (true, Some(scratch)) = (scratch_dir.is_dir(), scratch_dir.to_str()) {
+    if let (true, Some(scratch)) = (
+        crate::security::openhuman_scratch_dir_is_private(),
+        scratch_dir.to_str(),
+    ) {
         tracing::debug!(
             scratch_dir = %scratch_dir.display(),
             "[shell] overriding TMPDIR/TMP/TEMP to the openhuman scratch dir"
@@ -157,7 +160,7 @@ pub(super) fn use_scratch_tmp(env: &mut std::collections::BTreeMap<String, Strin
     } else {
         tracing::debug!(
             scratch_dir = %scratch_dir.display(),
-            "[shell] scratch dir missing — leaving TMPDIR/TMP/TEMP to the module"
+            "[shell] scratch dir missing or not private — leaving TMPDIR/TMP/TEMP to the module"
         );
     }
 }

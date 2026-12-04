@@ -154,6 +154,7 @@ pub fn tool_result_artifacts_dir(workspace_dir: &std::path::Path) -> PathBuf {
 /// and must not be writable by agent tools.
 pub(super) const WORKSPACE_INTERNAL_FILES: &[&str] = &[
     "core.token",
+    "mcp.token",
     "dev-keychain.json",
     ".env",
     "SOUL.md",
