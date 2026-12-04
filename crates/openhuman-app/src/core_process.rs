@@ -7,14 +7,17 @@
 //! The shell binds the core's loopback listener itself and holds it until the
 //! app exits; every embedded server accepts on a duplicate of that socket. The
 //! RPC endpoint (URL and bearer) exists only while the listener is held, so it
-//! always names a socket this process owns, and a restart never frees the port.
+//! names a socket this process owns, and a restart never frees the port. The one
+//! exception is the `OPENHUMAN_CORE_REUSE_EXISTING=1` debug attach, which
+//! publishes an external listener's port without holding it.
 //!
 //! Stale-listener policy: when the listener is first bound and another
 //! OpenHuman core holds the preferred port, that core is treated as a leftover
 //! from a previous build/dev session and terminated (graceful signal, then a
 //! force-kill that *revalidates* the pid is still the same listener). When it
-//! cannot be terminated, or the occupant is something else, the listener falls
-//! back to a nearby port for the rest of the launch.
+//! cannot be terminated the start fails with that error. When the occupant is
+//! something else, the listener falls back to a nearby port for the rest of the
+//! launch.
 //! Set `OPENHUMAN_CORE_REUSE_EXISTING=1` to attach to whatever is listening on
 //! the preferred port instead (e.g. a manual `openhuman-core run` harness for
 //! debugging).
@@ -62,7 +65,8 @@ pub fn generate_rpc_token() -> String {
 }
 
 /// The embedded core's RPC URL and the bearer it accepts. The two are only
-/// ever handed out together, and only for a port this process holds.
+/// ever handed out together, and only for a port this process holds (or, in the
+/// debug attach mode, an external listener's port).
 #[derive(Clone, PartialEq, Eq)]
 pub struct CoreEndpoint {
     pub url: String,
@@ -82,7 +86,8 @@ static CURRENT_ENDPOINT: LazyLock<RwLock<Option<CoreEndpoint>>> =
     LazyLock::new(|| RwLock::new(None));
 
 /// The embedded core's endpoint, for shell-side callers without a handle.
-/// `None` until the shell holds the core's listener.
+/// `None` until the shell holds the core's listener (or attaches to an external
+/// one in the debug attach mode).
 pub fn current_endpoint() -> Option<CoreEndpoint> {
     CURRENT_ENDPOINT.read().clone()
 }
@@ -146,7 +151,8 @@ impl CoreProcessHandle {
     }
 
     /// The URL and bearer of the embedded core; `None` until the shell holds
-    /// the core's listener.
+    /// the core's listener (or attaches to an external one in the debug attach
+    /// mode).
     pub fn rpc_endpoint(&self) -> Option<CoreEndpoint> {
         self.binding.read().as_ref().map(|binding| CoreEndpoint {
             url: rpc_url_for(binding.port),
@@ -174,6 +180,7 @@ impl CoreProcessHandle {
         }
         {
             let guard = self.task.lock().await;
+            self.ensure_open()?;
             if let Some(task) = guard.as_ref() {
                 if !task.is_finished() && self.task_ready.load(Ordering::SeqCst) {
                     log::debug!(
@@ -620,6 +627,7 @@ impl CoreProcessHandle {
     pub async fn send_terminate_signal(&self) {
         {
             let _task = self.task.lock().await;
+            let _binding = self.binding.write();
             self.closed.store(true, Ordering::SeqCst);
         }
         self.cancel_shutdown_token(" on app shutdown").await;

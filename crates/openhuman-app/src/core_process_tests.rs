@@ -1153,3 +1153,41 @@ fn shutdown_waits_for_the_task_lock_before_closing_the_handle() {
         assert!(handle.closed.load(std::sync::atomic::Ordering::SeqCst));
     });
 }
+
+#[test]
+fn a_ready_task_is_not_reused_once_shutdown_began() {
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let handle = CoreProcessHandle::new(free_port());
+        *handle.task.lock().await = Some(tokio::spawn(std::future::pending()));
+        handle
+            .task_ready
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        handle
+            .closed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let result = handle.ensure_running().await;
+        handle.abort_task("", false).await;
+        assert!(result.is_err());
+    });
+}
+
+#[test]
+fn shutdown_waits_for_a_publication_in_progress() {
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let handle = CoreProcessHandle::new(free_port());
+        let publishing = handle.binding.write();
+        let terminate = tokio::spawn({
+            let handle = handle.clone();
+            async move { handle.send_terminate_signal().await }
+        });
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+        }
+        assert!(!handle.closed.load(std::sync::atomic::Ordering::SeqCst));
+        drop(publishing);
+        terminate.await.expect("terminate");
+        assert!(handle.closed.load(std::sync::atomic::Ordering::SeqCst));
+    });
+}
