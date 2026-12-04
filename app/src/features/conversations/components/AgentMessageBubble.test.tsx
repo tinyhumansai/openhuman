@@ -93,6 +93,13 @@ describe('AgentMessageBubble markdown links', () => {
 });
 
 describe('BubbleMarkdown math rendering', () => {
+  test('clips rendered content to the bubble', () => {
+    const { container } = render(<BubbleMarkdown content={'\\[ x^2 \\]'} />);
+    const root = container.firstElementChild;
+    expect(root?.classList.contains('overflow-y-hidden')).toBe(true);
+    expect(root?.classList.contains('[contain:paint]')).toBe(true);
+  });
+
   test('renders GFM markdown tables when they appear inside regular bubble markdown', () => {
     render(
       <BubbleMarkdown
