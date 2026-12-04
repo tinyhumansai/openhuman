@@ -61,8 +61,8 @@ impl ExistingRuntimeAccess for ProcessRuntimeAccess {
     }
 }
 
-fn route_gate() -> &'static tokio::sync::Mutex<()> {
-    static GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+fn route_gate() -> &'static tokio::sync::RwLock<()> {
+    static GATE: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
     &GATE
 }
 
@@ -71,7 +71,7 @@ fn configured_binding() -> &'static Mutex<Option<ConfiguredBinding>> {
     BINDING.get_or_init(|| Mutex::new(None))
 }
 
-pub(super) fn route_lock() -> &'static tokio::sync::Mutex<()> {
+pub(super) fn route_lock() -> &'static tokio::sync::RwLock<()> {
     route_gate()
 }
 
@@ -148,7 +148,7 @@ where
     Request: Serialize + Send,
     Reply: DeserializeOwned,
 {
-    let _route_guard = route_gate().lock().await;
+    let _route_guard = route_gate().read().await;
     call_existing_readonly_with_runtime(config, member, request, &ProcessRuntimeAccess).await
 }
 
