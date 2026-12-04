@@ -30,28 +30,7 @@ impl OpenHumanSessionHost {
             config.workspace_dir.clone(),
         )?;
 
-        // Load the user's persisted tool preferences once. They drive two
-        // things below: granting the App UI Control / App Automation mutation
-        // opt-in (#3762) and filtering the tool set to the enabled snapshot.
-        let mut enabled_tools: Vec<String> = {
-            use crate::desktop::app_state::load_stored_app_state;
-            match load_stored_app_state(config) {
-                Ok(stored) => stored
-                    .onboarding_tasks
-                    .map(|tasks| tasks.enabled_tools)
-                    .unwrap_or_default(),
-                Err(e) => {
-                    log::warn!(
-                        "[session-builder] failed to load app state for tool filtering: {e}"
-                    );
-                    Vec::new()
-                }
-            }
-        };
-        if config.browser.enabled && !enabled_tools.is_empty() {
-            // Browser's explicit opt-in outranks a positive-only onboarding snapshot.
-            enabled_tools.extend(["browser".to_string(), "browser_open".to_string()]);
-        }
+        let tool_selection = crate::tools::ToolSelection::load(config);
         // Share a single `Arc<Config>` across the heavyweight per-build consumers
         // (the tool registry, the turn provider) instead of
         // deep-cloning the large `Config` at each site (#5050, Fix 1). `Config` is
@@ -79,10 +58,7 @@ impl OpenHumanSessionHost {
             })
             .await;
 
-        // Filter tools by the user preference loaded above.
-        if !enabled_tools.is_empty() {
-            crate::tools::filter_tools_by_user_preference(&mut tools, &enabled_tools);
-        }
+        crate::tools::filter_tools_by_user_preference(&mut tools, &tool_selection);
 
         let (provider_role, model_name, supports_native) =
             super::super::factory_resolution::resolve_session_model(

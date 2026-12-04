@@ -76,23 +76,26 @@ const ToolsPanel = ({ embedded = false, bare = false }: ToolsPanelProps = {}) =>
   // Initialise toggle state from core state (persisted) or defaults.
   useEffect(() => {
     if (savingRef.current) return;
-    const persisted = onboardingTasks?.enabledTools;
+    const persisted = onboardingTasks?.enabledTools ?? [];
+    const persistedOff = onboardingTasks?.disabledTools ?? [];
+    const configured = persisted.length > 0 || persistedOff.length > 0;
     // normalizeEnabledToolList converts persisted Rust tool names (e.g.
     // "web_search_tool") back to UI toggle IDs ("web_search") so the
     // includes() check below works regardless of what format was saved
     // (fixes #2742: web_search toggle auto-reverts to OFF).
-    const enabledList =
-      persisted && persisted.length > 0
-        ? normalizeEnabledToolList(persisted)
-        : getDefaultEnabledTools();
+    const onList = configured ? normalizeEnabledToolList(persisted) : getDefaultEnabledTools();
+    const offList = normalizeEnabledToolList(persistedOff);
     const map: Record<string, boolean> = {};
     for (const cat of TOOL_CATEGORIES) {
       for (const tool of toolsByCategory[cat]) {
-        map[tool.id] = enabledList.includes(tool.id);
+        map[tool.id] =
+          persistedOff.length > 0
+            ? !offList.includes(tool.id) && (onList.includes(tool.id) || tool.defaultEnabled)
+            : onList.includes(tool.id);
       }
     }
     setEnabled(map);
-  }, [onboardingTasks?.enabledTools]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [onboardingTasks?.enabledTools, onboardingTasks?.disabledTools]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = (toolId: string) => {
     setEnabled(prev => ({ ...prev, [toolId]: !prev[toolId] }));
@@ -103,16 +106,19 @@ const ToolsPanel = ({ embedded = false, bare = false }: ToolsPanelProps = {}) =>
     setSaving(true);
     savingRef.current = true;
     try {
-      const enabledIds = Object.entries(enabled)
-        .filter(([, v]) => v)
-        .map(([k]) => k);
+      const idsWhere = (on: boolean) =>
+        Object.entries(enabled)
+          .filter(([, v]) => v === on)
+          .map(([k]) => k);
 
       // Expand UI toggle IDs to the Rust tool names the session builder filters on.
-      const enabledTools = getEnabledRustToolNames(enabledIds);
+      const enabledTools = getEnabledRustToolNames(idsWhere(true));
+      const disabledTools = getEnabledRustToolNames(idsWhere(false));
 
       await setOnboardingTasks({
         accessibilityPermissionGranted: onboardingTasks?.accessibilityPermissionGranted ?? false,
         enabledTools,
+        disabledTools,
         connectedSources: onboardingTasks?.connectedSources ?? [],
         updatedAtMs: Date.now(),
       });
