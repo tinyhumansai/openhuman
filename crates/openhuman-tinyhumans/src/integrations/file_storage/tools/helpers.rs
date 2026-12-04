@@ -77,20 +77,14 @@ pub(super) async fn write_download(
         ));
     }
     let path = dir.join(filename);
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let staged = dir.join(format!(".{filename}.{}-{nanos}.part", std::process::id()));
-    let result = async {
-        tokio::fs::write(&staged, body).await?;
-        tokio::fs::rename(&staged, &path).await
-    }
-    .await;
-    if let Err(e) = result {
-        let _ = tokio::fs::remove_file(&staged).await;
-        return Err(format!("failed to write {}: {e}", path.display()));
-    }
+    let target = path.clone();
+    let body = body.to_vec();
+    tokio::task::spawn_blocking(move || {
+        tinystoragedrivers_document::fsio::write_atomic(&target, &body)
+    })
+    .await
+    .map_err(|e| format!("failed to write {}: {e}", path.display()))?
+    .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
     Ok(path)
 }
 

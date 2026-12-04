@@ -35,33 +35,20 @@ async fn resolve_source(
     openhuman_rpc::embed::artifacts::resolve_ready_file(workspace_dir, roots, artifact_id).await
 }
 
-/// Copy `source` to `dest`, returning the byte count. The bytes go to a new
-/// file beside `dest` that is then renamed over it, so an existing link at
+/// Copy `source` to `dest`, returning the byte count. An existing link at
 /// `dest` is replaced rather than written through.
 async fn copy_to_path(source: &Path, dest: &Path) -> Result<u64, String> {
-    let staged = staging_path(dest);
-    let result = async {
-        let bytes = tokio::fs::copy(source, &staged).await?;
-        tokio::fs::rename(&staged, dest).await?;
-        Ok::<u64, std::io::Error>(bytes)
-    }
-    .await;
-    if result.is_err() {
-        let _ = tokio::fs::remove_file(&staged).await;
-    }
-    result.map_err(|e| format!("failed to copy artifact to {:?}: {e}", dest))
-}
-
-fn staging_path(dest: &Path) -> PathBuf {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    let name = dest
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    dest.with_file_name(format!(".{name}.{}-{nanos}.part", std::process::id()))
+    let fail = |e: &dyn std::fmt::Display| format!("failed to copy artifact to {:?}: {e}", dest);
+    let bytes = tokio::fs::read(source).await.map_err(|e| fail(&e))?;
+    let len = bytes.len() as u64;
+    let target = dest.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        tinystoragedrivers_document::fsio::write_atomic(&target, &bytes)
+    })
+    .await
+    .map_err(|e| fail(&e))?
+    .map_err(|e| fail(&e))?;
+    Ok(len)
 }
 
 /// Ask the user where to save an artifact (the OS save dialog, prefilled with
