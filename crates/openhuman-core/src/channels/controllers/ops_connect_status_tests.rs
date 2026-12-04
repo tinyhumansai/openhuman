@@ -291,6 +291,30 @@ async fn disconnect_discord_bot_token_clears_runtime_config() {
     );
 }
 
+#[tokio::test]
+async fn disconnect_stops_the_running_listener_generation() {
+    let (_tmp, mut config) = isolated_test_config();
+    config.channels_config.yuanbao = Some(tinychannels_bus::config::YuanbaoConfig {
+        app_key: "yuanbao-key".to_string(),
+        ..Default::default()
+    });
+    config
+        .save()
+        .await
+        .expect("preloaded config should be persisted");
+    let listening = crate::channels::session::channel_session();
+
+    let outcome = disconnect_channel(&config, "yuanbao", ChannelAuthMode::ApiKey, false)
+        .await
+        .expect("yuanbao disconnect should succeed");
+
+    assert!(
+        listening.is_cancelled(),
+        "the listener serving the disconnected account must stop"
+    );
+    assert_eq!(outcome.value["restart_required"], false);
+}
+
 // ── iMessage channel ───────────────────────────────────────────
 #[tokio::test]
 async fn persist_prepared_imessage_allowed_contacts() {
