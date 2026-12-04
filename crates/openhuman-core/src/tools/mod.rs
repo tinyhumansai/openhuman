@@ -23,4 +23,4 @@ pub use schemas::{
     all_controller_schemas as all_tools_controller_schemas,
     all_registered_controllers as all_tools_registered_controllers,
 };
-pub(crate) use user_filter::filter_tools_by_user_preference;
+pub(crate) use user_filter::{filter_tools_by_user_preference, ToolSelection};
