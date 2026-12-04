@@ -84,7 +84,7 @@ async fn shutdown_token_stops_listener() {
     };
     let builder = desktop_builder(&options);
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
-    let server = tokio::spawn(serve_desktop(builder, None, server_token, ready_tx));
+    let server = tokio::spawn(serve_desktop(builder, server_token, ready_tx));
 
     // Full desktop bootstrap can exceed 30s on a cold CI runner while the
     // module search path and background services initialize. Match the host's

@@ -41,7 +41,7 @@ pub(crate) fn launch(
                 .take()
                 .and_then(|boot| RuntimeBuilder::from_host_boot(&boot));
             let builder = flagged_builder(base.unwrap_or_else(RuntimeBuilder::cli), &request);
-            super::shims::build_and_serve(builder, None, None, None).await
+            super::shims::build_and_serve(builder, None, None).await
         }
     })
 }
