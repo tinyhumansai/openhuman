@@ -5,12 +5,30 @@ import { APPS_SDK_SHIM_SOURCE, injectScript } from './appsSdkShim';
 describe('injectScript', () => {
   it('runs the script before the document content', () => {
     expect(injectScript('<html><head><title>x</title></head></html>', 'A')).toBe(
-      '<html><head><script>A</script><title>x</title></head></html>'
+      '<script>A</script><html><head><title>x</title></head></html>'
     );
     expect(injectScript('<!doctype html><p>hi</p>', 'A')).toBe(
       '<!doctype html><script>A</script><p>hi</p>'
     );
     expect(injectScript('<p>hi</p>', 'A')).toBe('<script>A</script><p>hi</p>');
+    expect(injectScript('<!doctype html SYSTEM "a>b"><p>hi</p>', 'A')).toBe(
+      '<!doctype html SYSTEM "a>b"><script>A</script><p>hi</p>'
+    );
+    expect(injectScript('<!-- c -->\n<!doctype html><p>hi</p>', 'A')).toBe(
+      '<!-- c -->\n<!doctype html><script>A</script><p>hi</p>'
+    );
+    expect(injectScript('<!-- c --><p>hi</p>', 'A')).toBe('<script>A</script><!-- c --><p>hi</p>');
+  });
+
+  it('leaves a <head> written inside the document text alone', () => {
+    const html = '<script>var tag = "<head>";</script><!-- <head> --><p>hi</p>';
+    const out = injectScript(html, 'A');
+    expect(out).toBe(`<script>A</script>${html}`);
+    const doc = new DOMParser().parseFromString(out, 'text/html');
+    expect(Array.from(doc.scripts, script => script.textContent)).toEqual([
+      'A',
+      'var tag = "<head>";',
+    ]);
   });
 
   it('cannot be closed early by the script body', () => {
