@@ -18,9 +18,9 @@
 //! `X-OpenHuman-Profile-Owner` header naming the holder: the gateway routes
 //! the user there, or retries after `retry_after_ms`.
 //!
-//! A profile runs at most [`MAX_IN_FLIGHT_PER_PROFILE`] requests at once; one
-//! past that is refused with `429` and `{"error":"profile_busy"}`, to retry
-//! later. A response whose body is known to exceed [`MAX_RESPONSE_BYTES`] is
+//! A profile runs at most [`MAX_IN_FLIGHT_PER_PROFILE`] requests at once, a
+//! request lasting until its response body ends; one past that is refused with
+//! `429` and `{"error":"profile_busy"}`, to retry later. A response whose body is known to exceed [`MAX_RESPONSE_BYTES`] is
 //! replaced by `413` and `{"error":"response_too_large"}`.
 //!
 //! # The gateway protocol
@@ -291,6 +291,20 @@ pub(crate) fn admit_request(profile: &str) -> Option<InFlight> {
     Some(place)
 }
 
+/// `response` with `place` held until its body is finished or dropped, so a
+/// streamed or slowly read body counts against the profile's in-flight cap.
+pub(crate) fn hold_until_body_ends(response: Response, place: InFlight) -> Response {
+    let (mut parts, body) = response.into_parts();
+    if let Some(len) = axum::body::HttpBody::size_hint(&body).exact() {
+        parts.headers.insert(header::CONTENT_LENGTH, len.into());
+    }
+    let stream = futures::StreamExt::map(body.into_data_stream(), move |chunk| {
+        let _ = &place;
+        chunk
+    });
+    Response::from_parts(parts, axum::body::Body::from_stream(stream))
+}
+
 /// Route prefixes a SaaS core never serves.
 pub(crate) const CLOSED_IN_SAAS: &[&str] = &[
     "/v1",
@@ -418,9 +432,8 @@ pub(crate) async fn saas_gateway(operator: Arc<CoreContext>, req: Request, next:
             // Holding the state for the request keeps the profile from being
             // evicted under it.
             let response = bound_response(dispatch_in(ctx, req, next).await);
-            drop(place);
             drop(profile);
-            response
+            hold_until_body_ends(response, place)
         }
         Ok(GatewayScope::Operator) => dispatch_in(operator, req, next).await,
     }

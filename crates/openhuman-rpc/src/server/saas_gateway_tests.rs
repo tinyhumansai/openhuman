@@ -451,3 +451,18 @@ async fn a_response_over_the_byte_budget_is_refused() {
         serde_json::json!({ "error": RESPONSE_TOO_LARGE })
     );
 }
+
+#[tokio::test]
+async fn a_request_holds_its_place_until_its_body_is_dropped() {
+    use axum::body::Body;
+    let streams: Vec<_> = (0..MAX_IN_FLIGHT_PER_PROFILE)
+        .map(|_| admit_request("in-flight-body").expect("room for the request"))
+        .map(|place| hold_until_body_ends(Response::new(Body::from("data")), place))
+        .collect();
+    assert!(
+        admit_request("in-flight-body").is_none(),
+        "responses still open keep their places"
+    );
+    drop(streams);
+    assert!(admit_request("in-flight-body").is_some());
+}
