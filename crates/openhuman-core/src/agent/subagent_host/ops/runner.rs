@@ -233,10 +233,10 @@ pub(crate) async fn run_subagent_direct_with_native_context(
             .as_deref()
             .and_then(|reg| reg.get(&parent.agent_definition_id));
         tier_gate_decision(parent_def, definition, &parent.agent_definition_id, &task_id)?;
-        // Configured `subagentStart` hooks — the last gate before a spawn costs
-        // anything. Placed after the tier gate so a spawn the graph already
-        // forbids never reaches a user script, and before config load so a
-        // denied spawn has no side effects at all.
+        let hook_task = options.context.as_deref().map_or_else(
+            || task_prompt.to_owned(),
+            |context| format!("[Context]\n{context}\n\n{task_prompt}"),
+        );
         if let Err(reason) = crate::hooks::ops::subagent_starting(
             tinyagents_hooks::command::context::TurnIdentity {
                 conversation_id: Some(parent.session_id.clone()),
@@ -245,7 +245,7 @@ pub(crate) async fn run_subagent_direct_with_native_context(
                 ..Default::default()
             },
             &definition.id,
-            task_prompt,
+            &hook_task,
         )
         .await
         {
