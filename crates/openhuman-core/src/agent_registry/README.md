@@ -165,6 +165,13 @@ own definition sets the flag or its parent run is view-only, and a child cannot
 clear it (unlike `sandbox_filesystem_only`, a child's own `true` counts).
 Default `false`.
 
+A sub-agent runs under its own definition's `sandbox_mode`, but its shell is
+never looser than its parent's: under a run whose shell is jailed (its own
+`sandbox_mode = "sandboxed"`, or a run above it), a child's shell commands run
+in the jail too, whatever the child's own mode. The child's mode still applies
+to everything else, so a `read_only` child stays read-only. The run context
+keeps this in `inherited_sandbox`.
+
 ## Called by
 
 - `core/all.rs`: registers the `agent_registry` controllers under
