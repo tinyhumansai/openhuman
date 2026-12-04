@@ -34,6 +34,10 @@ const COMMAND_TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_SECRET_BYTES: usize = 1024;
 /// What stands in for a password in anything returned to the agent.
 pub(super) const MASK: &str = "[keychain]";
+/// How many times over a password is looked for escaped: a quoted name in a
+/// snapshot tree, inside a JSON reply, inside an error or a pretty-printed
+/// tool result.
+const ESCAPE_DEPTH: usize = 3;
 
 /// How long a filled password is still masked in what the browser returns.
 const REMEMBER_FILLED: Duration = Duration::from_secs(6 * 3600);
@@ -87,13 +91,8 @@ pub(super) fn redact_filled(text: &str) -> String {
     let Ok(list) = filled().lock() else {
         return text.to_owned();
     };
-    let mut out = text.to_owned();
-    for (_, secret) in list.iter() {
-        if !secret.is_empty() && out.contains(secret.as_str()) {
-            out = redact(&out, secret);
-        }
-    }
-    out
+    list.iter()
+        .fold(text.to_owned(), |out, (_, secret)| redact(&out, secret))
 }
 
 /// The site a value names when the whole value is one placeholder.
@@ -147,12 +146,53 @@ pub(super) fn fill_host(page: &Snapshot, site: &str) -> anyhow::Result<String> {
     Ok(host)
 }
 
-/// `text` with every occurrence of `secret` replaced by [`MASK`].
+/// The ways `secret` can show in text: as typed, and escaped as a JSON
+/// string or a quoted Rust string, nested up to [`ESCAPE_DEPTH`] times;
+/// longest first, so a longer form is masked whole.
+fn shown_forms(secret: &str) -> Vec<Zeroizing<String>> {
+    let mut forms = vec![Zeroizing::new(secret.to_owned())];
+    let mut level = forms.clone();
+    for _ in 0..ESCAPE_DEPTH {
+        let mut next = Vec::new();
+        for form in &level {
+            let quoted = [
+                Zeroizing::new(serde_json::to_string(form.as_str()).unwrap_or_default()),
+                Zeroizing::new(format!("{:?}", form.as_str())),
+            ];
+            for quoted in &quoted {
+                let escaped = Zeroizing::new(unquoted(quoted).to_owned());
+                if !escaped.is_empty() && !forms.contains(&escaped) {
+                    forms.push(escaped.clone());
+                    next.push(escaped);
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        level = next;
+    }
+    forms.sort_by_key(|form| std::cmp::Reverse(form.len()));
+    forms
+}
+
+fn unquoted(quoted: &str) -> &str {
+    quoted
+        .strip_prefix('"')
+        .and_then(|inner| inner.strip_suffix('"'))
+        .unwrap_or_default()
+}
+
+/// `text` with `secret`, as typed or escaped, replaced by [`MASK`].
 pub(super) fn redact(text: &str, secret: &str) -> String {
     if secret.is_empty() {
         return text.to_owned();
     }
-    text.replace(secret, MASK)
+    shown_forms(secret)
+        .iter()
+        .fold(text.to_owned(), |out, form| {
+            out.replace(form.as_str(), MASK)
+        })
 }
 
 /// A reply with every string that holds `secret` masked.

@@ -202,3 +202,25 @@ fn a_password_is_filled_only_on_a_page_of_the_site_without_frames() {
     assert!(framed.to_string().contains("frame"), "{framed}");
     assert!(fill_host(&page("https://evil.io/", &["textbox"]), "example.com").is_err());
 }
+
+#[test]
+fn an_escaped_or_quoted_password_is_masked() {
+    let secret = r#"p"w\1"#;
+    let forms = [secret, r#"p\"w\\1"#, r#"p\\\"w\\\\1"#];
+    let in_tree = format!("textbox \"Password\" value={secret:?}");
+    let reply = json!({"tree": in_tree, "error": format!("typed {secret}")});
+    let pretty = serde_json::to_string_pretty(&reply).unwrap();
+    let twice = serde_json::to_string(&pretty).unwrap();
+    let from_value = redact_value(reply, secret).to_string();
+    for masked in [
+        redact(&in_tree, secret),
+        redact(&pretty, secret),
+        redact(&twice, secret),
+        from_value,
+    ] {
+        assert!(masked.contains(MASK), "{masked}");
+        for form in forms {
+            assert!(!masked.contains(form), "{form} in {masked}");
+        }
+    }
+}
