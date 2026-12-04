@@ -22,14 +22,6 @@ fn auth_token_flag_is_rejected_and_names_the_env_var() {
     }
 }
 
-#[test]
-fn startup_removes_the_token_from_the_environment_even_for_help() {
-    let _env = crate::config::TEST_ENV_LOCK.blocking_lock();
-    std::env::set_var(MCP_AUTH_TOKEN_ENV_VAR, "from-env");
-    assert!(run_stdio_from_cli(&args(&["--help"])).is_ok());
-    assert!(std::env::var_os(MCP_AUTH_TOKEN_ENV_VAR).is_none());
-}
-
 #[cfg(unix)]
 #[test]
 fn a_non_utf8_env_token_does_not_break_help() {
@@ -40,12 +32,14 @@ fn a_non_utf8_env_token_does_not_break_help() {
         std::ffi::OsString::from_vec(vec![0xff, 0xfe]),
     );
     assert!(run_stdio_from_cli(&args(&["--help"])).is_ok());
-    assert!(std::env::var_os(MCP_AUTH_TOKEN_ENV_VAR).is_none());
+    std::env::remove_var(MCP_AUTH_TOKEN_ENV_VAR);
 }
 
 #[cfg(feature = "http-server")]
 mod http_token {
-    use super::super::{env_token, stored_or_new_token, MCP_AUTH_TOKEN_ENV_VAR};
+    use super::super::{
+        env_token, read_private_token, stored_or_new_token, MCP_AUTH_TOKEN_ENV_VAR,
+    };
 
     #[test]
     fn env_token_is_trimmed_and_blank_is_an_error() {
@@ -56,6 +50,49 @@ mod http_token {
         let error = env_token(Some("   ".into())).unwrap_err().to_string();
         assert!(error.contains(MCP_AUTH_TOKEN_ENV_VAR), "{error}");
         assert_eq!(env_token(None).unwrap(), None);
+    }
+
+    #[test]
+    fn env_token_with_characters_a_header_cannot_carry_is_an_error() {
+        for bad in ["abc\nxyz", "ab cd", "tok\u{e9}n"] {
+            let error = env_token(Some(bad.into())).unwrap_err().to_string();
+            assert!(error.contains(MCP_AUTH_TOKEN_ENV_VAR), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_stored_token_a_header_cannot_carry_is_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("mcp.token");
+        crate::core::auth::write_token_file(&path, "bad token").unwrap();
+        let token = stored_or_new_token(&path).unwrap();
+        assert_eq!(token.len(), 64);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_token_file_is_not_followed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("elsewhere");
+        crate::core::auth::write_token_file(&target, "linked").unwrap();
+        let path = tmp.path().join("mcp.token");
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+        assert_eq!(read_private_token(&path), None);
+    }
+
+    #[test]
+    fn concurrent_first_starts_agree_on_one_token() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("mcp.token");
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let path = path.clone();
+                std::thread::spawn(move || stored_or_new_token(&path).unwrap())
+            })
+            .collect();
+        let tokens: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        assert!(tokens.iter().all(|token| *token == tokens[0]));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), tokens[0]);
     }
 
     #[test]

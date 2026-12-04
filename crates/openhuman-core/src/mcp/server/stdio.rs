@@ -96,7 +96,15 @@ fn env_token(value: Option<std::ffi::OsString>) -> Result<Option<String>> {
     if token.is_empty() {
         bail!("{MCP_AUTH_TOKEN_ENV_VAR} is set but empty");
     }
+    if !is_header_safe(token) {
+        bail!("{MCP_AUTH_TOKEN_ENV_VAR} must contain only printable ASCII characters");
+    }
     Ok(Some(token.to_string()))
+}
+
+#[cfg(feature = "http-server")]
+fn is_header_safe(token: &str) -> bool {
+    token.bytes().all(|byte| byte.is_ascii_graphic())
 }
 
 /// The token stored in `path` when it is a private regular file of ours;
@@ -110,6 +118,10 @@ fn stored_or_new_token(path: &std::path::Path) -> Result<String> {
         );
         return Ok(token);
     }
+    let _lock = crate::security::secret_storage::file_store::lock_for_write(path)?;
+    if let Some(token) = read_private_token(path) {
+        return Ok(token);
+    }
     let token = crate::core::auth::generate_token();
     crate::core::auth::write_token_file(path, &token)?;
     log::warn!(
@@ -121,7 +133,18 @@ fn stored_or_new_token(path: &std::path::Path) -> Result<String> {
 
 #[cfg(feature = "http-server")]
 fn read_private_token(path: &std::path::Path) -> Option<String> {
-    let meta = std::fs::symlink_metadata(path).ok()?;
+    #[cfg(unix)]
+    let mut file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+            .ok()?
+    };
+    #[cfg(not(unix))]
+    let mut file = std::fs::File::open(path).ok()?;
+    let meta = file.metadata().ok()?;
     if !meta.is_file() {
         return None;
     }
@@ -134,14 +157,14 @@ fn read_private_token(path: &std::path::Path) -> Option<String> {
             return None;
         }
     }
-    let contents = std::fs::read_to_string(path).ok()?;
+    let mut contents = String::new();
+    std::io::Read::read_to_string(&mut file, &mut contents).ok()?;
     let token = contents.trim();
-    (!token.is_empty()).then(|| token.to_string())
+    (!token.is_empty() && is_header_safe(token)).then(|| token.to_string())
 }
 
 pub fn run_stdio_from_cli(args: &[String]) -> Result<()> {
     let env_value = std::env::var_os(MCP_AUTH_TOKEN_ENV_VAR);
-    std::env::remove_var(MCP_AUTH_TOKEN_ENV_VAR);
     let Some(cli) = parse_cli(args)? else {
         print_help();
         return Ok(());
@@ -168,7 +191,9 @@ pub fn run_stdio_from_cli(args: &[String]) -> Result<()> {
                     })?;
                 let env_token = env_token(env_value)?;
                 rt.block_on(async {
-                    let host_config = crate::config::Config::load_or_init().await?;
+                    let host_config = crate::config::load_config_with_timeout()
+                        .await
+                        .map_err(anyhow::Error::msg)?;
                     let auth_token = match env_token {
                         Some(token) => token,
                         None => stored_or_new_token(
