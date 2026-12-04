@@ -115,16 +115,7 @@ impl OpenHumanSessionHost {
             );
             ResumeMode::Never
         } else if self.session.is_some() {
-            // Exact, identity-keyed resume. Unlike `LatestForAgent` it cannot
-            // splice a different thread's transcript into this turn, and the
-            // file it reads is the file the turn appends to.
             ResumeMode::Session
-        } else if self
-            .runtime_session
-            .as_ref()
-            .is_some_and(|session| session.history().is_empty())
-        {
-            ResumeMode::LatestForAgent
         } else {
             ResumeMode::Never
         }
