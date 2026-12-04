@@ -143,9 +143,8 @@ disabled (the default), most policy checks are inert; see the project
    `from_config_for_agent`, falling back to the `orchestrator` definition if the
    requested one fails to build.
 5. The turn is tagged with event context `cron:<job>` on channel `cron`, and
-   `start_cron_turn_clean` sets `suppress_transcript_autoload`. A cron agent has
-   no thread, so without this its first turn would resume whatever unthreaded
-   transcript was newest for that agent name.
+   `start_cron_turn_clean` sets `suppress_transcript_autoload`, so every run
+   starts from a fresh prompt.
 6. The turn runs inside `core::runtime::turn_origin::with_origin` with the origin from
    `origin::turn_origin_for_job_run`. The morning briefing job also runs under a
    24 hour task-recency window so task-fetch tools only return recent tasks.
@@ -631,9 +630,8 @@ Cron publishes, through [`core/bus.rs`](../core/bus.rs), these `DomainEvent` var
 - Host agents: `agent::host_agents` is a process-wide `HostAgentResolver`. Cron agent jobs
   (`scheduler/agent_run.rs`) and workflow `agent` nodes consult it before the registries and run
   as the embedder's agent (its prompt, host tools and own `CoreContext`).
-- A cron agent turn must suppress transcript autoload, or it resumes an
-  unrelated conversation. Any new cron path that builds a session host needs
-  `start_cron_turn_clean`.
+- A cron agent turn suppresses transcript autoload. Any new cron path that
+  builds a session host should call `start_cron_turn_clean`.
 - `Schedule::At` jobs are always terminated after one run. Rescheduling would
   leave `next_run` in the past and refire the job every poll.
 - Agent-job failure text shown to users is always a fixed string. Do not put

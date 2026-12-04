@@ -186,15 +186,12 @@ impl OpenHumanSessionHost {
         // so the driver can restore the type after recording partial usage.
         let session_sidecar = options.run_context.data.session_sidecar.clone();
         // Load persisted state before the normal turn lifecycle so the host
-        // can read native recorded declarations for both bound sessions and
-        // cold, unthreaded latest-agent resumes.
-        if matches!(
-            options.resume,
-            ResumeMode::Session | ResumeMode::LatestForAgent
-        ) && self
-            .runtime_session
-            .as_ref()
-            .is_some_and(|session| session.history().is_empty())
+        // can read a bound session's native recorded declarations.
+        if matches!(options.resume, ResumeMode::Session)
+            && self
+                .runtime_session
+                .as_ref()
+                .is_some_and(|session| session.history().is_empty())
         {
             let runtime = self
                 .runtime_session
