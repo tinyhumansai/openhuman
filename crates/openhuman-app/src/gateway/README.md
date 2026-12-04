@@ -35,7 +35,6 @@ gateway_activate(id) ---------> registry::activate
                                    |
                                    v
                      STATE.active = ActiveGateway { id, rpc_url, token }
-                                    (None for Desktop: read live)
                      previous Provisioned -> tear_down()
                                    |
 core_rpc_endpoint ----------------> registry::current -> (rpc_url, token)
@@ -96,11 +95,8 @@ activation records `GatewayStatus::Failed { reason }` and leaves the working
 gateway active. `Provisioned::tear_down` asks TinyBox to close the resource and waits for its
 cleanup acknowledgement; the module retains unacknowledged native ownership.
 
-At launch and while the desktop gateway is selected, `registry::current`
-answers with the embedded core's endpoint, read from the handle on every call.
-It returns an error until the shell holds the core's listener. After a failed
-activation it answers with the same endpoint only when no other gateway was
-already active; an active remote gateway stays in place. Active state is in memory only; after a restart
+At launch, and whenever nothing has been activated, `registry::current` falls
+back to the embedded core. Active state is in memory only; after a restart
 the app starts on the desktop gateway until the frontend activates another.
 On exit, `lib.rs` calls `registry::shutdown`, which tears down any provisioned
 box.
@@ -163,9 +159,8 @@ box.
   variable, so a stored record never holds a credential for a running core.
 - `store::list` returns just the desktop gateway when the file is missing or
   unreadable, while `store::save` refuses to overwrite a file it cannot parse.
-- Shell-side callers that use `core_rpc::local_rpc_post` (the iMessage
-  scanner, local data reset) still reach the embedded core while a gateway is
-  active.
+- Shell-side callers that use `core_rpc::core_rpc_url_value` (the iMessage
+  scanner) still reach the embedded core while a gateway is active.
 
 ## Tests
 

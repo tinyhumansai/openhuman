@@ -77,7 +77,7 @@ entry that connects them:
 
 ```text
  openhuman-core binary   openhuman_rpc::host::cli(args)
- desktop app (GUI)       openhuman_rpc::host::desktop(options, listener, shutdown, ready_tx)
+ desktop app (GUI)       openhuman_rpc::host::desktop(options, shutdown, ready_tx)
  desktop app core/mcp    openhuman_rpc::host::cli(args)
  terminal UI             openhuman_rpc::host::tui()
    each: tinyhumans RuntimeBuilder::connect (transport, hosted proxies,

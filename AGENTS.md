@@ -56,11 +56,10 @@ the root tests keep reaching into the core.
   duplicate core policy in TypeScript or shell code.
 - The desktop core runs as a tokio task managed by
   `crates/openhuman-app/src/core_process.rs` (`openhuman_rpc::host::desktop`).
-  The shell owns the core's loopback listener for the life of the app; the
-  RPC endpoint (`core_rpc_endpoint`: URL and per-launch bearer) is published
-  only while that listener is held. The exception is
-  `OPENHUMAN_CORE_REUSE_EXISTING=1`, a debug mode that attaches to an external
-  core's port the shell does not hold.
+  Frontend RPC uses the per-launch bearer returned through the
+  `core_rpc_token` command.
+- `OPENHUMAN_CORE_REUSE_EXISTING=1` connects the shell to an external core for
+  debugging.
 
 ## Common commands
 
@@ -417,9 +416,9 @@ Additional rules:
   extension, so a host without this crate has no `http_host` surface.
 - The hosts boot through `openhuman_rpc::host`: `host::cli(args)` is the
   `openhuman-core` binary (and the app's `core` / `mcp` subcommands);
-  `host::desktop(DesktopOptions, listener, shutdown, ready_tx)` is the desktop
-  shell's embedded server (in-memory bearer, served on the listener the shell
-  binds and holds, ready signal); `host::tui()` builds the TUI's runtime. Each
+  `host::desktop(DesktopOptions, shutdown, ready_tx)` is the desktop shell's
+  embedded server (in-memory bearer, preferred port with stale-listener
+  takeover, ready signal); `host::tui()` builds the TUI's runtime. Each
   connects the TinyHumans backend itself. One embed runtime exists per
   process, so a host that restarts its server must let the old task (and the
   runtime it owns) drop before it spawns the next.
