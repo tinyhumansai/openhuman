@@ -39,6 +39,9 @@ fn a_profile_chat_keeps_the_operator_chat_provider() {
         .build()
         .unwrap()
         .block_on(async {
+            // The subject is the model choice, not the input screen: the
+            // screen allows the message so each request reaches that choice.
+            let _scan = crate::security::prompt_injection::install_allowing_prompt_scan();
             let tmp = tempfile::tempdir().unwrap();
             let config = Config {
                 workspace_dir: tmp.path().join("workspace"),
