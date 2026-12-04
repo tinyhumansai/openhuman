@@ -28,7 +28,7 @@
 //! preference: two sources of truth for a permission is how one of them ends up
 //! stale and permissive.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use serde::de::DeserializeOwned;
