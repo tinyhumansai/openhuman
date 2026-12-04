@@ -1182,9 +1182,7 @@ fn shutdown_waits_for_a_publication_in_progress() {
             let handle = handle.clone();
             async move { handle.send_terminate_signal().await }
         });
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
         assert!(!handle.closed.load(std::sync::atomic::Ordering::SeqCst));
         drop(publishing);
         terminate.await.expect("terminate");
