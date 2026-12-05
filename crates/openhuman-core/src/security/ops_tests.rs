@@ -8,6 +8,9 @@ fn security_policy_info_returns_all_documented_fields() {
     // any rename / removal of a field would break the UI.
     let outcome = security_policy_info_for_config(&Config::default());
     for key in [
+        "enabled",
+        "enforced",
+        "security_enabled",
         "autonomy",
         "workspace_only",
         "allowed_commands",
@@ -25,6 +28,28 @@ fn security_policy_info_returns_all_documented_fields() {
         .logs
         .iter()
         .any(|l| l.contains("security_policy_info computed")));
+}
+
+#[test]
+fn security_policy_info_distinguishes_configured_and_effective_policy() {
+    let mut config = Config::default();
+    config.autonomy.enabled = false;
+    let disabled = security_policy_info_for_config(&config).value;
+    assert_eq!(disabled["enabled"], json!(false));
+    assert_eq!(disabled["enforced"], json!(false));
+
+    config.autonomy.enabled = true;
+    let enabled = security_policy_info_for_config(&config).value;
+    assert_eq!(enabled["enabled"], json!(true));
+    assert_eq!(enabled["enforced"], enabled["security_enabled"]);
+    #[cfg(feature = "security-module")]
+    assert_eq!(enabled["enforced"], json!(true));
+
+    config.security = crate::config::SecurityModeConfig::off();
+    let security_off = security_policy_info_for_config(&config).value;
+    assert_eq!(security_off["enabled"], json!(true));
+    assert_eq!(security_off["security_enabled"], json!(false));
+    assert_eq!(security_off["enforced"], json!(false));
 }
 
 #[test]

@@ -7,8 +7,11 @@ use crate::config::Config;
 use crate::core::Outcome;
 use crate::security::SecurityPolicy;
 
-fn policy_info_payload(policy: SecurityPolicy) -> serde_json::Value {
+fn policy_info_payload(policy: SecurityPolicy, security_enabled: bool) -> serde_json::Value {
     json!({
+        "enabled": policy.enabled,
+        "security_enabled": security_enabled,
+        "enforced": policy.enabled && security_enabled,
         "autonomy": policy.autonomy,
         "workspace_only": policy.workspace_only,
         "allowed_commands": policy.allowed_commands,
@@ -21,7 +24,8 @@ fn policy_info_payload(policy: SecurityPolicy) -> serde_json::Value {
 pub fn security_policy_info_for_config(config: &Config) -> Outcome<serde_json::Value> {
     let policy =
         SecurityPolicy::from_config(&config.autonomy, &config.workspace_dir, &config.action_dir);
-    let payload = policy_info_payload(policy);
+    let security_enabled = crate::security::switch::disabled_for(Some(config)).is_none();
+    let payload = policy_info_payload(policy, security_enabled);
     Outcome::single_log(payload, "security_policy_info computed from active config")
 }
 
