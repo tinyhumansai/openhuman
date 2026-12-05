@@ -105,8 +105,10 @@ fn protected_path_denial_does_not_unconditionally_recommend_raising_tier() {
     let raw = "[policy-blocked] access to the protected path ~/.ssh/config is forbidden";
     let msg = maybe_enrich_policy_block("file_read", raw).expect("policy block is enriched");
     assert!(msg.contains("protected"));
-    assert!(msg.contains("tier"));
-    assert!(msg.contains("does not"));
+    assert!(msg.contains("If it is a tier or command-policy restriction"));
+    assert!(msg.contains(
+        "tier does not bypass protected paths, invalid paths, or local-only privacy restrictions"
+    ));
     assert!(!msg.contains("Workaround: Raise the agent's access tier"));
     assert!(msg.contains("Relay this to the user"));
 }
