@@ -2,6 +2,9 @@ use super::*;
 use crate::config::Config;
 use crate::core::runtime::{ContextOverlay, CoreContext, DispatchCtx, DomainSet};
 use crate::tools::toolpacks::ToolGroups;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use tinyinference_llm::model::{ChatModel, ModelRequest, ModelResponse};
 
 const CHILD: &str = "OPENHUMAN_TEST_SAAS_WEB_CHAT_MODEL_CHOICE";
 const TEST_NAME: &str =
@@ -10,6 +13,75 @@ const CHILD_PASSED: &str = "SAAS_WEB_CHAT_MODEL_CHOICE_CHILD_PASSED";
 /// The chat surface's English copy for `chat_error.model_unavailable`.
 const MODEL_UNAVAILABLE: &str =
     "The selected model isn't available on your provider. Check your model settings.";
+/// Models that name a provider running on this host.
+const HOST_RUN: [&str; 4] = [
+    "claude-code:sonnet",
+    "ollama:llama3",
+    "local-openai:qwen",
+    "claude_agent_sdk",
+];
+
+/// Counts the turns that reach a model. Installed through the factory's test
+/// seam, so a turn that is accepted runs here and starts no model process.
+struct CountingModel {
+    inner: tinyagents_harness::testkit::ScriptedModel,
+    calls: Arc<AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl ChatModel<()> for CountingModel {
+    async fn invoke(
+        &self,
+        state: &(),
+        request: ModelRequest,
+    ) -> tinyinference_llm::Result<ModelResponse> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        self.inner.invoke(state, request).await
+    }
+}
+
+/// How many more model calls than `before` arrive within a short wait.
+async fn calls_after(calls: &AtomicUsize, before: usize) -> usize {
+    for _ in 0..200 {
+        if calls.load(Ordering::SeqCst) > before {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    calls.load(Ordering::SeqCst) - before
+}
+
+/// The route a turn takes for each host-run model, without building a model.
+/// The config carries the two fields web chat writes for that choice in
+/// `web_chat/session.rs` `effective_session_config`: `default_model` (line 97)
+/// and, for a qualified local or built-in route, `chat_provider` (lines
+/// 119-123). The bare `claude_agent_sdk` sets only `default_model`.
+#[test]
+fn a_host_run_model_choice_names_a_host_run_route() {
+    use tinyinference_providers::route::{ProviderRoute, RouteKind};
+    for model in HOST_RUN {
+        let mut config = Config {
+            default_model: Some(model.to_string()),
+            ..Config::default()
+        };
+        if model.contains(':') {
+            config.chat_provider = Some(model.to_string());
+            let kind = ProviderRoute::parse(model).unwrap().kind();
+            assert!(
+                matches!(
+                    kind,
+                    RouteKind::Local(_) | RouteKind::ClaudeCode | RouteKind::ClaudeAgentSdk
+                ),
+                "{model}: {kind:?}"
+            );
+        }
+        assert_eq!(
+            crate::inference::provider::provider_for_role("chat", &config),
+            model,
+            "chat route for {model}"
+        );
+    }
+}
 
 /// A profile's web chat runs on the operator's providers whichever entry it
 /// comes through: the `channel_web_chat` RPC and the socket `chat:start`
@@ -42,6 +114,13 @@ fn a_profile_chat_keeps_the_operator_chat_provider() {
             // The subject is the model choice, not the input screen: the
             // screen allows the message so each request reaches that choice.
             let _scan = crate::security::prompt_injection::install_allowing_prompt_scan();
+            let calls = Arc::new(AtomicUsize::new(0));
+            let _model = crate::inference::provider::factory::test_provider_override::install_model(
+                Arc::new(CountingModel {
+                    inner: tinyagents_harness::testkit::ScriptedModel::replies(vec!["done"; 64]),
+                    calls: Arc::clone(&calls),
+                }),
+            );
             let tmp = tempfile::tempdir().unwrap();
             let config = Config {
                 workspace_dir: tmp.path().join("workspace"),
@@ -57,16 +136,13 @@ fn a_profile_chat_keeps_the_operator_chat_provider() {
             let unrefused = CoreContext::scope(profile, async {
                 let ctx = DispatchCtx::host_default();
                 let mut unrefused = Vec::new();
-                for model in [
-                    "claude-code:sonnet",
-                    "ollama:llama3",
-                    "local-openai:qwen",
-                    "claude_agent_sdk",
-                ] {
+                for (index, model) in HOST_RUN.into_iter().enumerate() {
+                    let socket_thread = format!("thread-model-choice-socket-{index}");
+                    let before = calls.load(Ordering::SeqCst);
                     let socket = start_chat(
                         &ctx,
                         "client-model-choice",
-                        "thread-model-choice",
+                        &socket_thread,
                         "hello",
                         Some(model.to_string()),
                         None,
@@ -77,13 +153,18 @@ fn a_profile_chat_keeps_the_operator_chat_provider() {
                     .await
                     .map_err(|error| error.to_string());
                     if socket.as_ref().err().map(String::as_str) != Some(MODEL_UNAVAILABLE) {
-                        unrefused.push(format!("socket chat start with {model}: {socket:?}"));
+                        let reached = calls_after(&calls, before).await;
+                        unrefused.push(format!(
+                            "socket chat start with {model}: {socket:?}; model calls {reached}"
+                        ));
                     }
 
+                    let rpc_thread = format!("thread-model-choice-rpc-{index}");
+                    let before = calls.load(Ordering::SeqCst);
                     let rpc = super::super::channel_ops::channel_web_chat_with_attachments(
                         &ctx,
                         "client-model-choice",
-                        "thread-model-choice",
+                        &rpc_thread,
                         "hello",
                         Some(model.to_string()),
                         None,
@@ -98,15 +179,20 @@ fn a_profile_chat_keeps_the_operator_chat_provider() {
                     .await
                     .map(|_| "accepted");
                     if rpc.as_ref().err().map(String::as_str) != Some(MODEL_UNAVAILABLE) {
-                        unrefused.push(format!("web chat RPC with {model}: {rpc:?}"));
+                        let reached = calls_after(&calls, before).await;
+                        unrefused.push(format!(
+                            "web chat RPC with {model}: {rpc:?}; model calls {reached}"
+                        ));
                     }
                 }
                 unrefused
             })
             .await;
             assert!(
-                unrefused.is_empty(),
-                "every host-run model must get the model-unavailable reply:\n{}",
+                unrefused.is_empty() && calls.load(Ordering::SeqCst) == 0,
+                "every host-run model must get the model-unavailable reply and reach no model \
+                 (model calls {}):\n{}",
+                calls.load(Ordering::SeqCst),
                 unrefused.join("\n")
             );
         });
