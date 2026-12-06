@@ -111,9 +111,11 @@ fn a_profile_chat_keeps_the_operator_chat_provider() {
         .build()
         .unwrap()
         .block_on(async {
-            // The subject is the model choice, not the input screen: the
-            // screen allows the message so each request reaches that choice.
-            let _scan = crate::security::prompt_injection::install_allowing_prompt_scan();
+            // The subject is the model choice, not the input screen. This
+            // profile context gives the screen no configuration, so it would
+            // hold every message; with security off for this thread the
+            // message is allowed and each request reaches the model choice.
+            let _security_off = crate::security::switch::off_for_this_thread();
             let calls = Arc::new(AtomicUsize::new(0));
             let _model = crate::inference::provider::factory::test_provider_override::install_model(
                 Arc::new(CountingModel {
