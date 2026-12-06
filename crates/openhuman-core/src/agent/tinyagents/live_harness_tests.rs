@@ -280,3 +280,49 @@ async fn a_call_that_needs_approval_asks_once_and_runs_when_approved() {
     assert!(text.contains("written"), "the approved call runs: {text}");
     assert_eq!(runs.load(Ordering::SeqCst), 1);
 }
+
+/// A tool policy whose session lets `alpha` run on the web channel.
+fn alpha_policy(
+    tools: &[Box<dyn tinytools::Tool>],
+) -> crate::agent::tinyagents::ToolPolicyEnforcement {
+    let permissions = std::collections::HashMap::from([(
+        "web".to_string(),
+        PermissionLevel::Dangerous.to_string(),
+    )]);
+    let session = tinytools::agent_policy::ToolPolicyEngine::build_session(
+        "orchestrator",
+        "web",
+        "chat",
+        &permissions,
+        tools,
+        &std::collections::HashSet::from(["alpha".to_string()]),
+    );
+    crate::agent::tinyagents::ToolPolicyEnforcement {
+        policy: Arc::new(crate::agent::tinyagents::middleware::tool_policy::AllowAllToolPolicy),
+        session,
+        channel: "web".to_string(),
+        agent_definition_id: "orchestrator".to_string(),
+    }
+}
+
+#[tokio::test]
+async fn the_session_tool_policy_decides_through_the_gate() {
+    let tools: Vec<Box<dyn tinytools::Tool>> =
+        vec![Box::new(NamedTool("alpha")), Box::new(NamedTool("beta"))];
+    // The policy lets `alpha` run and does not list `beta`.
+    let tool_policy = alpha_policy(&tools);
+    let mut surface = surface_with(
+        tools,
+        &["alpha", "beta"],
+        policy(false, AutonomyLevel::Full),
+    );
+    surface.tool_policy = Some(tool_policy);
+    surface.config = Some(Arc::new(crate::config::Config::default()));
+    let harness = assemble_live_tool_harness(surface, ApprovalTurnContext::default());
+    assert!(run_call(&harness, "c1", "alpha").await.contains("ok"));
+    let refused = run_call(&harness, "c2", "beta").await;
+    assert!(
+        refused.contains("blocked by the session tool policy"),
+        "the tool policy refuses `beta`: {refused}"
+    );
+}

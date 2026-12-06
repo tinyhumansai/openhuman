@@ -25,3 +25,18 @@ fn exposes_durable_visible_tools_and_policy() {
     assert!(host.live_tool_surface().has_thread);
     let _ = host.live_workspace_descriptor();
 }
+
+#[test]
+fn a_session_without_a_recorded_policy_rebuilds_it_from_its_settings() {
+    let mut config = crate::config::Config::default();
+    config.autonomy.enabled = true;
+    config.autonomy.level = crate::security::AutonomyLevel::ReadOnly;
+    let rebuilt = policy_from_settings(Some(&config));
+    assert_eq!(rebuilt.autonomy, crate::security::AutonomyLevel::ReadOnly);
+    assert!(rebuilt.enabled);
+
+    let defaults = crate::config::Config::default();
+    let from_defaults = policy_from_settings(None);
+    assert_eq!(from_defaults.autonomy, defaults.autonomy.level);
+    assert_eq!(from_defaults.enabled, defaults.autonomy.enabled);
+}

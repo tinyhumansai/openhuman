@@ -47,22 +47,32 @@ impl OpenHumanSessionHost {
     /// the definition registry has none recorded; it gets one from the same
     /// settings, so the tier still binds.
     fn live_security_policy(&self) -> Arc<crate::security::SecurityPolicy> {
-        if let Some(base) = &self.hosted_base {
-            return Arc::clone(&base.security_policy);
+        match &self.hosted_base {
+            Some(base) => Arc::clone(&base.security_policy),
+            None => policy_from_settings(self.runtime_config.as_deref()),
         }
-        tracing::warn!(
-            "[voice-live] no hosted base: live tools are checked against a policy rebuilt from settings"
-        );
-        let config = self
-            .runtime_config
-            .clone()
-            .unwrap_or_else(|| Arc::new(crate::config::Config::default()));
-        Arc::new(crate::security::SecurityPolicy::from_config(
-            &config.autonomy,
-            &config.workspace_dir,
-            &config.action_dir,
-        ))
     }
+}
+
+/// The policy for a session with no recorded one, rebuilt from its settings
+/// (the defaults when it has none).
+fn policy_from_settings(
+    config: Option<&crate::config::Config>,
+) -> Arc<crate::security::SecurityPolicy> {
+    tracing::warn!("[voice-live] no hosted base: live tools use a policy rebuilt from settings");
+    let default;
+    let config = match config {
+        Some(config) => config,
+        None => {
+            default = crate::config::Config::default();
+            &default
+        }
+    };
+    Arc::new(crate::security::SecurityPolicy::from_config(
+        &config.autonomy,
+        &config.workspace_dir,
+        &config.action_dir,
+    ))
 }
 
 #[cfg(test)]
