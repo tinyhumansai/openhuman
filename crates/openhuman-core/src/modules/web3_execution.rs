@@ -105,8 +105,8 @@ fn decode_token_call(calldata: &str, own_addresses: &[String]) -> Option<String>
     }
     let (name, labels): (&str, &[&str]) = match hex[..8].to_ascii_lowercase().as_str() {
         "a9059cbb" => ("transfer", &["to", "amount"]),
-        "095ea7b3" => ("approve", &["spender", "amount"]),
-        "23b872dd" => ("transferFrom", &["from", "to", "amount"]),
+        "095ea7b3" => ("approve", &["spender", "value"]),
+        "23b872dd" => ("transferFrom", &["from", "to", "value"]),
         _ => return None,
     };
     let args = &hex[8..];
@@ -116,7 +116,7 @@ fn decode_token_call(calldata: &str, own_addresses: &[String]) -> Option<String>
     let mut parts = Vec::new();
     for (label, word) in labels.iter().zip(args.as_bytes().chunks(64)) {
         let word = std::str::from_utf8(word).ok()?;
-        let value = if *label == "amount" {
+        let value = if matches!(*label, "amount" | "value") {
             word_decimal(word)?
         } else {
             let address = word_address(&word.to_ascii_lowercase())?;

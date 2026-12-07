@@ -235,7 +235,7 @@ fn token_calls_are_decoded_and_foreign_addresses_marked() {
         decode_token_call(&approve, &own()).as_deref(),
         Some(
             format!(
-                "approve(spender: {own_evm}, amount: \
+                "approve(spender: {own_evm}, value: \
                  115792089237316195423570985008687907853269984665640564039457584007913129639935)"
             )
             .as_str()
@@ -246,7 +246,7 @@ fn token_calls_are_decoded_and_foreign_addresses_marked() {
     assert_eq!(
         decode_token_call(&from, &own()).as_deref(),
         Some(
-            format!("transferFrom(from: {own_evm}, to: {foreign} (not this wallet), amount: 0)")
+            format!("transferFrom(from: {own_evm}, to: {foreign} (not this wallet), value: 0)")
                 .as_str()
         )
     );
