@@ -613,4 +613,17 @@ fn a_definition_takes_only_the_configured_mcp_tools_its_belt_admits() {
             "{case}"
         );
     }
+
+    // A named belt's `extra_tools` ("also include these") are part of its
+    // allow-list too, so a tool named only there is admitted.
+    let mut def = mcp_belt(listing(&["file_read"]), SandboxMode::None, false);
+    def.extra_tools = vec![tool.to_string()];
+    assert!(
+        admits_configured_mcp_tool(&def, tool, false),
+        "named in extra_tools"
+    );
+    assert!(
+        !admits_configured_mcp_tool(&def, "mcp_weather_alerts", false),
+        "not named"
+    );
 }
