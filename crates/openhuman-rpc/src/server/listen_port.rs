@@ -416,6 +416,47 @@ fn is_openhuman_root_body(body: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Names the listening socket a supervising process hands to the core.
+pub(crate) const LISTEN_FD_ENV_VAR: &str = "OPENHUMAN_CORE_LISTEN_FD";
+
+/// Takes the listening socket named by [`LISTEN_FD_ENV_VAR`], if any. The
+/// variable is removed and the returned socket is close-on-exec, so no child
+/// process sees either.
+#[cfg(unix)]
+pub(crate) fn inherited_listener() -> std::io::Result<Option<std::net::TcpListener>> {
+    use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+
+    let Some(raw) = std::env::var_os(LISTEN_FD_ENV_VAR) else {
+        return Ok(None);
+    };
+    // SAFETY: runs once during bind, before the server spawns anything.
+    unsafe { std::env::remove_var(LISTEN_FD_ENV_VAR) };
+    let fd: RawFd = raw
+        .to_str()
+        .and_then(|s| s.trim().parse().ok())
+        .filter(|fd| *fd > 2)
+        .ok_or_else(|| {
+            std::io::Error::new(
+                ErrorKind::InvalidInput,
+                format!("{LISTEN_FD_ENV_VAR} is not a descriptor number"),
+            )
+        })?;
+    // SAFETY: the supervising process passed this descriptor to this process
+    // alone and nothing else here owns it.
+    let handed = unsafe { OwnedFd::from_raw_fd(fd) };
+    let listener = std::net::TcpListener::from(handed.try_clone()?);
+    drop(handed);
+    listener.local_addr()?;
+    listener.set_nonblocking(true)?;
+    debug!("[core] serving on the listening socket handed in by the supervisor");
+    Ok(Some(listener))
+}
+
+#[cfg(not(unix))]
+pub(crate) fn inherited_listener() -> std::io::Result<Option<std::net::TcpListener>> {
+    Ok(None)
+}
+
 #[cfg(test)]
 #[path = "listen_port_tests.rs"]
 mod tests;

@@ -387,3 +387,58 @@ async fn pick_listen_port_identifies_ipv6_openhuman_listener_when_supported() {
         matches!(error, PickListenPortError::WouldTakeOver { preferred, fingerprint } if preferred == port && fingerprint == "openhuman-core")
     );
 }
+
+#[cfg(unix)]
+static LISTEN_FD_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(unix)]
+fn inherited_listener_for(value: Option<String>) -> std::io::Result<Option<std::net::TcpListener>> {
+    let _guard = LISTEN_FD_ENV_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    // SAFETY: every test touching this variable holds the lock above.
+    unsafe {
+        match value {
+            Some(value) => std::env::set_var(LISTEN_FD_ENV_VAR, value),
+            None => std::env::remove_var(LISTEN_FD_ENV_VAR),
+        }
+    }
+    let result = inherited_listener();
+    assert!(
+        std::env::var_os(LISTEN_FD_ENV_VAR).is_none(),
+        "the variable must not outlive the read"
+    );
+    result
+}
+
+#[cfg(unix)]
+#[test]
+fn inherited_listener_adopts_the_handed_socket() {
+    use std::os::fd::{AsRawFd, IntoRawFd};
+
+    let handed = reserve_port();
+    let addr = handed.local_addr().unwrap();
+    let fd = handed.into_raw_fd();
+    let listener = inherited_listener_for(Some(fd.to_string()))
+        .expect("adopt handed socket")
+        .expect("a listener was handed in");
+    assert_eq!(listener.local_addr().unwrap(), addr);
+    assert_ne!(listener.as_raw_fd(), fd);
+    std::net::TcpStream::connect(addr).expect("the adopted socket still listens");
+}
+
+#[cfg(unix)]
+#[test]
+fn inherited_listener_is_none_when_unset() {
+    assert!(inherited_listener_for(None).unwrap().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn inherited_listener_rejects_a_non_socket() {
+    use std::os::fd::IntoRawFd;
+
+    let fd = std::fs::File::open("/dev/null").unwrap().into_raw_fd();
+    assert!(inherited_listener_for(Some(fd.to_string())).is_err());
+    assert!(inherited_listener_for(Some("not-a-number".into())).is_err());
+}

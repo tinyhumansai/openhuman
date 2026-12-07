@@ -96,6 +96,14 @@ pub async fn serve(
             "[core] Bind resolution: host={resolved_host} (from {host_source}), port={resolved_port} (from {port_source})"
         );
 
+    let inherited = super::listen_port::inherited_listener()?
+        .map(tokio::net::TcpListener::from_std)
+        .transpose()?;
+    let resolved_host = match &inherited {
+        Some(listener) => listener.local_addr()?.ip().to_string(),
+        None => resolved_host,
+    };
+
     // Safety check: refuse to bind on a non-loopback address without an
     // explicit operator-supplied RPC token. Without this, the entire RPC
     // surface (tool execution, file access, credentials) is unauthenticated
@@ -135,19 +143,26 @@ pub async fn serve(
     } else {
         super::listen_port::OccupiedByCore::Fallback
     };
-    let pick = super::listen_port::pick_listen_port_for_host_with(
-        host.as_str(),
-        preferred_port,
-        occupied_by_core,
-    )
-    .await
-    .map_err(|err| {
-        log::error!("[core] Failed to bind to {host}:{preferred_port}: {err}");
-        anyhow::Error::new(err)
-    })?;
-    let listen_port = pick.port;
+    let (listener, listen_port, fallback_from) = match inherited {
+        Some(listener) => {
+            let port = listener.local_addr()?.port();
+            (listener, port, None)
+        }
+        None => {
+            let pick = super::listen_port::pick_listen_port_for_host_with(
+                host.as_str(),
+                preferred_port,
+                occupied_by_core,
+            )
+            .await
+            .map_err(|err| {
+                log::error!("[core] Failed to bind to {host}:{preferred_port}: {err}");
+                anyhow::Error::new(err)
+            })?;
+            (pick.listener, pick.port, pick.fallback_from)
+        }
+    };
     let bind_addr = format!("{host}:{listen_port}");
-    let listener = pick.listener;
     if let Ok(local_addr) = listener.local_addr() {
         runtime.listener_bound(local_addr);
     }
@@ -213,7 +228,7 @@ pub async fn serve(
     if let Some(tx) = ready_tx {
         let _ = tx.send(EmbeddedReadySignal {
             port: listen_port,
-            fallback_from: pick.fallback_from,
+            fallback_from,
         });
     }
 
