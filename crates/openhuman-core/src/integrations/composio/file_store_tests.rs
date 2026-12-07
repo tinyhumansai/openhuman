@@ -176,3 +176,28 @@ async fn stores_driven_by_two_handed_contexts_do_not_cross() {
     assert_eq!(from_a.get("n"), Some(&1));
     assert_eq!(from_b.get("n"), Some(&10));
 }
+
+#[tokio::test]
+async fn a_legacy_state_file_created_after_the_first_load_is_not_imported() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = config_in(&dir);
+    let ctx = crate::core::runtime::DispatchCtx::ambient();
+    let first: BTreeMap<String, u32> = load(&ctx, &config, USER_SCOPES_FILE).await.unwrap();
+    assert!(first.is_empty());
+
+    let legacy_dir = dir.path().join("integrations");
+    std::fs::create_dir_all(&legacy_dir).unwrap();
+    std::fs::write(legacy_dir.join(USER_SCOPES_FILE), r#"{"gmail":7}"#).unwrap();
+
+    let later: BTreeMap<String, u32> = load(&ctx, &config, USER_SCOPES_FILE).await.unwrap();
+    assert!(later.is_empty(), "got {later:?}");
+    let seen = update(
+        &ctx,
+        &config,
+        USER_SCOPES_FILE,
+        |v: &mut BTreeMap<String, u32>| (v.clone(), false),
+    )
+    .await
+    .unwrap();
+    assert!(seen.is_empty(), "got {seen:?}");
+}
