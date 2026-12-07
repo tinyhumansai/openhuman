@@ -4,7 +4,7 @@
 #[cfg(any(test, feature = "e2e-test-support", feature = "rss-bench"))]
 use super::test_provider_override;
 use super::{
-    access_gates::{emit_inference_egress, enforce_local_only_inference},
+    access_gates::{emit_inference_egress, enforce_local_only_inference, turn_is_read_only},
     cloud_slug::resolve_cloud_slug_with_access,
     credentials::CredentialAccess,
     local_runtime::try_create_local_runtime_chat_model_from_string,
@@ -196,6 +196,11 @@ impl OpenHumanModelFactory<'_> {
                 !effective_model.is_empty(),
                 "subprocess model route for role '{role}' has an empty model"
             );
+            let read_only = turn_is_read_only(
+                self.ctx.turn_origin_or_scoped().as_ref(),
+                &self.config.agent.channel_permissions,
+            );
+            anyhow::ensure!(!read_only, "this provider cannot serve a read-only turn");
             let route_kind = route.kind();
             let egress_name = match route_kind {
                 RouteKind::ClaudeCode => format!(
@@ -222,7 +227,7 @@ impl OpenHumanModelFactory<'_> {
                 action_dir: self.config.action_dir.clone(),
                 documents,
                 claude_agent_sdk: (&self.config.claude_agent_sdk).into(),
-                mcp_provider: Some(Arc::new(OpenHumanMcpEndpoint)),
+                mcp_provider: Some(Arc::new(OpenHumanMcpEndpoint { read_only })),
             };
             let model = tinyagents_harness::host::model_factory::build_claude_subprocess_model(
                 route, &context,

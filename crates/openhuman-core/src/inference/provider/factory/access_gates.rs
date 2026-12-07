@@ -300,6 +300,30 @@ pub(super) fn emit_inference_egress(role: &str, provider: &str, egress: &EgressL
     );
 }
 
+/// Whether the turn from `origin` may only read: an external-channel turn whose
+/// channel resolves below `Write` in `channel_permissions`, by the same rule
+/// the session's tool policy applies.
+pub(super) fn turn_is_read_only(
+    origin: Option<&crate::core::runtime::turn_origin::AgentTurnOrigin>,
+    channel_permissions: &std::collections::HashMap<String, String>,
+) -> bool {
+    use crate::core::runtime::turn_origin::AgentTurnOrigin;
+    let Some(AgentTurnOrigin::ExternalChannel { channel, .. }) = origin else {
+        return false;
+    };
+    let allowed = tinytools::ToolPolicyEngine::build_session_from_refs(
+        "",
+        channel.as_str(),
+        "",
+        channel_permissions,
+        &[],
+        &std::collections::HashSet::new(),
+    )
+    .profile
+    .allowed_permission;
+    allowed < tinytools::PermissionLevel::Write
+}
+
 /// Caller-owned runtimes authenticate independently of the OpenHuman account.
 /// Claude subprocesses still use external inference and remain subject to the
 /// privacy gate; this exemption only concerns OpenHuman registration.

@@ -85,8 +85,22 @@ pub(super) fn try_create_claude_code_chat_model_for_inspection(
     try_create_claude_agent_sdk_chat_model_for_inspection(role, &sdk_provider, config)
 }
 
+/// The in-process MCP endpoint handed to a subprocess route. A read-only turn
+/// gets the bearer that reaches read-only tools alone.
 #[derive(Debug)]
-pub(super) struct OpenHumanMcpEndpoint;
+pub(super) struct OpenHumanMcpEndpoint {
+    pub(super) read_only: bool,
+}
+
+impl OpenHumanMcpEndpoint {
+    pub(super) fn bearer(&self, endpoint: crate::mcp::server::LocalMcpEndpoint) -> String {
+        if self.read_only {
+            endpoint.read_only_token
+        } else {
+            endpoint.token
+        }
+    }
+}
 
 #[async_trait::async_trait]
 impl tinyagents_harness::providers::claude_code::driver::McpEndpointProvider
@@ -101,7 +115,7 @@ impl tinyagents_harness::providers::claude_code::driver::McpEndpointProvider
         Ok(
             tinyagents_harness::providers::claude_code::driver::McpEndpoint {
                 addr: endpoint.addr,
-                token: endpoint.token,
+                token: self.bearer(endpoint),
             },
         )
     }
