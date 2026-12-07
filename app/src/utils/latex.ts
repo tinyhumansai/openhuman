@@ -1,3 +1,5 @@
+import rehypeKatex from 'rehype-katex';
+
 /**
  * Normalize LaTeX math delimiters emitted by upstream LLMs into the
  * `$...$` / `$$...$$` form that `remark-math` understands.
@@ -64,3 +66,9 @@ export function hasLatexContent(input: string): boolean {
   if (!input) return false;
   return LATEX_SIGNATURE.test(input);
 }
+
+/** `rehype-katex` with an upper bound, in em, on any box a math expression may size. */
+export const KATEX_REHYPE_PLUGIN: [typeof rehypeKatex, { maxSize: number }] = [
+  rehypeKatex,
+  { maxSize: 10 },
+];
