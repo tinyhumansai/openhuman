@@ -63,17 +63,24 @@ impl SecurityPolicy {
                 children_only: false,
             })
             .collect();
-        if let Some(account_dir) = self.workspace_dir.parent() {
-            reserved_paths.push(PathReservation {
-                path: account_dir.join(ACCOUNT_CONFIG_FILE),
-                exceptions: Vec::new(),
-                children_only: false,
-            });
-            reserved_paths.push(PathReservation {
-                path: account_dir.join(ACCOUNT_MCP_TOKEN_FILE),
-                exceptions: Vec::new(),
-                children_only: false,
-            });
+        let (config_dir, _) = crate::config::resolve_config_dir_for_workspace(&self.workspace_dir);
+        let mut account_dirs: Vec<PathBuf> = self
+            .workspace_dir
+            .parent()
+            .map(PathBuf::from)
+            .into_iter()
+            .collect();
+        if !account_dirs.contains(&config_dir) {
+            account_dirs.push(config_dir);
+        }
+        for account_dir in account_dirs {
+            for file in [ACCOUNT_CONFIG_FILE, ACCOUNT_MCP_TOKEN_FILE] {
+                reserved_paths.push(PathReservation {
+                    path: account_dir.join(file),
+                    exceptions: Vec::new(),
+                    children_only: false,
+                });
+            }
         }
         let tool_results = artifacts_dir.join(ARTIFACT_TOOL_RESULTS_DIR);
         reserved_paths.push(PathReservation {
