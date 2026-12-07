@@ -242,12 +242,18 @@ async fn a_call_that_needs_approval_asks_once_and_runs_when_approved() {
         ApprovalGate::init_global(config.clone(), format!("session-{}", uuid::Uuid::new_v4()));
 
     let runs = Arc::new(AtomicUsize::new(0));
+    // The session's tool policy is in place too, so its middleware sits in
+    // front of the gate and still lets the one prompt through.
+    let tools: Vec<Box<dyn tinytools::Tool>> = vec![Box::new(WritingTool(Arc::clone(&runs)))];
+    let tool_policy = web_policy(&tools, PermissionLevel::Dangerous, &["write_note"]);
+    let mut surface = surface_with(
+        tools,
+        &["write_note"],
+        policy(true, AutonomyLevel::Supervised),
+    );
+    surface.tool_policy = Some(tool_policy);
     let harness = Arc::new(assemble_live_tool_harness(
-        surface_with(
-            vec![Box::new(WritingTool(Arc::clone(&runs)))],
-            &["write_note"],
-            policy(true, AutonomyLevel::Supervised),
-        ),
+        surface,
         ApprovalTurnContext::chat(ApprovalChatContext {
             thread_id: "thread-live".into(),
             client_id: "client-live".into(),
@@ -395,4 +401,56 @@ async fn a_call_whose_arguments_exceed_the_channel_level_is_refused() {
         "a cancelling call is over the channel's level: {refused}"
     );
     assert_eq!(runs.load(Ordering::SeqCst), 1, "only the reading call ran");
+}
+
+#[cfg(feature = "security-module")]
+#[tokio::test]
+async fn a_call_the_channel_refuses_spends_no_action() {
+    use crate::modules::security::gap::{install_budget_port, BudgetOp, ScriptedBudgetPort};
+    let port = ScriptedBudgetPort::replying(tinysecurity_bus::BudgetDecision2::Allow);
+    let _budget = install_budget_port(port.clone());
+    let spends = || {
+        port.asked()
+            .into_iter()
+            .filter(|(op, _)| *op == BudgetOp::Spend)
+            .count()
+    };
+    let runs = Arc::new(AtomicUsize::new(0));
+    let tools: Vec<Box<dyn tinytools::Tool>> = vec![Box::new(ScheduleTool(runs.clone()))];
+    let tool_policy = web_policy(&tools, PermissionLevel::ReadOnly, &["schedule"]);
+    let mut surface = surface_with(tools, &["schedule"], policy(true, AutonomyLevel::Full));
+    surface.tool_policy = Some(tool_policy);
+    surface.config = Some(Arc::new(crate::config::Config::default()));
+    let harness = assemble_live_tool_harness(surface, ApprovalTurnContext::default());
+
+    let listed = run_call_with(
+        &harness,
+        "c1",
+        "schedule",
+        serde_json::json!({"action": "list"}),
+    )
+    .await;
+    assert!(
+        listed.contains("scheduled"),
+        "a reading call runs: {listed}"
+    );
+    let after_list = spends();
+    let refused = run_call_with(
+        &harness,
+        "c2",
+        "schedule",
+        serde_json::json!({"action": "cancel"}),
+    )
+    .await;
+    assert!(
+        !refused.contains("scheduled"),
+        "the channel refuses the call: {refused}"
+    );
+    assert_eq!(
+        spends(),
+        after_list,
+        "a refused call spends no action: {:?}",
+        port.asked()
+    );
+    assert_eq!(runs.load(Ordering::SeqCst), 1);
 }
