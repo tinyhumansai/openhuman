@@ -301,7 +301,8 @@ fn fingerprint(route: &serde_json::Value) -> u64 {
 ///
 /// The module's route is process-global. A caller on another route waits for
 /// every holder to finish before it reconfigures the module; callers on the
-/// same route proceed together.
+/// same route proceed together. Drop it as soon as the call returns: holding
+/// it across other awaits blocks route changes.
 pub struct RoutedProxy {
     proxy: Proxy,
     _route: tokio::sync::RwLockReadGuard<'static, Option<u64>>,
