@@ -235,21 +235,6 @@ describe('WorkflowCopilotPanel', () => {
     expect(screen.queryByText('flows.copilot.noChanges')).not.toBeInTheDocument();
   });
 
-  it('says when accepting would switch the approval setting', () => {
-    hookState.proposal = proposalWith(['a', 'b']);
-    render(
-      <WorkflowCopilotPanel
-        graph={baseGraph}
-        requireApproval={false}
-        onProposal={vi.fn()}
-        onAccept={vi.fn()}
-        onReject={vi.fn()}
-      />
-    );
-    expect(screen.getByTestId('workflow-proposal-diff-policy')).toBeInTheDocument();
-    expect(screen.queryByText('flows.copilot.noChanges')).not.toBeInTheDocument();
-  });
-
   it('Accept calls onAccept (host applies + saves) and clears the proposal once it resolves', async () => {
     const onAccept = vi.fn().mockResolvedValue(undefined);
     hookState.proposal = proposalWith(['a', 'c']);

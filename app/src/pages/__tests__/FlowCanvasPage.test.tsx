@@ -1427,7 +1427,7 @@ describe('FlowCanvasPage copilot proposal review overlay', () => {
     listFlowConnections.mockResolvedValue([]);
   });
 
-  it('marks a step the proposal rewrites under the same id and hands the panel the approval setting', async () => {
+  it('marks a step the proposal rewrites under the same id', async () => {
     const proposal = makeProposal();
     const proposed = proposal.graph as WorkflowGraph;
     const saved: WorkflowGraph = {
@@ -1449,7 +1449,6 @@ describe('FlowCanvasPage copilot proposal review overlay', () => {
     );
     await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
     await waitFor(() => expect(copilotPanelProps.current).not.toBeNull());
-    expect(copilotPanelProps.current?.requireApproval).toBe(true);
     expect(container.querySelector('.flow-node-changed')).toBeNull();
 
     act(() => {

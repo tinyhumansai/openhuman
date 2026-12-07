@@ -126,10 +126,6 @@ interface EditableFlowCanvasProps {
    * visible before Accept/Reject.
    */
   removedNodeIds?: ReadonlySet<string>;
-  /**
-   * Node ids the copilot's pending proposal keeps but CHANGES (kind, name,
-   * config, ports) — ringed amber.
-   */
   changedNodeIds?: ReadonlySet<string>;
   /**
    * Force-disable Save (Phase 5c) — set while a copilot proposal is under
@@ -410,8 +406,7 @@ function EditableFlowCanvas(
       if (erroredIds.has(n.id)) extra.push('flow-node-error');
       const runClass = FLOW_RUN_NODE_STATUS_CLASS[runProgress[n.id]];
       if (runClass) extra.push(runClass);
-      // Copilot diff overlay (Phase 5c): sage ring on added, ghost on removed,
-      // amber ring on changed in place.
+      // Copilot diff overlay (Phase 5c): sage ring on added, ghost on removed.
       if (addedNodeIds.has(n.id)) extra.push('flow-node-added');
       if (removedNodeIds.has(n.id)) extra.push('flow-node-removed');
       if (changedNodeIds.has(n.id)) extra.push('flow-node-changed');
