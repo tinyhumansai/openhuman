@@ -21,9 +21,6 @@ const MAX_RUNTIMES: usize = 8;
 /// Open hosted outputs one TinyChannels runtime accepts.
 const MAX_TURNS_PER_RUNTIME: usize = 16;
 
-const STOP_ATTEMPTS: usize = 5;
-const STOP_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
-
 type AccountRuntime = Arc<Mutex<Weak<SharedRuntime>>>;
 
 /// The runtime budget and the per-account shared runtimes of one host.
@@ -45,35 +42,6 @@ struct SharedRuntime {
     lease: ChannelRuntimeLease,
     turns: RelayTurns,
     turn_slots: Arc<Semaphore>,
-    budget: Option<OwnedSemaphorePermit>,
-}
-
-impl Drop for SharedRuntime {
-    fn drop(&mut self) {
-        let Some(budget) = self.budget.take() else {
-            return;
-        };
-        let Ok(handle) = tokio::runtime::Handle::try_current() else {
-            budget.forget();
-            return;
-        };
-        let lease = self.lease.clone();
-        handle.spawn(async move {
-            for _ in 0..STOP_ATTEMPTS {
-                match lease.close().await {
-                    Ok(()) => {
-                        drop(budget);
-                        return;
-                    }
-                    Err(error) => {
-                        tracing::debug!(?error, "[channels::relay] shared runtime stop is pending");
-                        tokio::time::sleep(STOP_RETRY_DELAY).await;
-                    }
-                }
-            }
-            budget.forget();
-        });
-    }
 }
 
 /// One hosted turn's registration on its account's shared runtime. Dropping
@@ -138,13 +106,13 @@ impl HostedRuntimes {
         }
         let budget = Arc::clone(&self.budget).acquire_owned().await?;
         let turns = RelayTurns::default();
-        let lease = ChannelRuntimeLease::open(client, turns.clone()).await?;
+        let lease =
+            ChannelRuntimeLease::open_with_budget(client, turns.clone(), Some(budget)).await?;
         tracing::debug!("[channels::relay] shared hosted runtime opened");
         let runtime = Arc::new(SharedRuntime {
             lease,
             turns,
             turn_slots: Arc::new(Semaphore::new(MAX_TURNS_PER_RUNTIME)),
-            budget: Some(budget),
         });
         *current = Arc::downgrade(&runtime);
         Ok(runtime)
