@@ -211,10 +211,8 @@ impl DispatchCtx {
     #[cfg(feature = "channels")]
     pub(crate) fn hosted_runtimes(
         &self,
-    ) -> Arc<crate::channels::providers::relay::hosted_runtime::HostedRuntimes> {
-        self.resolved()
-            .map(|core| core.hosted_runtimes())
-            .unwrap_or_default()
+    ) -> Option<Arc<crate::channels::providers::relay::hosted_runtime::HostedRuntimes>> {
+        self.resolved().map(|core| core.hosted_runtimes())
     }
 
     /// Host adapters of the agent this call runs for.

@@ -21,7 +21,7 @@ enum ProgressiveTargetKind {
     Configured(tinybus::module::ModuleObjectClient),
     HostedRelay {
         client: tinybus::module::ModuleClient,
-        runtimes: Arc<crate::channels::providers::relay::hosted_runtime::HostedRuntimes>,
+        runtimes: Option<Arc<crate::channels::providers::relay::hosted_runtime::HostedRuntimes>>,
         channel: std::sync::Arc<crate::channels::providers::relay::RelayChannel>,
         ctx: crate::core::runtime::DispatchCtx,
         config: crate::config::Config,
@@ -71,6 +71,9 @@ impl NativeProgressiveTarget {
                 thread_id,
                 request_id,
             } => {
+                let runtimes = runtimes
+                    .as_ref()
+                    .ok_or_else(|| anyhow::anyhow!("hosted relay has no bound core"))?;
                 let projection = Arc::new(
                     crate::web_chat::Surface::new(
                         ctx,
