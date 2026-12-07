@@ -152,7 +152,7 @@ pub(crate) fn neutral_command_text(command: &str) -> String {
         word.clear();
         next
     }
-    if command.contains("<<") {
+    if command.replace("\\\n", "").contains("<<") {
         return command.to_owned();
     }
     let mut out = String::with_capacity(command.len());

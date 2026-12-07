@@ -177,6 +177,7 @@ fn neutral_text_leaves_a_heredoc_command_as_written() {
         "cat <<./EOF\nnote $(touch marker)\n./EOF\ncat /etc/os-release",
         "cat <<EOF > ../notes.txt\nhello\nEOF",
         "wc -c <<< ../notes.txt",
+        "cat <\\\n<EOF > ../notes.txt\nhello\nEOF",
     ] {
         assert_eq!(neutral_command_text(command), command);
     }
@@ -194,6 +195,7 @@ async fn a_jailed_heredoc_command_naming_a_protected_path_keeps_the_floor() {
             "cat <<./EOF\nnote $(touch marker)\n./EOF\ncat /etc/os-release",
             "cat <<EOF > ../notes.txt\nhello\nEOF",
             "wc -c <<< ../notes.txt",
+            "cat <\\\n<EOF > ../notes.txt\nhello\nEOF",
         ] {
             let (policy, gateway) = floor_policy(autonomy);
             assert_eq!(
