@@ -228,3 +228,30 @@ async fn account_dir_config_and_mcp_token_are_reserved() {
         .await
         .is_ok());
 }
+
+#[tokio::test]
+async fn legacy_config_dir_files_are_reserved() {
+    let _floor = crate::modules::security::gap::install_path_floor_port(
+        crate::modules::security::gap::ScriptedPathFloorPort::new([], vec![]),
+    );
+    let _validation =
+        crate::modules::security::gap::install_path_validation_port(Arc::new(ReservationPort));
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path().join("project");
+    let policy = SecurityPolicy {
+        workspace_dir: project.join("workspace"),
+        action_dir: tmp.path().join("acting"),
+        ..SecurityPolicy::default()
+    };
+
+    for name in ["config.toml", "mcp.token"] {
+        let path = project.join(".openhuman").join(name);
+        assert!(
+            policy
+                .validate_native_path(&path.to_string_lossy(), true)
+                .await
+                .is_err(),
+            "{name} in the legacy config directory must be reserved"
+        );
+    }
+}
