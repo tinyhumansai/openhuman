@@ -1,19 +1,7 @@
-/**
- * graphDiff (Phase 5c) — a diff between the current canvas draft and an
- * agent-proposed `WorkflowGraph`, used to paint the copilot's diff overlay and
- * to list what a proposal changes: added nodes are highlighted, removed nodes
- * are ghosted, and nodes kept under the same id are compared field by field.
- *
- * Nodes are matched by `id`. The `workflow_builder` returns a full revised
- * graph (`revise_workflow` echoes the whole `WorkflowGraph`), so a kept node
- * retains its id across a revision while its kind, name, config, ports or
- * wiring may all differ. `position` is layout only and is not compared.
- */
 import { deepEqual } from './runItems';
 import type { WorkflowEdge, WorkflowGraph, WorkflowNode } from './types';
 
 interface ChangedField {
-  /** `kind`, `name`, `version`, `ports`, or `config.<key>`. */
   field: string;
   before: unknown;
   after: unknown;
@@ -21,21 +9,16 @@ interface ChangedField {
 
 interface ChangedNode {
   id: string;
-  /** The proposed name and kind. */
   name: string;
   kind: string;
   fields: ChangedField[];
 }
 
 interface GraphDiff {
-  /** Node ids present in the proposed graph but not the current one. */
   addedNodeIds: Set<string>;
-  /** Node ids present in the current graph but dropped from the proposed one. */
   removedNodeIds: Set<string>;
-  /** Nodes present on both sides whose kind, name, version, ports or config differ. */
   changedNodes: ChangedNode[];
   changedNodeIds: Set<string>;
-  /** Edges gained / lost between nodes present on both sides. */
   addedEdges: WorkflowEdge[];
   removedEdges: WorkflowEdge[];
   hasChanges: boolean;
@@ -56,7 +39,6 @@ function changedFields(before: WorkflowNode, after: WorkflowNode): ChangedField[
   };
   compare('kind', before.kind, after.kind);
   compare('name', before.name, after.name);
-  compare('version', before.type_version ?? 1, after.type_version ?? 1);
   compare('ports', before.ports ?? [], after.ports ?? []);
   const beforeConfig = before.config ?? {};
   const afterConfig = after.config ?? {};
@@ -71,20 +53,16 @@ function normalizedEdges(
   keptIds: Set<string>
 ): Map<string, WorkflowEdge> {
   const edges = new Map<string, WorkflowEdge>();
-  for (const edge of graph?.edges ?? []) {
-    if (!edge || !keptIds.has(edge.from_node) || !keptIds.has(edge.to_node)) continue;
-    const normalized: WorkflowEdge = {
-      from_node: edge.from_node,
-      from_port: edge.from_port ?? 'main',
-      to_node: edge.to_node,
-      to_port: edge.to_port ?? 'main',
-    };
-    edges.set(
-      [normalized.from_node, normalized.from_port, normalized.to_node, normalized.to_port].join(
-        '|'
-      ),
-      normalized
-    );
+  for (const e of graph?.edges ?? []) {
+    if (!e || !keptIds.has(e.from_node) || !keptIds.has(e.to_node)) continue;
+    const from_port = e.from_port ?? 'main';
+    const to_port = e.to_port ?? 'main';
+    edges.set(`${e.from_node}|${from_port}|${e.to_node}|${to_port}`, {
+      from_node: e.from_node,
+      from_port,
+      to_node: e.to_node,
+      to_port,
+    });
   }
   return edges;
 }
