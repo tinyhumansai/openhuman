@@ -32,6 +32,8 @@ openhuman-core rpc openhuman.inference_update_model_settings \
 | `reasoning_provider` | long-context reasoning workloads |
 | `agentic_provider`   | multi-step agentic loops         |
 
+`claude-code:<model>` and `claude_agent_sdk:<model>` are role settings only. The OpenAI-compatible `/v1` endpoint does not serve them: `/v1/chat/completions` answers 400 for either prefix and `/v1/models` does not list them.
+
 A workload set to `claude-code:<model>` starts a fresh `claude` child for every turn. Concurrency is capped at `MAX_CONCURRENT_TURNS = 4` per `ClaudeCodeProvider` instance (see [Per-turn behavior](#per-turn-behavior)).
 
 ## Verifying the install
@@ -79,6 +81,15 @@ On macOS the spawn runs inside a Seatbelt jail (`sandbox-exec`) by default when 
 
 The default, `acceptEdits`, limits Claude Code to file reads and edits under `project_dir` and withholds shell, network and `Task` access through `--disallowedTools`. You can opt into full access (the whole Claude Code toolset, including Bash) with the settings toggle (saved in the workspace's host storage), or with `OPENHUMAN_CLAUDE_CODE_PERMISSION_MODE=bypass|bypassPermissions|full`. This is an explicit choice. Enabling the provider alone never grants shell or network access.
 
+### Read-only turns
+
+The CLI runs its own tools, outside the harness tool gate, so the provider is built for the limits of the turn that asked for it. A channel turn whose channel resolves below `write` in `agent.channel_permissions` (the cap a host agent applies to an outside sender, or an operator's own `readonly` / `none` entry) is read-only. For such a turn:
+
+- the provider is not built and the turn fails with `this provider cannot serve a read-only turn`;
+- the MCP endpoint handed to a subprocess route for a read-only turn carries the read-only bearer, which lists and calls only tools declared `readOnlyHint: true` (see [Tool surface](#tool-surface-exposed-to-the-cli)).
+
+A profile that grants the channel `write` or above, and every desktop, CLI and automation turn, keeps the posture described above.
+
 ## Auth resolution order
 
 1. `ANTHROPIC_API_KEY` env var (highest precedence, set on the spawned child).
@@ -95,6 +106,8 @@ The CLI sees these tools as `mcp__openhuman__<name>`, served over the loopback H
 - `memory.recall`, `memory.fetch`, `memory.list`, `memory.learn`, `memory.forget`
 - `agent.list_subagents`, `agent.run_subagent` (write, flagged `destructiveHint` as the MCP spec requires)
 - `searxng_search`
+
+The loopback endpoint accepts two bearers. The full one reaches every tool above. The read-only one reaches only the tools declared `readOnlyHint: true`: `agent.run_subagent`, `memory.learn` and `memory.forget` are neither listed nor callable with it.
 
 The MCP server enforces `SecurityPolicy::ToolOperation` checks. `agent.run_subagent`, `memory.learn` and `memory.forget` write. The rest are read-only. The CLI's own `tool_use` blocks (its internal Read, Bash and similar calls) never reach OpenHuman as harness tool calls, because the CLI has already run them by the time they appear in the stream. `event_mapper.rs` only strips their argument JSON from the visible text.
 
