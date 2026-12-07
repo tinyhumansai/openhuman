@@ -79,6 +79,77 @@ fn turn_workspace_policy() -> (tempfile::TempDir, PathBuf, SecurityPolicy) {
 #[path = "policy_action_dir_tests.rs"]
 mod action_dir_tests;
 
+// -- account config file ------------------------------------------------------
+
+/// `<account>/config.toml` beside `<account>/workspace`, with a workspace note
+/// and a workspace symlink to the config file.
+fn account_with_config(enabled: bool) -> (tempfile::TempDir, StdPathBuf, SecurityPolicy) {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let account = tmp.path().canonicalize().unwrap();
+    let workspace = account.join("workspace");
+    fs::create_dir_all(&workspace).unwrap();
+    fs::write(account.join("config.toml"), "[autonomy]\n").unwrap();
+    fs::write(workspace.join("notes.md"), "notes").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(account.join("config.toml"), workspace.join("link.toml")).unwrap();
+    let policy = SecurityPolicy {
+        enabled,
+        autonomy: AutonomyLevel::Full,
+        workspace_dir: workspace.clone(),
+        action_dir: workspace,
+        workspace_only: false,
+        forbidden_paths: Vec::new(),
+        trusted_roots: Vec::new(),
+        ..SecurityPolicy::default()
+    };
+    (tmp, account, policy)
+}
+
+async fn assert_account_config_is_refused(enabled: bool) {
+    let (_tmp, account, policy) = account_with_config(enabled);
+    let absolute = account.join("config.toml").to_string_lossy().into_owned();
+    let mut targets = vec![absolute.as_str(), "../config.toml"];
+    if cfg!(unix) {
+        targets.push("link.toml");
+    }
+    for target in targets {
+        for result in [
+            policy.validate_path(target).await,
+            policy.validate_parent_path(target).await,
+        ] {
+            let error = result.expect_err(target);
+            assert!(
+                error.contains(tinytools::status::POLICY_BLOCKED_MARKER),
+                "{target}: got {error}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_account_config_file_is_refused_with_the_policy_disabled() {
+    assert_account_config_is_refused(false).await;
+    let (_tmp, account, policy) = account_with_config(false);
+    assert_eq!(
+        policy.validate_path("notes.md").await.unwrap(),
+        account.join("workspace/notes.md")
+    );
+    assert_eq!(
+        policy.validate_parent_path("new.md").await.unwrap(),
+        account.join("workspace/new.md")
+    );
+}
+
+#[tokio::test]
+async fn the_account_config_file_is_refused_with_the_policy_enabled() {
+    assert_account_config_is_refused(true).await;
+    let (_tmp, account, policy) = account_with_config(true);
+    assert_eq!(
+        policy.validate_path("notes.md").await.unwrap(),
+        account.join("workspace/notes.md")
+    );
+}
+
 // -- security disabled (`crate::security::switch`) -----------------
 
 /// With security disabled every gate this policy answers allows: paths resolve
