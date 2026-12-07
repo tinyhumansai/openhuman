@@ -1,18 +1,30 @@
 use super::*;
 
-pub(super) struct NativeSubagentSecurityMiddleware {
-    gate: Arc<OpenHumanSecurityGate>,
+pub(super) trait NativeSecurityGate: SecurityGate {
+    fn take_audit_request_id(&self, call_id: &str) -> Option<String>;
+}
+
+impl NativeSecurityGate for OpenHumanSecurityGate {
+    fn take_audit_request_id(&self, call_id: &str) -> Option<String> {
+        OpenHumanSecurityGate::take_audit_request_id(self, call_id)
+    }
+}
+
+pub(super) struct NativeSubagentSecurityMiddleware<G = OpenHumanSecurityGate> {
+    gate: Arc<G>,
     agent_id: String,
 }
 
-impl NativeSubagentSecurityMiddleware {
-    pub(super) fn new(gate: Arc<OpenHumanSecurityGate>, agent_id: String) -> Self {
+impl<G> NativeSubagentSecurityMiddleware<G> {
+    pub(super) fn new(gate: Arc<G>, agent_id: String) -> Self {
         Self { gate, agent_id }
     }
 }
 
 #[async_trait]
-impl ToolMiddleware<(), OpenHumanRunContext> for NativeSubagentSecurityMiddleware {
+impl<G: NativeSecurityGate + 'static> ToolMiddleware<(), OpenHumanRunContext>
+    for NativeSubagentSecurityMiddleware<G>
+{
     fn name(&self) -> &str {
         "openhuman_security_gate"
     }
