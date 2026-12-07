@@ -259,17 +259,19 @@ VERSION=<version>   # the release you want, from the Releases page
 URL="https://github.com/tinyhumansai/openhuman/releases/download/v${VERSION}/openhuman-core-${VERSION}-${TARGET}.tar.gz"
 (
   set -e
+  BIN=/usr/local/bin
   STAGE="$(mktemp -d)"
-  trap 'rm -rf "$STAGE"' EXIT
+  trap 'rm -rf "$STAGE" "$BIN"/.*.new' EXIT
   curl -fsSL -o "$STAGE/core.tar.gz" "$URL"
   mkdir "$STAGE/out"
   tar --no-same-owner -xzf "$STAGE/core.tar.gz" -C "$STAGE/out"
-  test -x "$STAGE/out/openhuman-core"
-  test -d "$STAGE/out/bundled-modules"
-  rm -rf /usr/local/bin/bundled-modules   # drop any module directory left by an older release
-  cp -R "$STAGE/out/." /usr/local/bin/
-)
-openhuman-core --version
+  [ -x "$STAGE/out/openhuman-core" ] || { echo "archive has no openhuman-core" >&2; exit 1; }
+  # Copy everything beside the live files first, then swap each entry in.
+  for f in "$STAGE"/out/*; do cp -R "$f" "$BIN/.${f##*/}.new"; done
+  # Modules left by an older release are dropped; newer ones come from the archive.
+  rm -rf "$BIN/bundled-modules"
+  for f in "$STAGE"/out/*; do n="${f##*/}"; [ ! -d "$f" ] || rm -rf "$BIN/$n"; mv "$BIN/.$n.new" "$BIN/$n"; done
+) && openhuman-core --version
 ```
 
 Then run `openhuman-core serve` under your service manager of choice
