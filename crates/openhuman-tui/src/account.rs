@@ -104,8 +104,9 @@ pub fn browser(runtime: &Arc<CoreRuntime>, ui: &mut UiState, provider: LoginProv
     ui.overlay = None;
     ui.settings_status = "Starting secure browser sign-in…".into();
     let manager = super::session::session_manager(runtime);
+    let listener = ui.login_listener.clone();
     tokio::spawn(async move {
-        let result = match BrowserLogin::start(manager, provider).await {
+        let result = match BrowserLogin::start(manager, provider, listener).await {
             Ok(login) => {
                 let cancel = login.cancellation();
                 if tx

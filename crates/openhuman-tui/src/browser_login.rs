@@ -1,13 +1,13 @@
 //! Browser login transport for the TUI. Backend exchange, validation and
 //! persistence remain in the shared TinyHumans session owner.
 
-use std::{sync::Arc, time::Duration};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use openhuman_rpc::tinyhumans::{CoreLink, SessionManager, SessionState};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
-    sync::watch,
+    sync::{watch, OnceCell},
 };
 use zeroize::Zeroizing;
 
@@ -41,9 +41,23 @@ impl LoginCancellation {
     }
 }
 
-/// One browser round trip. Dropping it closes its loopback callback listener.
+/// The loopback callback socket: bound by the first browser login, reused by
+/// every later one, closed when the last clone is dropped.
+#[derive(Clone, Default)]
+pub struct CallbackListener(Arc<OnceCell<TcpListener>>);
+
+impl CallbackListener {
+    async fn bound(&self) -> Result<&TcpListener, String> {
+        self.0
+            .get_or_try_init(|| TcpListener::bind("127.0.0.1:0"))
+            .await
+            .map_err(|_| "Could not start the login callback listener.".to_string())
+    }
+}
+
+/// One browser round trip on the shared callback listener.
 pub struct BrowserLogin<L: CoreLink> {
-    listener: TcpListener,
+    listener: CallbackListener,
     state: String,
     login_url: String,
     backend_url: String,
@@ -58,15 +72,15 @@ impl<L: CoreLink> BrowserLogin<L> {
     pub async fn start(
         manager: Arc<SessionManager<L>>,
         provider: LoginProvider,
+        listener: CallbackListener,
     ) -> Result<Self, String> {
         let client = manager
             .client()
             .await
             .map_err(|_| "Could not resolve the login backend.".to_string())?;
-        let listener = TcpListener::bind("127.0.0.1:0")
-            .await
-            .map_err(|_| "Could not start the login callback listener.".to_string())?;
         let port = listener
+            .bound()
+            .await?
             .local_addr()
             .map_err(|_| "Could not read the login callback address.".to_string())?
             .port();
@@ -109,10 +123,12 @@ impl<L: CoreLink> BrowserLogin<L> {
         if *self.cancelled.borrow() {
             return Err("Login cancelled.".into());
         }
+        let listener = self.listener.bound().await?;
+        let callback = accept_callback(listener, &self.state, peer_is_current_user);
         let token = tokio::select! {
             biased;
             _ = self.cancelled.changed() => return Err("Login cancelled.".into()),
-            result = tokio::time::timeout(timeout, accept_callback(&self.listener, &self.state)) => {
+            result = tokio::time::timeout(timeout, callback) => {
                 result.map_err(|_| "Timed out waiting for browser login.".to_string())??
             }
         };
@@ -132,6 +148,14 @@ impl<L: CoreLink> BrowserLogin<L> {
             )
         })
     }
+}
+
+#[cfg(target_os = "linux")]
+use openhuman_rpc::loopback_peer::peer_is_current_user;
+
+#[cfg(not(target_os = "linux"))]
+fn peer_is_current_user(_local: SocketAddr, _peer: SocketAddr) -> bool {
+    true
 }
 
 fn is_login_token(token: &str) -> bool {
@@ -233,13 +257,25 @@ fn classify(head: &str, expected_state: &str, port: u16) -> Callback {
     }
 }
 
-async fn accept_callback(listener: &TcpListener, state: &str) -> Result<Zeroizing<String>, String> {
+/// `peer_allowed` gets each accepted connection's local and peer addresses.
+async fn accept_callback(
+    listener: &TcpListener,
+    state: &str,
+    peer_allowed: impl Fn(SocketAddr, SocketAddr) -> bool,
+) -> Result<Zeroizing<String>, String> {
     loop {
         let (mut stream, peer) = listener
             .accept()
             .await
             .map_err(|_| "The login callback listener failed.".to_string())?;
         if !peer.ip().is_loopback() {
+            continue;
+        }
+        if !stream
+            .local_addr()
+            .is_ok_and(|local| peer_allowed(local, peer))
+        {
+            log::warn!("[browser-login] ignoring a callback from another user's process");
             continue;
         }
         let head = match tokio::time::timeout(Duration::from_secs(5), read_head(&mut stream)).await
