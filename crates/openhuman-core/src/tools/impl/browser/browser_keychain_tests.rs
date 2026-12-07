@@ -248,3 +248,13 @@ fn a_percent_encoded_or_html_escaped_password_is_masked() {
     assert!(!redact(&nested, secret).contains("%26"));
     assert_eq!(redact("plain text", "pw"), "plain text");
 }
+
+#[test]
+fn lowercase_percent_escapes_keep_literal_letter_case() {
+    let secret = "Ab<Cd e";
+    for form in ["Ab%3CCd%20e", "Ab%3cCd%20e", "Ab%3cCd+e"] {
+        let masked = redact(&format!("pw={form}"), secret);
+        assert!(masked.contains(MASK), "{form} in {masked}");
+        assert!(!masked.contains(form), "{form} in {masked}");
+    }
+}

@@ -217,9 +217,9 @@ fn encoded_forms(secret: &str) -> Vec<Zeroizing<String>> {
         .replace('"', "&quot;");
     let mut forms = vec![
         secret.to_owned(),
-        percent.to_lowercase(),
+        lowercase_escapes(&percent),
         percent,
-        form_body.to_lowercase(),
+        lowercase_escapes(&form_body),
         form_body,
         html.replace('\'', "&#39;"),
         html.replace('\'', "&#x27;"),
@@ -228,6 +228,22 @@ fn encoded_forms(secret: &str) -> Vec<Zeroizing<String>> {
     ];
     forms.retain(|form| !form.is_empty());
     forms.into_iter().map(Zeroizing::new).collect()
+}
+
+fn lowercase_escapes(encoded: &str) -> String {
+    let mut out = String::with_capacity(encoded.len());
+    let mut chars = encoded.chars();
+    while let Some(c) = chars.next() {
+        out.push(c);
+        if c == '%' {
+            for _ in 0..2 {
+                if let Some(hex) = chars.next() {
+                    out.push(hex.to_ascii_lowercase());
+                }
+            }
+        }
+    }
+    out
 }
 
 fn unquoted(quoted: &str) -> &str {
