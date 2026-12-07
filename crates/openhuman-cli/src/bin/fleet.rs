@@ -18,11 +18,15 @@
 //!   core `http://127.0.0.1:<port>/rpc`, so the JSON-RPC wire contract is
 //!   unchanged end to end.
 //!
+//! - The supervisor binds each tenant's loopback port itself, keeps it bound
+//!   for the tenant's life and hands that socket to the tenant's core
+//!   (`OPENHUMAN_CORE_LISTEN_FD`), so the port the proxy forwards to is always
+//!   the one that core serves on. This needs a Unix host.
+//!
 //! MVP scope: explicit sequential port assignment with an authenticated JSON-RPC
-//! readiness probe before registration (a production supervisor would read each
-//! core's bound port from a ready file / `EmbeddedReadySignal` and reconcile
-//! membership against `tinyhumansai/backend`). Limitations are logged, never
-//! silently swallowed.
+//! readiness probe before registration (a production supervisor would
+//! reconcile membership against `tinyhumansai/backend`). Limitations are
+//! logged, never silently swallowed.
 use anyhow::Context as _;
 use axum::{
     body::Bytes,
@@ -290,11 +294,12 @@ async fn rpc_proxy(
 // Core process lifecycle
 // ---------------------------------------------------------------------------
 
-/// Spawn one `openhuman-core run --headless-api` child bound to `instance.port`,
+/// Spawn one `openhuman-core run --headless-api` child serving on `listener`,
 /// scoped to the tenant's workspace and core bearer. Returns the child handle.
 async fn spawn_core(
     core_bin: &Path,
     instance: &CoreInstance,
+    listener: &std::net::TcpListener,
 ) -> anyhow::Result<tokio::process::Child> {
     std::fs::create_dir_all(&instance.workspace_dir).with_context(|| {
         format!(
@@ -319,47 +324,66 @@ async fn spawn_core(
         instance.action_dir.display()
     );
 
-    let child = tokio::process::Command::new(core_bin)
+    let mut command = tokio::process::Command::new(core_bin);
+    command
         .arg("run")
         .arg("--headless-api")
-        .arg("--host")
-        .arg("127.0.0.1")
-        .arg("--port")
-        .arg(instance.port.to_string())
         .env("OPENHUMAN_WORKSPACE", &instance.workspace_dir)
         .env("OPENHUMAN_ACTION_DIR", &instance.action_dir)
         .env("OPENHUMAN_CORE_TOKEN", instance.core_bearer.as_str())
         // Each tenant is a headless single-core; keep channel listeners off so a
         // fleet host doesn't poll every member's messaging integrations.
         .env("OPENHUMAN_DISABLE_CHANNEL_LISTENERS", "1")
-        .kill_on_drop(true)
-        .spawn()
-        .with_context(|| {
-            format!(
-                "spawning {} for tenant {}",
-                core_bin.display(),
-                instance.user_id
-            )
-        })?;
+        .kill_on_drop(true);
+    #[cfg(unix)]
+    hand_listener(&mut command, listener);
+    #[cfg(not(unix))]
+    let _ = listener;
+    let child = command.spawn().with_context(|| {
+        format!(
+            "spawning {} for tenant {}",
+            core_bin.display(),
+            instance.user_id
+        )
+    })?;
 
     Ok(child)
 }
 
-async fn ensure_loopback_port_available(port: u16) -> anyhow::Result<()> {
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
-        .await
-        .with_context(|| format!("tenant port {port} is not available on 127.0.0.1"))?;
-    drop(listener);
-    Ok(())
+const CORE_LISTEN_FD_ENV: &str = "OPENHUMAN_CORE_LISTEN_FD";
+
+/// Makes `command`'s child inherit `listener` and tells it which descriptor
+/// to serve on. The supervisor's own copy stays close-on-exec, so no other
+/// child inherits it.
+#[cfg(unix)]
+fn hand_listener(command: &mut tokio::process::Command, listener: &std::net::TcpListener) {
+    use std::os::fd::AsRawFd;
+
+    let fd = listener.as_raw_fd();
+    command.env(CORE_LISTEN_FD_ENV, fd.to_string());
+    // SAFETY: `fcntl` is async-signal-safe and touches only the child's copy
+    // of the descriptor table.
+    unsafe {
+        command.pre_exec(move || {
+            if libc::fcntl(fd, libc::F_SETFD, 0) == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
 }
 
-/// Poll a tenant core through authenticated JSON-RPC until it responds or the
-/// attempt budget is exhausted. This intentionally avoids unauthenticated
-/// `/health`: a stale OpenHuman process on the assigned port could look healthy
-/// but reject this tenant's core bearer, so authenticated readiness fails closed.
+fn bind_tenant_port(port: u16) -> anyhow::Result<std::net::TcpListener> {
+    std::net::TcpListener::bind(("127.0.0.1", port))
+        .with_context(|| format!("tenant port {port} is not available on 127.0.0.1"))
+}
+
+/// Poll a tenant core through authenticated JSON-RPC until it responds, the
+/// core exits, or the attempt budget is exhausted.
 async fn wait_authenticated_ready(
     http: &reqwest::Client,
     instance: &CoreInstance,
+    child: &mut tokio::process::Child,
     attempts: u32,
 ) -> bool {
     let url = instance.rpc_url();
@@ -370,6 +394,13 @@ async fn wait_authenticated_ready(
         "params": {}
     });
     for attempt in 1..=attempts {
+        if let Ok(Some(status)) = child.try_wait() {
+            log::error!(
+                "[fleet] tenant {} core exited before it was ready: {status}",
+                instance.user_id
+            );
+            return false;
+        }
         match http
             .post(&url)
             .header(
@@ -634,6 +665,11 @@ async fn main() -> anyhow::Result<()> {
     let _ = env_logger::builder().is_test(false).try_init();
     let args = Args::parse();
 
+    if cfg!(not(unix)) {
+        anyhow::bail!(
+            "openhuman-fleet needs a Unix host: it hands each tenant core its listening socket"
+        );
+    }
     if args.users.is_empty() {
         anyhow::bail!("no tenants: pass --users a,b,c");
     }
@@ -653,16 +689,19 @@ async fn main() -> anyhow::Result<()> {
     // process; aborting a monitor drops the child with kill_on_drop(true).
     let mut children = Vec::new();
     for instance in instances.values().cloned().collect::<Vec<_>>() {
-        let spawn_result = match ensure_loopback_port_available(instance.port).await {
-            Ok(()) => spawn_core(&args.core_bin, &instance).await,
+        let spawn_result = match bind_tenant_port(instance.port) {
+            Ok(listener) => spawn_core(&args.core_bin, &instance, &listener)
+                .await
+                .map(|child| (child, listener)),
             Err(e) => Err(e),
         };
         match spawn_result {
-            Ok(mut child) => {
-                let healthy = wait_authenticated_ready(&readiness_http, &instance, 20).await;
+            Ok((mut child, listener)) => {
+                let healthy =
+                    wait_authenticated_ready(&readiness_http, &instance, &mut child, 20).await;
                 if healthy {
                     log::info!("[fleet] tenant {} core ready", instance.user_id);
-                    children.push((instance.user_id.clone(), child));
+                    children.push((instance.user_id.clone(), child, listener));
                 } else {
                     log::error!("[fleet] tenant {} health probe timed out", instance.user_id);
                     let _ = child.start_kill();
@@ -705,7 +744,7 @@ async fn main() -> anyhow::Result<()> {
     }));
 
     let mut child_tasks = Vec::new();
-    for (user_id, mut child) in children {
+    for (user_id, mut child, listener) in children {
         let fleet_for_child = Arc::clone(&fleet);
         child_tasks.push(tokio::spawn(async move {
             match child.wait().await {
@@ -717,6 +756,7 @@ async fn main() -> anyhow::Result<()> {
                 }
             }
             fleet_for_child.write().await.instances.remove(&user_id);
+            drop(listener);
         }));
     }
 
