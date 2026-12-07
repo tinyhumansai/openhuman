@@ -370,3 +370,28 @@ fn deny_callback_serves_failure_page_not_signed_in() {
     assert!(!callback_body("state=abc").contains("signed in."));
     assert!(callback_body("state=abc&code=xyz").contains("You're signed in."));
 }
+
+#[tokio::test]
+async fn an_explicit_start_leaves_no_held_attempt_armed_by_a_start_during_its_wait() {
+    let attempt = AttemptSlot::default();
+    let held = Mutex::new(Some(SignIn {
+        port: 1,
+        attempt: attempt.clone(),
+    }));
+    arm(&attempt, "held-state".to_owned(), Duration::from_secs(60));
+    let (release, released) = oneshot::channel::<()>();
+    let previous = tauri::async_runtime::spawn(async move {
+        let _ = released.await;
+    });
+
+    tokio::join!(supersede_for_explicit_start(&held, Some(previous)), async {
+        arm(
+            &attempt,
+            "default-start".to_owned(),
+            Duration::from_secs(60),
+        );
+        let _ = release.send(());
+    });
+
+    assert!(attempt.lock().unwrap().is_none());
+}

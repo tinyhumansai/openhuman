@@ -70,15 +70,26 @@ fn arm(slot: &AttemptSlot, state: String, lifetime: Duration) -> Instant {
 }
 
 fn disarm_sign_in() {
-    if let Some(sign_in) = SIGN_IN
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .as_ref()
-    {
+    disarm(&SIGN_IN);
+}
+
+fn disarm(held: &Mutex<Option<SignIn>>) {
+    if let Some(sign_in) = held.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
         *sign_in
             .attempt
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+async fn supersede_for_explicit_start(
+    held: &Mutex<Option<SignIn>>,
+    active: Option<tauri::async_runtime::JoinHandle<()>>,
+) {
+    disarm(held);
+    if let Some(done) = active {
+        let _ = done.await;
+        disarm(held);
     }
 }
 
@@ -329,10 +340,7 @@ pub async fn start_loopback_oauth_listener(
             bound_port
         }
         Some(port) => {
-            disarm_sign_in();
-            if let Some(done) = take_active_listener() {
-                let _ = done.await;
-            }
+            supersede_for_explicit_start(&SIGN_IN, take_active_listener()).await;
             let sockets = bind_or_ephemeral(port)?;
             let bound_port = sockets.port();
             log::info!("[loopback-oauth] listening on port {bound_port}");
