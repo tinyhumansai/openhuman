@@ -399,19 +399,11 @@ function syntheticApprovalPart(approval: PendingApproval): ThreadAssistantMessag
  * Hang a parked approval off the tool part it is gating.
  *
  * `approval.toolCallId` (wire contract: `DomainEvent::ApprovalRequested.
- * tool_call_id`, additive) is preferred when present: it names the EXACT
- * part the gate is holding, so the match is an equality check rather than a
- * guess. A core that has not landed the C2 approvals workstream yet sends no
- * `tool_call_id`, and the older heuristic — the newest still-unsettled call
- * with the same tool name (a `result` means the call already ran and cannot
- * be the one parked) — remains the fallback for exactly that case, not a
- * second attempt after a failed exact match: once the wire names the part,
- * guessing at a different one would be worse than not finding it. When
- * nothing matches (the progress channel is bounded and can drop the
- * `tool_call` frame, and the gate can park before the frame lands at all) a
- * part is synthesised rather than dropped: a prompt in the wrong visual slot
- * is recoverable, a turn that parks with no prompt at all is the bug this
- * exists to close.
+ * tool_call_id`) names the exact part the gate is holding, and that is the
+ * only match: two calls of one tool in a turn are told apart by id alone.
+ * With no id, or no part under it (the progress channel is bounded and can
+ * drop the `tool_call` frame, and the gate can park before the frame lands),
+ * a part is synthesised from the gate's own summary rather than dropped.
  */
 function withApproval(
   parts: ThreadAssistantMessagePart[],
@@ -419,15 +411,7 @@ function withApproval(
 ): ThreadAssistantMessagePart[] {
   const index = approval.toolCallId
     ? parts.findIndex(part => part.type === 'tool-call' && part.toolCallId === approval.toolCallId)
-    : parts.reduce(
-        (best, part, at) =>
-          part.type === 'tool-call' &&
-          part.toolName === approval.toolName &&
-          part.result === undefined
-            ? at
-            : best,
-        -1
-      );
+    : -1;
   if (index < 0) return [...parts, syntheticApprovalPart(approval)];
   return parts.map((part, at) =>
     at === index ? { ...part, approval: approvalField(approval) } : part
