@@ -170,6 +170,9 @@ impl Config {
         )
         .await
         .inspect(super::active_workspace::publish_loaded_workspace)
+        .inspect(|config| {
+            crate::core::analytics_consent::publish(config.observability.analytics_enabled)
+        })
     }
 
     pub(crate) async fn load_or_init_with_env_lookup(
