@@ -117,6 +117,11 @@ impl Docs {
         import_state::is_done(&self.repo, IMPORT_OWNER, &import_step(name))
     }
 
+    /// Records the import of `name` as finished without importing anything.
+    pub(super) fn finish_legacy(&self, name: &str) -> Result<()> {
+        import_state::set_done(&self.repo, IMPORT_OWNER, &import_step(name))
+    }
+
     /// Stores `value` under `name` only when no value is stored there yet
     /// (the one-time import of a pre-documents state file), then records the
     /// import in `tsd.migrations` so it never runs again. The legacy file is
