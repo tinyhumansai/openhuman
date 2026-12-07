@@ -138,6 +138,7 @@ export const startLoopbackOauthListener = async (
 
       listen<CallbackPayload>(CALLBACK_EVENT, event => {
         if (done) return;
+        if (callbackState(event.payload.url) !== result.state) return;
         teardown();
         resolve(event.payload.url);
       })
@@ -163,6 +164,11 @@ export const startLoopbackOauthListener = async (
   };
 
   return { redirectUri: redirectUriWithState, state: result.state, awaitCallback, cancel };
+};
+
+const callbackState = (url: string): string | null => {
+  const query = url.split('?')[1] ?? '';
+  return new URLSearchParams(query).get('state');
 };
 
 const appendState = (uri: string, state: string): string => {
