@@ -574,7 +574,13 @@ function FlowEditor({
       // `wasDraft` flag in the return tells the caller navigation is now its
       // responsibility.
       deferDraftNavigation?: boolean
-    ): Promise<{ remounted: boolean; flowId: string; flowEnabled: boolean; wasDraft: boolean }> => {
+    ): Promise<{
+      remounted: boolean;
+      flowId: string;
+      flowEnabled: boolean;
+      wasDraft: boolean;
+      savedVersion: string;
+    }> => {
       // `overrideName` covers the copilot-Accept call site: it calls
       // `setName(proposal.name)` and `handleSave(...)` in the same handler,
       // but `name` in THIS closure is still the pre-update value — React
@@ -616,6 +622,7 @@ function FlowEditor({
           flowId: created.id,
           flowEnabled: created.enabled,
           wasDraft: true,
+          savedVersion: created.updated_at,
         };
       }
       // Only include `name` / `requireApproval` in the update payload when
@@ -674,7 +681,13 @@ function FlowEditor({
         graphChanged,
         updated.enabled
       );
-      return { remounted: graphChanged, flowId, flowEnabled: updated.enabled, wasDraft: false };
+      return {
+        remounted: graphChanged,
+        flowId,
+        flowEnabled: updated.enabled,
+        wasDraft: false,
+        savedVersion: updated.updated_at,
+      };
     },
     [isDraft, flowId, name, requireApproval, navigate]
   );
@@ -719,7 +732,11 @@ function FlowEditor({
       if (result.wasDraft) {
         let cardShown = false;
         try {
-          cardShown = await preauth.checkAfterSave(result.flowId, result.flowEnabled);
+          cardShown = await preauth.checkAfterSave(
+            result.flowId,
+            result.flowEnabled,
+            result.savedVersion
+          );
         } catch (err) {
           // The flow is already persisted — on failure we must still
           // navigate, or `isDraft` stays true and a Save retry would call
@@ -736,7 +753,7 @@ function FlowEditor({
         }
       } else {
         preauth
-          .checkAfterSave(result.flowId, result.flowEnabled)
+          .checkAfterSave(result.flowId, result.flowEnabled, result.savedVersion)
           .catch(err =>
             log('save: pre-authorization check failed id=%s err=%o', result.flowId, err)
           );
@@ -844,6 +861,7 @@ function FlowEditor({
           flowId: savedFlowId,
           flowEnabled,
           wasDraft,
+          savedVersion,
         } = await handleSave(
           proposedGraph,
           overrideName,
@@ -885,7 +903,7 @@ function FlowEditor({
             // Routes through the pre-authorization check: enables directly
             // when no grants are missing, otherwise surfaces the consolidated
             // Approve-all/Deny card and defers the enable to "Approve all".
-            const enabledNow = await preauth.beginEnable(savedFlowId);
+            const enabledNow = await preauth.beginEnable(savedFlowId, savedVersion);
             preauthCardShown = !enabledNow;
             log(
               'copilot proposal accepted: enable settled id=%s cardShown=%s',
