@@ -28,6 +28,9 @@ async fn a_local_only_profile_session_answers_like_the_process_policy() {
     // (managed_backend.rs), and the model is not what this test checks.
     let model: Arc<dyn tinyinference_llm::model::ChatModel<()>> =
         Arc::new(tinyagents_harness::testkit::ScriptedModel::new(Vec::new()));
+    // The override is process-wide: hold the inference guard, as the provider
+    // tests do, so none of them sees this model.
+    let _inference = crate::inference::inference_test_guard_async().await;
     let _model = crate::inference::provider::factory::test_provider_override::install_model(model);
     // The process policy as boot and sign-in build it from this profile.
     let process = Arc::new(
