@@ -432,6 +432,7 @@ function FileViewer({
 /** Versioned kinds whose record holds the content, so an edit is a version. */
 const EDITABLE_KINDS = new Set(['text', 'markdown', 'html']);
 
+// Unlike the widget proxy, the preview is the user's own document, so its links may open in the OS browser.
 const HTML_PREVIEW_SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox';
 
 function htmlPreviewDocument(html: string): string {
