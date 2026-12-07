@@ -256,11 +256,19 @@ case "$ARCH" in
   *) echo "Unsupported arch: $ARCH"; exit 1 ;;
 esac
 VERSION=<version>   # the release you want, from the Releases page
-TARBALL="$(mktemp)"
-curl -fsSL -o "$TARBALL" "https://github.com/tinyhumansai/openhuman/releases/download/v${VERSION}/openhuman-core-${VERSION}-${TARGET}.tar.gz"
-rm -rf /usr/local/bin/bundled-modules   # drop any module directory left by an older release
-tar --no-same-owner -xzf "$TARBALL" -C /usr/local/bin
-rm -f "$TARBALL"
+URL="https://github.com/tinyhumansai/openhuman/releases/download/v${VERSION}/openhuman-core-${VERSION}-${TARGET}.tar.gz"
+(
+  set -e
+  STAGE="$(mktemp -d)"
+  trap 'rm -rf "$STAGE"' EXIT
+  curl -fsSL -o "$STAGE/core.tar.gz" "$URL"
+  mkdir "$STAGE/out"
+  tar --no-same-owner -xzf "$STAGE/core.tar.gz" -C "$STAGE/out"
+  test -x "$STAGE/out/openhuman-core"
+  test -d "$STAGE/out/bundled-modules"
+  rm -rf /usr/local/bin/bundled-modules   # drop any module directory left by an older release
+  cp -R "$STAGE/out/." /usr/local/bin/
+)
 openhuman-core --version
 ```
 
