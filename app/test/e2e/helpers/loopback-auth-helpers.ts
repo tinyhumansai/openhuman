@@ -28,7 +28,6 @@
 import { buildBypassJwt } from './deep-link-helpers';
 import { dismissBootCheckGateIfVisible } from './shared-flows';
 
-const LOOPBACK_PORT = 53824;
 const LOOPBACK_TIMEOUT_SECS = 60;
 
 interface LoopbackHandle {
@@ -50,73 +49,66 @@ function loopbackDebug(...args: unknown[]): void {
  * alive across the browser.execute boundary — its `awaitCallback()`
  * Promise must not be GC'd before the Node-side fetch fires.
  */
-async function startWebViewListener(port: number, timeoutSecs: number): Promise<LoopbackHandle> {
-  const result = (await browser.executeAsync(
-    (p: number, t: number, done: (r: unknown) => void) => {
-      type StartFn = (opts: {
-        port?: number;
-        timeoutSecs?: number;
-      }) => Promise<{
-        redirectUri: string;
-        state: string;
-        awaitCallback: () => Promise<string>;
-        cancel: () => Promise<void>;
-      } | null>;
-      const w = window as Window & {
-        __startLoopbackOauthListener?: StartFn;
-        __simulateDeepLink?: (url: string) => Promise<void>;
-        __pendingLoopbackHandle?: unknown;
-      };
-      if (typeof w.__startLoopbackOauthListener !== 'function') {
-        done({
-          ok: false,
-          error: '__startLoopbackOauthListener is not exposed (E2E build flag missing?)',
-        });
-        return;
-      }
-      w.__startLoopbackOauthListener({ port: p, timeoutSecs: t })
-        .then(handle => {
-          if (!handle) {
-            done({
-              ok: false,
-              error: 'startLoopbackOauthListener returned null (not in Tauri or bind failed)',
-            });
-            return;
-          }
-          // Keep the handle reachable so awaitCallback's Promise + the
-          // internal listen() unlisten fn don't get GC'd.
-          w.__pendingLoopbackHandle = handle;
-          // Wire the same conversion the production OAuth button uses:
-          //   http://127.0.0.1:<port>/auth?… → openhuman://auth?…
-          // then dispatch through the existing deep-link handler.
-          handle
-            .awaitCallback()
-            .then(url => {
-              const synthetic = url.replace(
-                /^https?:\/\/127\.0\.0\.1:\d+\/auth/,
-                'openhuman://auth'
-              );
-              const simulate = w.__simulateDeepLink;
-              if (typeof simulate === 'function') {
-                return simulate(synthetic);
-              }
-              console.warn(
-                '[E2E][loopback-auth] __simulateDeepLink not available; auth will not complete'
-              );
-              return undefined;
-            })
-            .catch((err: unknown) => {
-              console.warn('[E2E][loopback-auth] awaitCallback failed', err);
-            });
-          done({ ok: true, redirectUri: handle.redirectUri, state: handle.state });
-        })
-        .catch((err: unknown) => {
-          done({ ok: false, error: err instanceof Error ? err.message : String(err) });
-        });
-    },
-    port,
-    timeoutSecs
-  )) as { ok: boolean; redirectUri?: string; state?: string; error?: string };
+async function startWebViewListener(timeoutSecs: number): Promise<LoopbackHandle> {
+  const result = (await browser.executeAsync((t: number, done: (r: unknown) => void) => {
+    type StartFn = (opts: {
+      port?: number;
+      timeoutSecs?: number;
+    }) => Promise<{
+      redirectUri: string;
+      state: string;
+      awaitCallback: () => Promise<string>;
+      cancel: () => Promise<void>;
+    } | null>;
+    const w = window as Window & {
+      __startLoopbackOauthListener?: StartFn;
+      __simulateDeepLink?: (url: string) => Promise<void>;
+      __pendingLoopbackHandle?: unknown;
+    };
+    if (typeof w.__startLoopbackOauthListener !== 'function') {
+      done({
+        ok: false,
+        error: '__startLoopbackOauthListener is not exposed (E2E build flag missing?)',
+      });
+      return;
+    }
+    w.__startLoopbackOauthListener({ timeoutSecs: t })
+      .then(handle => {
+        if (!handle) {
+          done({
+            ok: false,
+            error: 'startLoopbackOauthListener returned null (not in Tauri or bind failed)',
+          });
+          return;
+        }
+        // Keep the handle reachable so awaitCallback's Promise + the
+        // internal listen() unlisten fn don't get GC'd.
+        w.__pendingLoopbackHandle = handle;
+        // Wire the same conversion the production OAuth button uses:
+        //   http://127.0.0.1:<port>/auth?… → openhuman://auth?…
+        // then dispatch through the existing deep-link handler.
+        handle
+          .awaitCallback()
+          .then(url => {
+            const synthetic = url.replace(/^https?:\/\/127\.0\.0\.1:\d+\/auth/, 'openhuman://auth');
+            const simulate = w.__simulateDeepLink;
+            if (typeof simulate === 'function') {
+              return simulate(synthetic);
+            }
+            console.warn(
+              '[E2E][loopback-auth] __simulateDeepLink not available; auth will not complete'
+            );
+            return undefined;
+          })
+          .catch((err: unknown) => {
+            console.warn('[E2E][loopback-auth] awaitCallback failed', err);
+          });
+        done({ ok: true, redirectUri: handle.redirectUri, state: handle.state });
+      })
+      .catch((err: unknown) => {
+        done({ ok: false, error: err instanceof Error ? err.message : String(err) });
+      });
+  }, timeoutSecs)) as { ok: boolean; redirectUri?: string; state?: string; error?: string };
 
   if (!result.ok || !result.redirectUri || !result.state) {
     throw new Error(
@@ -166,7 +158,7 @@ async function dismissBootCheckGateInline(): Promise<void> {
  * Functional replacement for `triggerAuthDeepLinkBypass(userId)`. Identical
  * authentication result (same bypass JWT), but goes through:
  *   - Real `start_loopback_oauth_listener` Tauri command
- *   - Real Rust HTTP server on 127.0.0.1:53824/auth
+ *   - Real Rust HTTP server on the shell's held sign-in port
  *   - Real state nonce validation
  *   - Real `loopback-oauth-callback` Tauri event
  * then forwards into the existing `handleDeepLinkUrls` pipeline.
@@ -176,7 +168,7 @@ export async function triggerAuthLoopbackBypass(userId: string = 'e2e-user'): Pr
   await waitForHookExposed();
 
   const token = buildBypassJwt(userId);
-  const { redirectUri, state } = await startWebViewListener(LOOPBACK_PORT, LOOPBACK_TIMEOUT_SECS);
+  const { redirectUri, state } = await startWebViewListener(LOOPBACK_TIMEOUT_SECS);
   loopbackDebug('listener started', { redirectUri, state, userId });
 
   // `redirectUri` already carries `?state=…` from the production helper;
