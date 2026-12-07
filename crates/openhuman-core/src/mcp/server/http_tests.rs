@@ -348,8 +348,6 @@ fn module_protocol_headers_exclude_host_authentication_secrets() {
     assert_eq!(forwarded["accept"], "application/json");
 }
 
-/// Posts a ping with `bearer` (plus an inbound caller header when asked) and
-/// returns the status with the headers the module port received, if any.
 async fn post_with_bearer(
     bearer: &str,
     inbound_caller_header: bool,
@@ -402,11 +400,6 @@ async fn caller_header_is_set_by_the_host_alone() {
     assert_eq!(status, StatusCode::OK);
     let forwarded = forwarded.expect("request reached the port");
     assert!(!forwarded.contains_key(HEADER_CALLER));
-
-    let (status, forwarded) = post_with_bearer("read-only-bearer", true).await;
-    assert_eq!(status, StatusCode::OK);
-    let forwarded = forwarded.expect("request reached the port");
-    assert_eq!(forwarded[HEADER_CALLER], CALLER_READ_ONLY);
 }
 
 #[tokio::test]

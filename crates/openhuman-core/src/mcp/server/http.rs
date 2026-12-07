@@ -257,8 +257,7 @@ fn check_auth(state: &HttpState, headers: &HeaderMap) -> Result<CallerScope, Res
 fn request_headers(headers: &HeaderMap, scope: CallerScope) -> Map<String, Value> {
     let forwarded = headers.iter().filter_map(|(name, value)| {
         // Authentication is checked by the host. Its credentials are never
-        // protocol input for the module's ordinary bus calls, and the caller
-        // header is the host's to set.
+        // protocol input for the module's ordinary bus calls.
         if matches!(
             name.as_str(),
             "authorization" | "proxy-authorization" | "cookie" | HEADER_CALLER
