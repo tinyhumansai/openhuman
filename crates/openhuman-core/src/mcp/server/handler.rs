@@ -11,8 +11,7 @@ use crate::core::runtime::DispatchCtx;
 
 use super::{resources, subagent_depth, tools};
 
-/// Request header the HTTP transport sets from the bearer it authenticated;
-/// an inbound copy is dropped there.
+/// Request header the HTTP transport sets from the bearer it authenticated.
 pub(super) const HEADER_CALLER: &str = "x-openhuman-mcp-caller";
 /// [`HEADER_CALLER`] value for a caller limited to read-only tools.
 pub(super) const CALLER_READ_ONLY: &str = "read-only";
@@ -22,12 +21,10 @@ const INSTRUCTIONS: &str = "OpenHuman MCP exposes first-level core integration: 
 /// Apply the host-owned part of a validated TinyMCP server callback.
 pub(super) async fn dispatch(ctx: DispatchCtx, call: ServerHostCall) -> ServerHostReply {
     match call {
-        ServerHostCall::ListTools { headers, .. } => {
-            let read_only = caller_is_read_only(&headers);
+        ServerHostCall::ListTools { .. } => {
             let specs = tools::list_tool_specs(&ctx)
                 .await
                 .iter()
-                .filter(|spec| !read_only || spec.is_read_only())
                 .map(tools::server_tool_spec)
                 .collect::<Vec<_>>();
             match serde_json::to_value(specs) {
@@ -49,7 +46,7 @@ pub(super) async fn dispatch(ctx: DispatchCtx, call: ServerHostCall) -> ServerHo
             ));
             let caller = tools::McpCaller {
                 client_info: &source_type,
-                read_only: caller_is_read_only(&headers),
+                read_only: header_string(&headers, HEADER_CALLER) == Some(CALLER_READ_ONLY),
             };
             log::trace!(
                 "[mcp_server] tools/call tool={name} client_source_type={source_type} chain_depth={depth:?} read_only={}",
@@ -101,10 +98,6 @@ fn reply_error(error: ToolCallError) -> ServerHostReply {
         ToolCallError::Internal(message) => ServerHostReply::Internal { message },
         ToolCallError::ResourceNotFound(message) => ServerHostReply::ResourceNotFound { message },
     }
-}
-
-fn caller_is_read_only(headers: &Map<String, Value>) -> bool {
-    header_string(headers, HEADER_CALLER) == Some(CALLER_READ_ONLY)
 }
 
 fn header_string<'a>(headers: &'a Map<String, Value>, name: &str) -> Option<&'a str> {

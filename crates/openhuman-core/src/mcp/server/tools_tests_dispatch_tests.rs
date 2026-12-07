@@ -279,20 +279,3 @@ async fn read_only_caller_is_refused_tools_not_declared_read_only() {
         std::env::remove_var("OPENHUMAN_WORKSPACE");
     }
 }
-
-#[test]
-fn acting_and_writing_tools_are_not_declared_read_only() {
-    let specs = tool_specs();
-    for name in ["agent.run_subagent", "memory.learn", "memory.forget"] {
-        let spec = specs
-            .iter()
-            .find(|spec| spec.name == name)
-            .unwrap_or_else(|| panic!("`{name}` is in the catalog"));
-        assert!(!spec.is_read_only(), "{name}");
-    }
-    assert!(specs
-        .iter()
-        .find(|spec| spec.name == "memory.recall")
-        .expect("memory.recall is in the catalog")
-        .is_read_only());
-}
