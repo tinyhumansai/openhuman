@@ -341,7 +341,7 @@ fn an_agent_save_whose_stored_graph_differs_from_the_proposal_is_not_recorded() 
 }
 
 #[test]
-fn an_agent_save_whose_stored_graph_cannot_be_read_is_not_recorded() {
+fn an_agent_save_whose_stored_graph_cannot_be_read_is_still_recorded() {
     let temp = thread_with_delivered_proposal("Friday Inbox Wrap-up");
     attach_workflow_proposal(
         &crate::core::runtime::DispatchCtx::ambient(),
@@ -355,9 +355,10 @@ fn an_agent_save_whose_stored_graph_cannot_be_read_is_not_recorded() {
         None,
         "saved".to_string(),
     );
-    assert!(delivered_proposal_metadata(&temp)
-        .get("saved_flow_id")
-        .is_none());
+    assert_eq!(
+        delivered_proposal_metadata(&temp)["saved_flow_id"],
+        "flow-1"
+    );
 }
 
 #[test]

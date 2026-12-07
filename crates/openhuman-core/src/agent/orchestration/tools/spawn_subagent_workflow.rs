@@ -148,8 +148,9 @@ pub(crate) fn extract_saved_workflow_from_history(
 /// card then resumes at the enable step for that flow instead of creating a
 /// second copy. Only the newest proposal message counts, and only while it is
 /// unsettled, has the saved flow's name and the flow's stored graph
-/// (`saved_flow_graph`) is the proposed one, so the card never enables a graph
-/// the user was not shown. Best-effort: a failure is logged and the delivery
+/// (`saved_flow_graph`), when it could be read, is the proposed one. An
+/// unreadable graph still links the flow; the card re-checks the stored graph
+/// before enabling it. Best-effort: a failure is logged and the delivery
 /// is unaffected.
 fn record_agent_saved_workflow(
     ctx: &DispatchCtx,
@@ -186,7 +187,7 @@ fn record_agent_saved_workflow(
     let meta = &proposal.extra_metadata;
     let settled = meta["consumed"] == true || meta.get("saved_flow_id").is_some();
     let same_graph = saved_flow_graph
-        .is_some_and(|stored| same_workflow_graph(stored, &meta["proposal"]["graph"]));
+        .is_none_or(|stored| same_workflow_graph(stored, &meta["proposal"]["graph"]));
     if settled || meta["proposal"]["name"] != name.as_str() || !same_graph {
         log::debug!(
             "[spawn_subagent] agent-saved workflow: newest proposal {} not claimed \
@@ -234,7 +235,7 @@ pub(crate) fn same_workflow_graph(a: &serde_json::Value, b: &serde_json::Value) 
 
 /// The stored graph of the flow a finished run saved, read through
 /// `flows.get` off the worker. `None` when the run saved nothing or the flow
-/// cannot be read, which leaves the saved flow unlinked.
+/// cannot be read.
 async fn saved_workflow_graph(
     ctx: &DispatchCtx,
     thread_id: Option<&str>,
