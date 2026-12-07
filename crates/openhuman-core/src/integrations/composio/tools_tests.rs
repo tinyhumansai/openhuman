@@ -120,7 +120,10 @@ fn composio_execute_reports_the_action_it_runs() {
         call.target.family,
         crate::integrations::composio::contract::toolkit_from_slug("GMAIL_SEND_EMAIL")
     );
-    assert_eq!(call.target.permission, Some(tinytools::PermissionLevel::Write));
+    assert_eq!(
+        call.target.permission,
+        Some(tinytools::PermissionLevel::Write)
+    );
     assert_eq!(
         call.arguments,
         Some(serde_json::json!({ "recipient_email": "a@example.com" }))
@@ -130,7 +133,9 @@ fn composio_execute_reports_the_action_it_runs() {
         .indirect_target(&serde_json::json!({ "tool": "GMAIL_FETCH_EMAILS" }))
         .expect("an action slug is a target");
     assert_eq!(bare.arguments, Some(serde_json::json!({})));
-    assert!(tool.indirect_target(&serde_json::json!({ "tool": "  " })).is_none());
+    assert!(tool
+        .indirect_target(&serde_json::json!({ "tool": "  " }))
+        .is_none());
     assert!(tool.indirect_target(&serde_json::json!({})).is_none());
 }
 
@@ -157,17 +162,26 @@ async fn a_rule_on_an_action_applies_when_it_runs_through_composio_execute() {
         ["GMAIL_SEND_*"],
     ));
     let send = serde_json::json!({ "tool": "GMAIL_SEND_EMAIL", "arguments": {} });
-    let refused = deny.evaluate_call_async(&tool, &context, &send).await.unwrap();
+    let refused = deny
+        .evaluate_call_async(&tool, &context, &send)
+        .await
+        .unwrap();
     assert!(!refused.callable);
     let fetch = serde_json::json!({ "tool": "GMAIL_FETCH_EMAILS", "arguments": {} });
-    let fetched = deny.evaluate_call_async(&tool, &context, &fetch).await.unwrap();
+    let fetched = deny
+        .evaluate_call_async(&tool, &context, &fetch)
+        .await
+        .unwrap();
     assert!(fetched.callable);
 
     let ask = rule_set(tinytools::ToolRule::names(
         tinytools::RuleEffect::RequireApproval,
         ["GMAIL_SEND_EMAIL"],
     ));
-    let asked = ask.evaluate_call_async(&tool, &context, &send).await.unwrap();
+    let asked = ask
+        .evaluate_call_async(&tool, &context, &send)
+        .await
+        .unwrap();
     assert!(asked.callable);
     assert_eq!(asked.approval, tinytools::ApprovalDirective::Required);
 

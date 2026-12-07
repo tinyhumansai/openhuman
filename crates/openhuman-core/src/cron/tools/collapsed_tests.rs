@@ -1,8 +1,8 @@
 use super::*;
-use serde_json::json;
 use crate::agent::tinyagents::host::OpenHumanRunContext;
 use crate::core::runtime::turn_origin::AgentTurnOrigin;
 use crate::core::runtime::{ComponentSet, CoreContext, DomainSet};
+use serde_json::json;
 use tinyagents_harness::{context::RunConfig, ids::CallId, tool::ToolExecutionContext};
 
 fn tool() -> CronTool {
@@ -286,7 +286,11 @@ fn every_action_reports_the_member_it_reaches() {
             .indirect_target(&json!({ "action": action, "job_id": "job-1" }))
             .unwrap_or_else(|| panic!("`{action}` reports no target"));
         assert_eq!(call.target.name, member, "{action}");
-        assert_eq!(call.arguments, Some(json!({ "job_id": "job-1" })), "{action}");
+        assert_eq!(
+            call.arguments,
+            Some(json!({ "job_id": "job-1" })),
+            "{action}"
+        );
     }
     assert!(tool.indirect_target(&json!({ "action": "nope" })).is_none());
 }
@@ -301,10 +305,16 @@ async fn a_rule_on_a_member_applies_when_the_member_is_reached_through_cron() {
     ));
 
     let update = json!({ "action": "update", "job_id": "job-1", "patch": { "enabled": false } });
-    let refused = deny.evaluate_call_async(&tool, &context, &update).await.unwrap();
+    let refused = deny
+        .evaluate_call_async(&tool, &context, &update)
+        .await
+        .unwrap();
     assert!(!refused.callable);
     let list = json!({ "action": "list" });
-    let listed = deny.evaluate_call_async(&tool, &context, &list).await.unwrap();
+    let listed = deny
+        .evaluate_call_async(&tool, &context, &list)
+        .await
+        .unwrap();
     assert!(listed.callable);
 
     let ask = one_rule(tinytools::ToolRule::names(
@@ -312,7 +322,10 @@ async fn a_rule_on_a_member_applies_when_the_member_is_reached_through_cron() {
         ["cron_remove"],
     ));
     let remove = json!({ "action": "remove", "job_id": "job-1" });
-    let asked = ask.evaluate_call_async(&tool, &context, &remove).await.unwrap();
+    let asked = ask
+        .evaluate_call_async(&tool, &context, &remove)
+        .await
+        .unwrap();
     assert!(asked.callable);
     assert_eq!(asked.approval, tinytools::ApprovalDirective::Required);
 }

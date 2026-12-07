@@ -110,8 +110,8 @@ impl Tool for ComposioExecuteTool {
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|slug| !slug.is_empty())?;
-        let mut target = tinytools::ToolSubject::named(slug)
-            .with_permission(PermissionLevel::Write);
+        let mut target =
+            tinytools::ToolSubject::named(slug).with_permission(PermissionLevel::Write);
         target.family = toolkit_from_slug(slug);
         target.category = Some(ToolCategory::Workflow);
         target.side_effects = Some(tinytools::ToolSideEffects {
