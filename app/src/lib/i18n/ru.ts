@@ -2339,6 +2339,8 @@ const messages: TranslationMap = {
   'flows.enableApproval.error': 'Не удалось сохранить одобрения. Попробуйте ещё раз.',
   'flows.enableApproval.changed':
     'Этот рабочий процесс изменился после вашей проверки, поэтому ничего не было одобрено или включено. Проверьте его снова.',
+  'flows.enableApproval.changedAfterApproval':
+    'Этот рабочий процесс изменился после сохранения ваших одобрений, поэтому он не был включен. Проверьте его снова.',
   'flows.enableApproval.blockedHint': 'Заблокировано настройками доступа агента.',
   'flows.enableApproval.dynamicHint':
     'Определяется во время выполнения; при необходимости спросит вас.',

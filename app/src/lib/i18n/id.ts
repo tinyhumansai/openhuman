@@ -2337,6 +2337,8 @@ const messages: TranslationMap = {
   'flows.enableApproval.error': 'Tidak dapat menyimpan persetujuan. Silakan coba lagi.',
   'flows.enableApproval.changed':
     'Alur kerja ini berubah setelah Anda meninjaunya, jadi tidak ada yang disetujui atau diaktifkan. Tinjau lagi.',
+  'flows.enableApproval.changedAfterApproval':
+    'Alur kerja ini berubah setelah persetujuan Anda disimpan, jadi tidak diaktifkan. Tinjau lagi.',
   'flows.enableApproval.blockedHint': 'Diblokir oleh pengaturan akses agen Anda.',
   'flows.enableApproval.dynamicHint':
     'Ditentukan saat alur kerja berjalan; akan bertanya jika diperlukan.',

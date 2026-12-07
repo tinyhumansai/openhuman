@@ -2349,6 +2349,8 @@ const messages: TranslationMap = {
   'flows.enableApproval.error': 'Não foi possível salvar as aprovações. Tente novamente.',
   'flows.enableApproval.changed':
     'Este fluxo de trabalho mudou depois da sua revisão, então nada foi aprovado nem ativado. Revise-o novamente.',
+  'flows.enableApproval.changedAfterApproval':
+    'Este fluxo de trabalho mudou depois que suas aprovações foram salvas, então não foi ativado. Revise-o novamente.',
   'flows.enableApproval.blockedHint': 'Bloqueado pelas suas configurações de acesso do agente.',
   'flows.enableApproval.dynamicHint':
     'Decidido durante a execução; ele perguntará se for necessário.',

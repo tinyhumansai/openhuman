@@ -2387,6 +2387,8 @@ const messages: TranslationMap = {
     'Die Freigaben konnten nicht gespeichert werden. Bitte erneut versuchen.',
   'flows.enableApproval.changed':
     'Dieser Workflow wurde nach Ihrer Prüfung geändert, daher wurde nichts genehmigt oder aktiviert. Prüfen Sie ihn erneut.',
+  'flows.enableApproval.changedAfterApproval':
+    'Dieser Workflow wurde geändert, nachdem Ihre Genehmigungen gespeichert wurden, daher wurde er nicht aktiviert. Prüfen Sie ihn erneut.',
   'flows.enableApproval.blockedHint': 'Durch deine Agentenzugriffs-Einstellungen blockiert.',
   'flows.enableApproval.dynamicHint': 'Wird zur Laufzeit bestimmt; bei Bedarf wirst du gefragt.',
   'flows.enableApproval.agentHint':

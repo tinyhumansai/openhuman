@@ -2730,6 +2730,8 @@ const en: TranslationMap = {
   'flows.enableApproval.error': 'Could not save the approvals. Please try again.',
   'flows.enableApproval.changed':
     'This workflow changed after you reviewed it, so nothing was approved or turned on. Review it again.',
+  'flows.enableApproval.changedAfterApproval':
+    'This workflow changed after your approvals were saved, so it was not turned on. Review it again.',
   'flows.enableApproval.blockedHint': 'Blocked by your agent access settings.',
   'flows.enableApproval.dynamicHint': 'Chosen while the workflow runs; it will ask you if needed.',
   'flows.enableApproval.agentHint': 'This AI step may ask separately for its own actions.',

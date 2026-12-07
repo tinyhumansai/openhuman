@@ -2315,6 +2315,8 @@ const messages: TranslationMap = {
   'flows.enableApproval.error': 'অনুমোদনগুলো সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
   'flows.enableApproval.changed':
     'আপনি পর্যালোচনা করার পরে এই ওয়ার্কফ্লো পরিবর্তিত হয়েছে, তাই কিছুই অনুমোদিত বা চালু করা হয়নি। আবার পর্যালোচনা করুন।',
+  'flows.enableApproval.changedAfterApproval':
+    'আপনার অনুমোদন সংরক্ষণের পরে এই ওয়ার্কফ্লো পরিবর্তিত হয়েছে, তাই এটি চালু করা হয়নি। আবার পর্যালোচনা করুন।',
   'flows.enableApproval.blockedHint': 'আপনার এজেন্ট অ্যাক্সেস সেটিংস দ্বারা অবরুদ্ধ।',
   'flows.enableApproval.dynamicHint':
     'ওয়ার্কফ্লো চলার সময় নির্ধারিত হয়; প্রয়োজনে আপনাকে জিজ্ঞাসা করবে।',

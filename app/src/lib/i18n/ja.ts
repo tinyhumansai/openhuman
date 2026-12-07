@@ -2735,6 +2735,8 @@ const messages: TranslationMap = {
   'flows.enableApproval.error': '承認を保存できませんでした。もう一度お試しください。',
   'flows.enableApproval.changed':
     '確認後にこのワークフローが変更されたため、何も承認・有効化されませんでした。もう一度確認してください。',
+  'flows.enableApproval.changedAfterApproval':
+    '承認の保存後にこのワークフローが変更されたため、有効化されませんでした。もう一度確認してください。',
   'flows.enableApproval.blockedHint': 'エージェントのアクセス設定によりブロックされています。',
   'flows.enableApproval.dynamicHint':
     'ワークフローの実行中に選択されます。必要に応じて確認を求められます。',
