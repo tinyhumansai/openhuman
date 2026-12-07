@@ -40,7 +40,7 @@ fn sends_authenticated_envelope_and_applies_category_rate_limit() {
         dsn: Some(format!("http://public@{address}/1").parse().unwrap()),
         ..Default::default()
     };
-    let transport = SharedReqwestTransport::new(&options);
+    let transport = SharedReqwestTransport::with_consent(&options, || true);
     transport.send_envelope(event_envelope("first"));
     assert!(transport.flush(Duration::from_secs(3)));
     transport.send_envelope(event_envelope("rate-limited"));
@@ -62,7 +62,7 @@ fn send_failure_does_not_prevent_flush() {
         dsn: Some(format!("http://public@{address}/1").parse().unwrap()),
         ..Default::default()
     };
-    let transport = SharedReqwestTransport::new(&options);
+    let transport = SharedReqwestTransport::with_consent(&options, || true);
     transport.send_envelope(event_envelope("unreachable"));
     assert!(transport.flush(Duration::from_secs(3)));
     assert!(transport.shutdown(Duration::from_secs(3)));
@@ -77,6 +77,36 @@ fn an_invalid_proxy_is_ignored_rather_than_failing_the_transport() {
         debug: true,
         ..Default::default()
     };
-    let transport = SharedReqwestTransport::new(&options);
+    let transport = SharedReqwestTransport::with_consent(&options, || true);
     transport.shutdown(Duration::from_secs(1));
+}
+
+fn transaction_envelope(name: &str) -> Envelope {
+    let mut envelope = Envelope::new();
+    envelope.add_item(sentry::protocol::Transaction {
+        name: Some(name.to_owned()),
+        ..Default::default()
+    });
+    envelope
+}
+
+#[test]
+fn nothing_is_sent_while_analytics_is_off() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap();
+    let options = ClientOptions {
+        dsn: Some(format!("http://public@{address}/1").parse().unwrap()),
+        ..Default::default()
+    };
+    let transport = SharedReqwestTransport::with_consent(&options, || false);
+    transport.send_envelope(event_envelope("event"));
+    transport.send_envelope(transaction_envelope("transaction"));
+    assert!(transport.flush(Duration::from_secs(3)));
+    assert!(transport.shutdown(Duration::from_secs(3)));
+
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
 }
