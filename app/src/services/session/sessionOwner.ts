@@ -74,8 +74,11 @@ const withTimeout = async <T>(promise: Promise<T>, ms: number, what: string): Pr
 
 // ── browser / cloud owner ─────────────────────────────────────
 
-const backendFetch = async (path: string, init: RequestInit): Promise<Response> => {
-  const backendUrl = await getBackendUrl();
+const backendFetch = async (
+  backendUrl: string,
+  path: string,
+  init: RequestInit
+): Promise<Response> => {
   const versionHeaders = await getClientVersionHeaders();
   return withTimeout(
     fetch(`${backendUrl}${path}`, {
@@ -109,8 +112,11 @@ const unwrapEnvelope = (value: unknown): unknown => {
  * `POST /auth/login-token/consume` → JWT. Works for OAuth and Telegram login
  * tokens alike.
  */
-const browserConsumeLoginToken = async (loginToken: string): Promise<string> => {
-  const response = await backendFetch('/auth/login-token/consume', {
+const browserConsumeLoginToken = async (
+  backendUrl: string,
+  loginToken: string
+): Promise<string> => {
+  const response = await backendFetch(backendUrl, '/auth/login-token/consume', {
     method: 'POST',
     body: JSON.stringify({ token: loginToken }),
   });
@@ -127,8 +133,8 @@ const browserConsumeLoginToken = async (loginToken: string): Promise<string> => 
 };
 
 /** `GET /auth/me` with the session JWT. */
-const browserFetchMe = async (token: string): Promise<object> => {
-  const response = await backendFetch('/auth/me', {
+const browserFetchMe = async (backendUrl: string, token: string): Promise<object> => {
+  const response = await backendFetch(backendUrl, '/auth/me', {
     method: 'GET',
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -156,6 +162,7 @@ const coreSetCredential = async (params: {
   kind?: 'session' | 'local' | 'api-key';
   userId?: string;
   user?: object;
+  issuingBackend?: string;
 }): Promise<void> => {
   try {
     await callCoreRpc({ method: 'openhuman.auth_set_credential', params });
@@ -165,14 +172,25 @@ const coreSetCredential = async (params: {
   }
 };
 
-const browserStoreSessionToken = async (token: string, user?: object): Promise<void> => {
+const browserStoreSessionToken = async (
+  token: string,
+  user?: object,
+  expectedBackend?: string
+): Promise<void> => {
   browserCurrentUserCache = null;
   if (isLocalSessionToken(token)) {
     await coreSetCredential({ token, kind: 'local', user });
     return;
   }
-  const me = await browserFetchMe(token);
-  await coreSetCredential({ token, kind: 'session', userId: userIdFromPayload(me), user: me });
+  const backendUrl = expectedBackend ?? (await getBackendUrl());
+  const me = await browserFetchMe(backendUrl, token);
+  await coreSetCredential({
+    token,
+    kind: 'session',
+    userId: userIdFromPayload(me),
+    user: me,
+    issuingBackend: backendUrl,
+  });
   browserCurrentUserCache = { token, fetchedAt: Date.now(), user: me };
 };
 
@@ -188,7 +206,12 @@ export const resetBrowserCurrentUserCache = (): void => {
 
 const browserCurrentUser = async (force: boolean): Promise<SessionCurrentUser> => {
   const state = await callCoreRpc<{
-    result: { isAuthenticated: boolean; credential?: string | null; user: object | null };
+    result: {
+      isAuthenticated: boolean;
+      credential?: string | null;
+      user: object | null;
+      issuingBackend?: string | null;
+    };
   }>({ method: 'openhuman.auth_get_state' });
   const core = state.result;
   if (!core.isAuthenticated) {
@@ -209,7 +232,7 @@ const browserCurrentUser = async (force: boolean): Promise<SessionCurrentUser> =
     }
   }
   try {
-    const user = await browserFetchMe(token);
+    const user = await browserFetchMe(core.issuingBackend ?? (await getBackendUrl()), token);
     // Do not publish a response obtained with an old credential after a
     // concurrent login or logout installed a new one.
     const latest = await callCoreRpc<{ result: { token: string | null } }>({
@@ -258,25 +281,34 @@ const browserCurrentUser = async (force: boolean): Promise<SessionCurrentUser> =
 // ── public surface ────────────────────────────────────────────
 
 /** Exchange a one-time login token for a session and install it. */
-export const loginWithToken = async (loginToken: string): Promise<void> => {
+export const loginWithToken = async (
+  loginToken: string,
+  expectedBackend?: string
+): Promise<void> => {
   if (useShellSessionOwner()) {
-    await invoke('auth_login_with_token', { token: loginToken });
+    await invoke('auth_login_with_token', { token: loginToken, expectedBackend });
     return;
   }
-  const jwt = await browserConsumeLoginToken(loginToken);
-  await browserStoreSessionToken(jwt);
+  const backendUrl = expectedBackend ?? (await getBackendUrl());
+  const jwt = await browserConsumeLoginToken(backendUrl, loginToken);
+  await browserStoreSessionToken(jwt, undefined, backendUrl);
 };
 
 /**
  * Install a session JWT (validated against the backend first) or the offline
- * local token (stored as-is with `user`).
+ * local token (stored as-is with `user`). With `expectedBackend`, a sign-in
+ * completes only against the backend it started on.
  */
-export const storeSessionToken = async (token: string, user?: object): Promise<void> => {
+export const storeSessionToken = async (
+  token: string,
+  user?: object,
+  expectedBackend?: string
+): Promise<void> => {
   if (useShellSessionOwner()) {
-    await invoke('auth_store_session', { token, user: user ?? null });
+    await invoke('auth_store_session', { token, user: user ?? null, expectedBackend });
     return;
   }
-  await browserStoreSessionToken(token, user);
+  await browserStoreSessionToken(token, user, expectedBackend);
 };
 
 /** Sign out: clear the session credential in the core. */
