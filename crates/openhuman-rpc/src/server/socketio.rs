@@ -181,7 +181,7 @@ fn socket_is_authed(socket: &SocketRef) -> bool {
 }
 
 /// Best-effort disconnect. Called when we discover an unauthenticated socket
-/// inside an event handler — the connect path already disconnects the bad
+/// inside an event handler — the connect middleware already refuses bad
 /// origins / wrong tokens, so this is purely a defense-in-depth path.
 fn drop_unauthed(socket: &SocketRef, reason: &'static str) {
     log::warn!(
@@ -272,17 +272,10 @@ pub(crate) fn attach_socketio_with_preflight(
 
     io.ns(
         "/",
-        // CONNECT reaches the client after the middleware and before this
-        // handler (socketioxide 0.18 `Namespace::connect`). A socket the
-        // middleware refused has no handlers and no auth mark; drop it here.
+        // Runs only for a socket the middleware accepted; a refused one gets
+        // a connect error and never joins the namespace.
         (move |socket: SocketRef| {
             let client_id = socket.id.to_string();
-            if !socket_is_authed(&socket) {
-                log::warn!("[socketio] disconnecting unauthorized socket client={client_id}");
-                let _ = socket.clone().disconnect();
-                return std::future::ready(());
-            }
-
             log::info!("[socketio] client connected id={client_id} (authenticated)");
             // Join a room named after the client ID for targeted event delivery.
             join_room_logged(&socket, &client_id, &client_id);
@@ -347,8 +340,7 @@ pub(crate) fn attach_socketio_with_preflight(
             let gate = preflight_gate.clone();
             async move {
                 let token = handshake.ok().and_then(|h| h.token);
-                events::authorize_and_register(&socket, token, gate);
-                Ok::<(), std::convert::Infallible>(())
+                events::authorize_and_register(&socket, token, gate)
             }
         }),
     );

@@ -9,17 +9,31 @@
 
 use super::*;
 
+/// The connect middleware's refusal. socketioxide answers it with a connect
+/// error and never adds the socket to the namespace.
+#[derive(Debug)]
+pub(super) struct ConnectRefused;
+
+impl std::fmt::Display for ConnectRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("unauthorized")
+    }
+}
+
+impl std::error::Error for ConnectRefused {}
+
 /// Authorizes a connecting socket and, when it passes, marks it authenticated
-/// and registers its event handlers. A refused socket gets neither; the
-/// connect handler disconnects it.
+/// and registers its event handlers.
 pub(super) fn authorize_and_register(
     socket: &SocketRef,
     token: Option<String>,
     preflight_gate: Option<super::super::auth::PreflightGate>,
-) {
-    if authorize(socket, token, &preflight_gate) {
-        register_event_handlers(socket, preflight_gate);
+) -> Result<(), ConnectRefused> {
+    if !authorize(socket, token, &preflight_gate) {
+        return Err(ConnectRefused);
     }
+    register_event_handlers(socket, preflight_gate);
+    Ok(())
 }
 
 fn authorize(
