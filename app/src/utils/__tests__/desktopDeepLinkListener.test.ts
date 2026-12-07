@@ -278,7 +278,7 @@ describe('desktopDeepLinkListener', () => {
     );
     await waitForAuthSettled();
 
-    expect(storeSessionToken).toHaveBeenCalledWith('web-token');
+    expect(storeSessionToken).toHaveBeenCalledWith('web-token', undefined, undefined);
   });
 
   it('hands the token to the session owner exactly once — retries live in the owner', async () => {
@@ -304,7 +304,7 @@ describe('desktopDeepLinkListener', () => {
     await setupDesktopDeepLinkListener();
     await waitForAuthSettled();
 
-    expect(loginWithToken).toHaveBeenCalledWith('login-tok');
+    expect(loginWithToken).toHaveBeenCalledWith('login-tok', undefined);
     expect(storeSessionToken).not.toHaveBeenCalled();
     expect(getDeepLinkAuthState().errorMessage).toBeNull();
   });
@@ -316,7 +316,7 @@ describe('desktopDeepLinkListener', () => {
     await setupDesktopDeepLinkListener();
     await waitForAuthSettled();
 
-    expect(storeSessionToken).toHaveBeenCalledWith('abc');
+    expect(storeSessionToken).toHaveBeenCalledWith('abc', undefined, undefined);
     expect(getDeepLinkAuthState().errorMessage).not.toBeNull();
   });
 
@@ -342,13 +342,50 @@ describe('desktopDeepLinkListener', () => {
     vi.mocked(getCurrent).mockResolvedValue([url]);
     await setupDesktopDeepLinkListener();
     await waitForAuthSettled();
-    expect(storeSessionToken).toHaveBeenCalledWith('abc');
+    expect(storeSessionToken).toHaveBeenCalledWith('abc', undefined, undefined);
 
     // Replay the exact same deep link — the nonce was consumed, so it fails.
     vi.mocked(storeSessionToken).mockClear();
     await import('../desktopDeepLinkListener').then(m => m.handleDeepLinkUrls([url]));
     await waitForAuthSettled();
     expect(storeSessionToken).not.toHaveBeenCalled();
+  });
+
+  it('redeems a callback at the backend its sign-in started on', async () => {
+    registerAuthDeepLinkState('login-nonce', 'https://started.test');
+    registerAuthDeepLinkState('jwt-nonce', 'https://started.test');
+
+    await handleDeepLinkUrls(['openhuman://auth?token=login-tok&state=login-nonce']);
+    await waitForAuthSettled();
+    expect(loginWithToken).toHaveBeenCalledWith('login-tok', 'https://started.test');
+
+    await handleDeepLinkUrls(['openhuman://auth?token=abc&key=auth&state=jwt-nonce']);
+    await waitForAuthSettled();
+    expect(storeSessionToken).toHaveBeenCalledWith('abc', undefined, 'https://started.test');
+  });
+
+  it('accepts a state nonce until its sign-in attempt lapses', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
+      const live = registerAuthDeepLinkState();
+      const lapsed = registerAuthDeepLinkState();
+
+      vi.setSystemTime(new Date('2026-01-01T00:04:59Z'));
+      await handleDeepLinkUrls([`openhuman://auth?token=abc&key=auth&state=${live}`]);
+      await waitForAuthSettled();
+      expect(storeSessionToken).toHaveBeenCalledTimes(1);
+
+      vi.setSystemTime(new Date('2026-01-01T00:05:01Z'));
+      await handleDeepLinkUrls([`openhuman://auth?token=late&key=auth&state=${lapsed}`]);
+      await waitForAuthSettled();
+      expect(storeSessionToken).toHaveBeenCalledTimes(1);
+      expect(getDeepLinkAuthState().errorMessage).toBe(
+        'Sign-in could not be verified. Please start sign-in again.'
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps requiresAppDataReset false for non-decryption auth failures', async () => {
@@ -430,7 +467,7 @@ describe('desktopDeepLinkListener', () => {
       await waitForAuthSettled();
 
       // store WAS attempted (we reached the persistence call)...
-      expect(storeSessionToken).toHaveBeenCalledWith('abc');
+      expect(storeSessionToken).toHaveBeenCalledWith('abc', undefined, undefined);
       // ...but it FAILED, so the session-applied event was never dispatched...
       expect(sessionTokenUpdated).not.toHaveBeenCalled();
       // ...and we never navigated to /home (ProtectedRoute/PublicRoute keep signin).
@@ -489,7 +526,7 @@ describe('desktopDeepLinkListener', () => {
     resolveReadiness({ ready: true });
     await waitForAuthSettled();
 
-    expect(storeSessionToken).toHaveBeenCalledWith('abc');
+    expect(storeSessionToken).toHaveBeenCalledWith('abc', undefined, undefined);
     expect(getDeepLinkAuthState().isProcessing).toBe(false);
   });
 
@@ -522,7 +559,7 @@ describe('desktopDeepLinkListener', () => {
 
     expect(clearCoreRpcUrlCache).toHaveBeenCalledTimes(1);
     expect(clearCoreRpcTokenCache).toHaveBeenCalledTimes(1);
-    expect(storeSessionToken).toHaveBeenCalledWith('abc');
+    expect(storeSessionToken).toHaveBeenCalledWith('abc', undefined, undefined);
   });
 
   it('does NOT bust RPC caches before storeSession in local mode', async () => {
@@ -534,7 +571,7 @@ describe('desktopDeepLinkListener', () => {
 
     expect(clearCoreRpcUrlCache).not.toHaveBeenCalled();
     expect(clearCoreRpcTokenCache).not.toHaveBeenCalled();
-    expect(storeSessionToken).toHaveBeenCalledWith('abc');
+    expect(storeSessionToken).toHaveBeenCalledWith('abc', undefined, undefined);
   });
 
   it('dispatches suppress-reauth before storeSession and clears it after in cloud mode', async () => {

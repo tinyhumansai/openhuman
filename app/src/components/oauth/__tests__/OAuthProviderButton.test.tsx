@@ -9,7 +9,10 @@ import {
   endAwaitingAuthCallback,
   getDeepLinkAuthState,
 } from '../../../store/deepLinkAuthState';
-import { handleDeepLinkUrls } from '../../../utils/desktopDeepLinkListener';
+import {
+  handleDeepLinkUrls,
+  registerAuthDeepLinkState,
+} from '../../../utils/desktopDeepLinkListener';
 import { startLoopbackOauthListener } from '../../../utils/loopbackOauthListener';
 import { prepareOAuthLoginLaunch } from '../../../utils/oauthAppVersionGate';
 import { openUrl } from '../../../utils/openUrl';
@@ -103,6 +106,7 @@ describe('OAuthProviderButton', () => {
     expect(openUrl).toHaveBeenCalledWith(
       expect.stringMatching(/^https:\/\/backend\.test\/auth\/google\/login(\?.*)?$/)
     );
+    expect(registerAuthDeepLinkState).toHaveBeenCalledWith(undefined, 'https://backend.test');
     expect(screen.getByRole('button', { name: /Connecting/ })).toBeDisabled();
   });
 
@@ -490,6 +494,7 @@ describe('OAuthProviderButton', () => {
     expect(openUrl).toHaveBeenCalledWith(
       expect.stringContaining('redirectUri=http%3A%2F%2F127.0.0.1%3A53824%2Fauth%3Fstate%3Dabc')
     );
+    expect(registerAuthDeepLinkState).toHaveBeenCalledWith('abc', 'https://backend.test');
 
     // Simulate the shell emitting the callback for this listener.
     await act(async () => {

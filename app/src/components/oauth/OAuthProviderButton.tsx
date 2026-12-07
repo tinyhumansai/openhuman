@@ -297,7 +297,7 @@ const OAuthProviderButton = ({
         // Rust shell verifies AND the backend echoes back on the callback URL;
         // register it so `handleAuthDeepLink` accepts the rewritten callback and
         // rejects any unsolicited deep link.
-        registerAuthDeepLinkState(loopback.state);
+        registerAuthDeepLinkState(loopback.state, backendUrl);
       } else {
         // Fallback `openhuman://auth` deep-link path (Tauri without loopback) and
         // the web build (full-page navigation): mint an in-app nonce, pass it to
@@ -306,7 +306,7 @@ const OAuthProviderButton = ({
         // nonce is also stashed in sessionStorage and re-registered by
         // WebCallbackPage; the desktop fallback keeps it in memory. Without this,
         // the callback would carry no verifiable state and be rejected (C3).
-        const nonce = registerAuthDeepLinkState();
+        const nonce = registerAuthDeepLinkState(undefined, backendUrl);
         params.set('state', nonce);
         if (!isTauri()) {
           try {

@@ -50,7 +50,13 @@ const CORE_NO_SESSION_TOKEN_ERROR =
  * or a `state` that does not match a pending nonce, is rejected before any token
  * is applied.
  */
-const pendingAuthDeepLinkStates = new Set<string>();
+interface PendingAuthDeepLinkState {
+  backend: string | null;
+  expiresAt: number;
+}
+
+const AUTH_STATE_TTL_MS = 300_000;
+const pendingAuthDeepLinkStates = new Map<string, PendingAuthDeepLinkState>();
 
 /**
  * Register an auth deep-link `state` nonce as pending and return it so the
@@ -61,10 +67,19 @@ const pendingAuthDeepLinkStates = new Set<string>();
  *
  * Pass an existing `state` (e.g. the loopback handle's Rust-verified nonce) to
  * register that value; omit it to mint a fresh one for the bare deep-link path.
+ * `backend` is the backend the attempt started on; the callback is redeemed
+ * only there. The nonce lapses after `AUTH_STATE_TTL_MS`.
  */
-export const registerAuthDeepLinkState = (state?: string): string => {
+export const registerAuthDeepLinkState = (state?: string, backend?: string): string => {
+  const now = Date.now();
+  for (const [pending, entry] of pendingAuthDeepLinkStates) {
+    if (entry.expiresAt <= now) pendingAuthDeepLinkStates.delete(pending);
+  }
   const nonce = state && state.length > 0 ? state : generateAuthDeepLinkState();
-  pendingAuthDeepLinkStates.add(nonce);
+  pendingAuthDeepLinkStates.set(nonce, {
+    backend: backend ?? null,
+    expiresAt: now + AUTH_STATE_TTL_MS,
+  });
   return nonce;
 };
 
@@ -93,24 +108,27 @@ const constantTimeEquals = (a: string, b: string): boolean => {
 /**
  * Verify an inbound auth deep-link `state` against the set of pending nonces
  * using a constant-time compare, and consume (one-shot) the matched nonce.
- * Returns false if `state` is absent or matches nothing.
+ * Returns null if `state` is absent, matches nothing, or has lapsed.
  */
-const verifyAndConsumeAuthDeepLinkState = (state: string | null): boolean => {
+const verifyAndConsumeAuthDeepLinkState = (
+  state: string | null
+): PendingAuthDeepLinkState | null => {
   if (!state) {
-    return false;
+    return null;
   }
   let matched: string | null = null;
-  for (const candidate of pendingAuthDeepLinkStates) {
+  for (const candidate of pendingAuthDeepLinkStates.keys()) {
     if (constantTimeEquals(candidate, state)) {
       matched = candidate;
       // Do not break — keep the comparison count independent of position.
     }
   }
   if (matched === null) {
-    return false;
+    return null;
   }
+  const entry = pendingAuthDeepLinkStates.get(matched) ?? null;
   pendingAuthDeepLinkStates.delete(matched);
-  return true;
+  return entry && entry.expiresAt > Date.now() ? entry : null;
 };
 
 const sanitizeOAuthDiagnosticValue = (
@@ -234,12 +252,14 @@ const handleAuthDeepLink = async (parsed: URL, requireStateNonce = true) => {
   // `openhuman://auth?token=<attacker_jwt>&key=auth` and silently logging the
   // victim into the attacker's account. The `key=auth` raw-JWT path in
   // particular is ONLY safe behind this check on the custom-scheme transport.
-  if (requireStateNonce && !verifyAndConsumeAuthDeepLinkState(state)) {
+  const pending = requireStateNonce ? verifyAndConsumeAuthDeepLinkState(state) : null;
+  if (requireStateNonce && !pending) {
     console.warn('[DeepLink][auth] rejecting auth deep link: missing or unrecognized state nonce');
     failDeepLinkAuthProcessing('Sign-in could not be verified. Please start sign-in again.');
     return;
   }
 
+  const expectedBackend = pending?.backend ?? undefined;
   beginDeepLinkAuthProcessing();
 
   try {
@@ -253,7 +273,9 @@ const handleAuthDeepLink = async (parsed: URL, requireStateNonce = true) => {
     }
 
     await applySessionToken(() =>
-      key === 'auth' ? storeSessionToken(token) : loginWithToken(token)
+      key === 'auth'
+        ? storeSessionToken(token, undefined, expectedBackend)
+        : loginWithToken(token, expectedBackend)
     );
 
     // Wait for CoreStateProvider to process the session-token-updated
