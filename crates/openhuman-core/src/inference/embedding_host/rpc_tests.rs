@@ -326,6 +326,25 @@ async fn test_connection_refuses_a_remote_endpoint_under_local_only() {
 }
 
 #[tokio::test]
+async fn test_connection_refuses_a_remote_endpoint_under_a_local_only_config() {
+    let _guard = crate::inference::inference_test_guard_async().await;
+    let tmp = TempDir::new().unwrap();
+    let mut config = Config::default();
+    config.config_path = tmp.path().join("config.toml");
+    config.privacy.mode = crate::config::PrivacyMode::LocalOnly;
+
+    let error = test_connection(
+        &config,
+        Some("custom:https://embed.example.invalid/v1"),
+        Some("m"),
+        Some(4),
+    )
+    .await
+    .expect_err("a remote endpoint must not be probed under a local-only config");
+    assert!(error.contains("Local-only"), "{error}");
+}
+
+#[tokio::test]
 async fn doctor_probe_refuses_a_remote_ollama_under_a_local_only_config() {
     let _guard = crate::inference::inference_test_guard_async().await;
     let tmp = TempDir::new().unwrap();

@@ -111,7 +111,7 @@ pub async fn test_connection(
             &selected.ollama_base_url,
         )
         .as_deref(),
-        None,
+        Some(config.privacy.mode),
     )
     .map_err(|error| error.to_string())?;
     let api_key = resolve_api_key(config, slug).await;
