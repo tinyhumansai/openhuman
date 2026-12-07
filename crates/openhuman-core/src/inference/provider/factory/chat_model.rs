@@ -9,7 +9,7 @@ use super::{
     credentials::CredentialAccess,
     local_runtime::try_create_local_runtime_chat_model_from_string,
     provider_for_role,
-    routing::route_with_model,
+    routing::{is_subprocess_agent_kind, route_with_model},
     subprocess_providers::OpenHumanMcpEndpoint,
     BYOK_INCOMPLETE_SENTINEL, CLAUDE_AGENT_SDK_PREFIX, CLAUDE_AGENT_SDK_PROVIDER,
     PROVIDER_OPENHUMAN,
@@ -177,21 +177,14 @@ impl OpenHumanModelFactory<'_> {
             });
         }
         if let Some(route) = parsed_route.as_mut() {
-            if !pin.is_empty()
-                && matches!(
-                    route.kind(),
-                    RouteKind::ClaudeCode | RouteKind::ClaudeAgentSdk
-                )
-            {
+            if !pin.is_empty() && is_subprocess_agent_kind(&route.kind()) {
                 route.model = pin.to_owned();
             }
         }
-        if let Some(route) = parsed_route.as_ref().filter(|route| {
-            matches!(
-                route.kind(),
-                RouteKind::ClaudeCode | RouteKind::ClaudeAgentSdk
-            )
-        }) {
+        if let Some(route) = parsed_route
+            .as_ref()
+            .filter(|route| is_subprocess_agent_kind(&route.kind()))
+        {
             if route.temperature.is_some() && matches!(route.kind(), RouteKind::ClaudeCode) {
                 log::warn!(
                     "[providers][chat-factory] claude-code provider: per-model temperature override \
