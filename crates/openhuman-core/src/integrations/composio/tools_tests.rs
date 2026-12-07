@@ -125,6 +125,10 @@ fn composio_execute_reports_the_action_it_runs() {
         Some(tinytools::PermissionLevel::Write)
     );
     assert_eq!(
+        call.target.exposure,
+        Some(tinytools::ToolExposure::Deferred)
+    );
+    assert_eq!(
         call.arguments,
         Some(serde_json::json!({ "recipient_email": "a@example.com" }))
     );
@@ -197,6 +201,20 @@ async fn a_rule_on_an_action_applies_when_it_runs_through_composio_execute() {
         .await
         .unwrap();
     assert!(!blocked.callable);
+}
+
+#[tokio::test]
+async fn a_rule_naming_an_exposure_applies_through_composio_execute() {
+    let tool = ComposioExecuteTool::new(fake_config_arc());
+    let mut rule = tinytools::ToolRule::names(tinytools::RuleEffect::Deny, ["GMAIL_SEND_*"]);
+    rule.matcher.exposure = Some(vec![tinytools::ToolExposure::Deferred]);
+    let deny = rule_set(rule);
+    let send = serde_json::json!({ "tool": "GMAIL_SEND_EMAIL", "arguments": {} });
+    let refused = deny
+        .evaluate_call_async(&tool, &tinytools::RuleContext::new(), &send)
+        .await
+        .unwrap();
+    assert!(!refused.callable);
 }
 
 #[tokio::test]
