@@ -114,6 +114,8 @@ impl Tool for ComposioExecuteTool {
             tinytools::ToolSubject::named(slug).with_permission(PermissionLevel::Write);
         target.family = toolkit_from_slug(slug);
         target.category = Some(ToolCategory::Workflow);
+        // Every per-action tool is registered as `Deferred`.
+        target.exposure = Some(tinytools::ToolExposure::Deferred);
         target.side_effects = Some(tinytools::ToolSideEffects {
             external_service: !listed_read_only(slug),
             ..tinytools::ToolSideEffects::default()
