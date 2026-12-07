@@ -166,7 +166,11 @@ export function useFlowPreauthorization(opts?: {
       onSettled?.('approved', pending.flowId);
     } catch (err) {
       const changed = parseFlowVersionConflict(err) !== null;
-      log('approveAll failed: id=%s changed=%s err=%o', pending.flowId, changed, err);
+      if (changed) {
+        log('approveAll failed: id=%s changed=true', pending.flowId);
+      } else {
+        log('approveAll failed: id=%s err=%o', pending.flowId, err);
+      }
       setErrorKey(changed ? CHANGED_KEY : ERROR_KEY);
     } finally {
       setBusy(false);
