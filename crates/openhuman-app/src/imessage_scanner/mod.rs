@@ -451,7 +451,7 @@ async fn ingest_group(_account_id: &str, key: &str, transcript: String) -> anyho
         anyhow::bail!("memory_brain_ingest failed: {message}");
     }
 
-    log::info!("[imessage] memory upsert ok key={}", key);
+    log::info!("[imessage] memory upsert ok day={}", day);
     Ok(())
 }
 
