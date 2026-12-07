@@ -81,6 +81,7 @@ pub struct CoreProcessHandle {
     task: Arc<Mutex<Option<JoinHandle<anyhow::Result<()>>>>>,
     shutdown_token: Arc<Mutex<CancellationToken>>,
     restart_lock: Arc<Mutex<()>>,
+    start_lock: Arc<Mutex<()>>,
     preferred_port: u16,
     active_port: Arc<RwLock<u16>>,
     listener: Arc<RwLock<Option<Arc<std::net::TcpListener>>>>,
@@ -112,6 +113,7 @@ impl CoreProcessHandle {
             task: Arc::new(Mutex::new(None)),
             shutdown_token: Arc::new(Mutex::new(CancellationToken::new())),
             restart_lock: Arc::new(Mutex::new(())),
+            start_lock: Arc::new(Mutex::new(())),
             preferred_port: port,
             active_port: Arc::new(RwLock::new(port)),
             listener: Arc::new(RwLock::new(None)),
@@ -147,6 +149,7 @@ impl CoreProcessHandle {
     }
 
     pub async fn ensure_running(&self) -> Result<(), String> {
+        let _start = self.start_lock.lock().await;
         let mut guard = self.task.lock().await;
         if let Some(task) = guard.take() {
             if !task.is_finished() && self.is_rpc_port_open().await {
@@ -476,6 +479,7 @@ impl CoreProcessHandle {
     /// Stop the embedded server task. Safe to call when nothing is running.
     pub async fn shutdown(&self) {
         self.cancel_shutdown_token("").await;
+        let _start = self.start_lock.lock().await;
         let task = {
             let mut task_guard = self.task.lock().await;
             task_guard.take()

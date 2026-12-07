@@ -237,6 +237,37 @@ fn restart_keeps_the_same_held_port() {
     });
 }
 
+#[test]
+fn an_overlapping_start_waits_for_the_core_to_become_ready() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let _workspace = test_workspace();
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("bind probe");
+        let port = probe.local_addr().expect("addr").port();
+        drop(probe);
+        let handle = CoreProcessHandle::new(port);
+        let first = tokio::spawn({
+            let handle = handle.clone();
+            async move { handle.ensure_running().await }
+        });
+        while handle.task.lock().await.is_none() {
+            tokio::task::yield_now().await;
+        }
+
+        handle.ensure_running().await.expect("overlapping start");
+        assert_eq!(
+            std::env::var("OPENHUMAN_CORE_RPC_URL").ok(),
+            Some(handle.rpc_url()),
+            "an overlapping start returns only once the core is ready"
+        );
+        first.await.expect("join").expect("first start");
+        handle.shutdown().await;
+        handle.send_terminate_signal().await;
+    });
+}
+
 #[cfg(unix)]
 #[test]
 fn ensure_running_takes_the_port_over_from_an_openhuman_holder() {
@@ -274,11 +305,16 @@ fn ensure_running_takes_the_port_over_from_an_openhuman_holder() {
     };
     let rt = core_test_runtime();
     let result = rt.block_on(async {
+        let mut holder_ready = false;
         for _ in 0..50 {
             if is_port_open(port).await {
+                holder_ready = true;
                 break;
             }
             tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
+        }
+        if !holder_ready {
+            return None;
         }
         let handle = CoreProcessHandle::new(port);
         let result = handle.ensure_running().await;
@@ -286,10 +322,11 @@ fn ensure_running_takes_the_port_over_from_an_openhuman_holder() {
         let bound = handle.port();
         handle.shutdown().await;
         handle.send_terminate_signal().await;
-        (result, notice, bound)
+        Some((result, notice, bound))
     });
     let _ = child.kill();
     let _ = child.wait();
+    let result = result.expect("the fake OpenHuman holder never started listening");
     assert!(
         result.0.is_ok(),
         "takeover should start the core: {:?}",
