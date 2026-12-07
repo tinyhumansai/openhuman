@@ -12,14 +12,14 @@
 import { deepEqual } from './runItems';
 import type { WorkflowEdge, WorkflowGraph, WorkflowNode } from './types';
 
-export interface ChangedField {
+interface ChangedField {
   /** `kind`, `name`, `version`, `ports`, or `config.<key>`. */
   field: string;
   before: unknown;
   after: unknown;
 }
 
-export interface ChangedNode {
+interface ChangedNode {
   id: string;
   /** The proposed name and kind. */
   name: string;
@@ -27,7 +27,7 @@ export interface ChangedNode {
   fields: ChangedField[];
 }
 
-export interface GraphDiff {
+interface GraphDiff {
   /** Node ids present in the proposed graph but not the current one. */
   addedNodeIds: Set<string>;
   /** Node ids present in the current graph but dropped from the proposed one. */
