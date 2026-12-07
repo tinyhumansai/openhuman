@@ -153,18 +153,24 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
 
   const revisedFlowId = !savedFlowId && !completedFlowId ? (proposal.flowId ?? null) : null;
   const [savedFlow, setSavedFlow] = useState<Flow | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   useEffect(() => {
     if (!revisedFlowId) return;
     let cancelled = false;
+    setLoadFailed(false);
     getFlow(revisedFlowId)
       .then(flow => {
         if (!cancelled) setSavedFlow(flow);
       })
-      .catch(e => log('could not load flow %s for comparison: %o', revisedFlowId, e));
+      .catch(e => {
+        log('could not load flow %s for comparison: %o', revisedFlowId, e);
+        if (!cancelled) setLoadFailed(true);
+      });
     return () => {
       cancelled = true;
     };
-  }, [revisedFlowId]);
+  }, [revisedFlowId, loadAttempt]);
   const awaitingSavedFlow = revisedFlowId !== null && savedFlow === null;
 
   /**
@@ -509,6 +515,21 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
                     current={savedFlow.graph as WorkflowGraph}
                     proposed={proposal.graph as WorkflowGraph}
                   />
+                </div>
+              )}
+
+              {awaitingSavedFlow && loadFailed && (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <p className="text-xs text-coral-600 dark:text-coral-400">
+                    ⚠ {t('chat.flowProposal.loadError')}
+                  </p>
+                  <Button
+                    variant="tertiary"
+                    size="sm"
+                    data-analytics-id="workflow-proposal-reload-saved"
+                    onClick={() => setLoadAttempt(n => n + 1)}>
+                    {t('common.retry')}
+                  </Button>
                 </div>
               )}
 

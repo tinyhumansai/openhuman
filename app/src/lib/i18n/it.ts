@@ -1678,6 +1678,7 @@ const messages: TranslationMap = {
   'chat.flowProposal.error': 'Impossibile salvare il workflow. Riprova.',
   'chat.flowProposal.versionConflict':
     'Questo workflow è cambiato dopo la proposta, quindi non è stato sovrascritto. Chiedi una nuova revisione.',
+  'chat.flowProposal.loadError': 'Impossibile caricare il flusso salvato per il confronto.',
   'chat.flowProposal.enableError':
     'Workflow salvato, ma non è stato possibile attivarlo. Riprova, oppure attivalo dalla pagina Workflows.',
   'chat.flowProposal.savedConfirmation': 'Salvato',

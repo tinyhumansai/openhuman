@@ -1679,6 +1679,7 @@ const messages: TranslationMap = {
   'chat.flowProposal.error': 'İş akışı kaydedilemedi. Lütfen yeniden deneyin.',
   'chat.flowProposal.versionConflict':
     'Bu iş akışı öneri oluşturulduktan sonra değişti, bu yüzden üzerine yazılmadı. Yeni bir revizyon isteyin.',
+  'chat.flowProposal.loadError': 'Karşılaştırma için kayıtlı akış yüklenemedi.',
   'chat.flowProposal.enableError':
     'İş akışı kaydedildi ancak etkinleştirilemedi. Yeniden deneyin veya İş akışları sayfasından etkinleştirin.',
   'chat.flowProposal.savedConfirmation': 'Kaydedildi',

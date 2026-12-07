@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { WorkflowGraph } from '../../lib/flows/types';
@@ -80,5 +80,23 @@ describe('WorkflowProposalCard revision review', () => {
     expect(mockGetFlow).toHaveBeenCalledWith('flow-1');
     expect(screen.getByText('https://old.test/report')).toBeInTheDocument();
     expect(screen.getByText('https://new.test/report')).toBeInTheDocument();
+  });
+
+  it('keeps Save disabled with a retry when the saved flow fails to load', async () => {
+    mockGetFlow.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(savedFlow);
+    render(
+      <WorkflowProposalCard
+        threadId="t1"
+        proposal={proposal({ flowId: 'flow-1', flowVersion: 'v-1' })}
+      />
+    );
+    await waitFor(() =>
+      expect(screen.getByText(/chat\.flowProposal\.loadError/)).toBeInTheDocument()
+    );
+    expect(saveButton()).toBeDisabled();
+    fireEvent.click(screen.getByText('common.retry'));
+    await waitFor(() => expect(screen.getByTestId('workflow-copilot-changed')).toBeInTheDocument());
+    expect(saveButton()).toBeEnabled();
+    expect(screen.queryByText(/chat\.flowProposal\.loadError/)).not.toBeInTheDocument();
   });
 });

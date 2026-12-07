@@ -1635,6 +1635,7 @@ const messages: TranslationMap = {
   'chat.flowProposal.error': '워크플로를 저장할 수 없습니다. 다시 시도하세요.',
   'chat.flowProposal.versionConflict':
     '제안이 만들어진 후 이 워크플로가 변경되어 덮어쓰지 않았습니다. 새 수정안을 요청하세요.',
+  'chat.flowProposal.loadError': '비교할 저장된 플로우를 불러오지 못했습니다.',
   'chat.flowProposal.enableError':
     '워크플로는 저장되었지만 활성화할 수 없습니다. 다시 시도하거나 Workflows 페이지에서 활성화하세요.',
   'chat.flowProposal.savedConfirmation': '저장됨',

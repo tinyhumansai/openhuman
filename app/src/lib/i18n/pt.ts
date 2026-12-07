@@ -1676,6 +1676,7 @@ const messages: TranslationMap = {
   'chat.flowProposal.error': 'Não foi possível salvar o fluxo de trabalho. Tente novamente.',
   'chat.flowProposal.versionConflict':
     'Este fluxo de trabalho mudou depois que a proposta foi feita, então não foi substituído. Peça uma nova revisão.',
+  'chat.flowProposal.loadError': 'Não foi possível carregar o fluxo salvo para comparar.',
   'chat.flowProposal.enableError':
     'Fluxo de trabalho salvo, mas não foi possível ativá-lo. Tente novamente ou ative-o na página Workflows.',
   'chat.flowProposal.savedConfirmation': 'Salvo',
