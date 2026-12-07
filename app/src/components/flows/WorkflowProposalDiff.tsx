@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import { diffGraphs } from '../../lib/flows/graphDiff';
 import { formatJson } from '../../lib/flows/runItems';
-import type { WorkflowEdge, WorkflowGraph, WorkflowNode } from '../../lib/flows/types';
+import type { WorkflowEdge, WorkflowGraph } from '../../lib/flows/types';
 import { useT } from '../../lib/i18n/I18nContext';
 import { Badge } from '../ui';
 
@@ -46,7 +46,7 @@ export default function WorkflowProposalDiff({ current, proposed }: Props) {
   const removedNodes = (current?.nodes ?? []).filter(n => diff.removedNodeIds.has(n.id));
   const connectionCount = diff.addedEdges.length + diff.removedEdges.length;
 
-  const stepHeader = (node: Pick<WorkflowNode, 'name' | 'id'> & { kind: string }) => (
+  const stepHeader = (node: { name: string; id: string; kind: string }) => (
     <p className="text-[11px] font-medium wrap-break-word text-content">
       {node.name || node.id}{' '}
       <span className="font-normal text-content-faint">· {kindLabel(node.kind)}</span>

@@ -67,10 +67,6 @@ function normalizedEdges(
   return edges;
 }
 
-/**
- * Compute the diff from `current` to `proposed`. Safe against missing/partial
- * graphs — an absent side contributes no nodes or edges.
- */
 export function diffGraphs(
   current: WorkflowGraph | null | undefined,
   proposed: WorkflowGraph | null | undefined
@@ -109,11 +105,12 @@ export function diffGraphs(
     addedEdges,
     removedEdges,
     hasChanges:
-      addedNodeIds.size > 0 ||
-      removedNodeIds.size > 0 ||
-      changedNodes.length > 0 ||
-      addedEdges.length > 0 ||
-      removedEdges.length > 0,
+      addedNodeIds.size +
+        removedNodeIds.size +
+        changedNodes.length +
+        addedEdges.length +
+        removedEdges.length >
+      0,
   };
 }
 
