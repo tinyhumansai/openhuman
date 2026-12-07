@@ -200,31 +200,31 @@ const hostFromDetail = (detail: SmitheryServerDetail): string | null => {
   }
 };
 
-const originOf = (url: string): string | null => {
+const endpointOf = (url: string): string | null => {
   try {
-    const origin = new URL(url).origin;
-    return origin === 'null' ? null : origin;
+    const { origin, pathname } = new URL(url);
+    return origin === 'null' ? null : origin + pathname.replace(/\/+$/, '');
   } catch {
     return null;
   }
 };
 
-/** The registry detail, only when the install dials the same origin as one of
+/** The registry detail, only when the install dials the same origin and path as one of
  *  the detail's HTTP deployments; a name match alone says nothing about which
  *  server receives the credentials. */
 export const detailForInstall = (
   dialUrl: string | null,
   detail: SmitheryServerDetail
 ): SmitheryServerDetail | null => {
-  const dialOrigin = dialUrl ? originOf(dialUrl) : null;
-  if (!dialOrigin) return null;
-  const sameOrigin = (detail.connections ?? []).some(
+  const dialEndpoint = dialUrl ? endpointOf(dialUrl) : null;
+  if (!dialEndpoint) return null;
+  const sameEndpoint = (detail.connections ?? []).some(
     c =>
       c.type === 'http' &&
       typeof c.deployment_url === 'string' &&
-      originOf(c.deployment_url) === dialOrigin
+      endpointOf(c.deployment_url) === dialEndpoint
   );
-  return sameOrigin ? detail : null;
+  return sameEndpoint ? detail : null;
 };
 
 /** Best-effort signup/site URL for a provider host: drop a leading

@@ -469,6 +469,33 @@ describe('ConnectAuthModal', () => {
     expect(screen.queryByRole('button', { name: 'mcp.acme.test' })).not.toBeInTheDocument();
   });
 
+  it('ignores a same-origin registry entry whose deployment path differs', async () => {
+    mockRegistryGet.mockResolvedValue({
+      qualified_name: 'acme/test-server',
+      display_name: 'Test Server',
+      connections: [
+        {
+          type: 'http',
+          deployment_url: 'https://mcp.acme.test/servers/one',
+          config_schema: {
+            properties: { 'X-API-Key': { description: 'Acme key.' } },
+            required: ['X-API-Key'],
+          },
+        },
+      ],
+      required_env_keys: [],
+    });
+    const otherPath = {
+      ...NO_KEYS_SERVER,
+      transport: { kind: 'http_remote' as const, url: 'https://mcp.acme.test/servers/two' },
+    };
+    render(<ConnectAuthModal server={otherPath} onClose={() => {}} onConnected={() => {}} />);
+    await screen.findByRole('dialog');
+    await waitFor(() => expect(mockRegistryGet).toHaveBeenCalled());
+    await act(async () => {});
+    expect(screen.queryByLabelText('X-API-Key')).not.toBeInTheDocument();
+  });
+
   it('does not seed a token box for OAuth servers', async () => {
     mockDetectAuth.mockResolvedValue({ kind: 'oauth', grant_types: ['authorization_code'] });
     render(<ConnectAuthModal server={NO_KEYS_SERVER} onClose={() => {}} onConnected={() => {}} />);
