@@ -41,6 +41,7 @@ fn fetch_was_off(error: &anyhow::Error) -> bool {
 
 #[tokio::test]
 async fn standard_mode_hands_a_remote_image_to_the_fetcher() {
+    let _standard = crate::security::live_policy::test_privacy_scope(PrivacyMode::Standard);
     let temp = tempfile::tempdir().unwrap();
     let error = staging_error(&fetching_config(temp.path())).await;
     assert!(fetch_was_attempted(&error), "{error:#}");

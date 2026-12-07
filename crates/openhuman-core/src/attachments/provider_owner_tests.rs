@@ -16,7 +16,9 @@ fn omitted_unsupported_url_is_redacted_without_changing_local_path_detection() {
 }
 
 #[test]
-fn the_request_limits_turn_remote_fetch_off_under_local_only() {
+fn the_request_limits_follow_the_saved_privacy_mode() {
+    let _standard =
+        crate::security::live_policy::test_privacy_scope(crate::config::PrivacyMode::Standard);
     let mut config = Config::default();
     config.multimodal.allow_remote_fetch = true;
     config.multimodal_files.allow_remote_fetch = true;
@@ -31,5 +33,5 @@ fn the_request_limits_turn_remote_fetch_off_under_local_only() {
     let _live =
         crate::security::live_policy::test_privacy_scope(crate::config::PrivacyMode::LocalOnly);
     let live = media_request_config(&config);
-    assert!(!live.images.allow_remote_fetch && !live.files.allow_remote_fetch);
+    assert!(live.images.allow_remote_fetch && live.files.allow_remote_fetch);
 }
