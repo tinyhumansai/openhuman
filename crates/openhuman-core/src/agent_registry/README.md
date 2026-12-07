@@ -139,7 +139,7 @@ fields an agent TOML may author beside the portable TinyAgents ones:
 `searches_connected_mcp = true` puts connected MCP servers' tools in the
 agent's deferred catalogue. Configured MCP server tools follow the belt
 (`admits_configured_mcp_tool`): a wildcard belt or this opt-in takes every one,
-a named belt the ones it lists plus the deferred ones when it lists
+a named belt the ones it lists (in `tools` or `extra_tools`) plus the deferred ones when it lists
 `tool_search`, and a `read_only` definition none, of either kind.
 
 `scheduled_actions = true` lets a cron job that names this agent in `agent_id`

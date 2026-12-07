@@ -31,8 +31,9 @@ pub fn is_empty_tool_scope(visible: &std::collections::HashSet<String>) -> bool 
 /// Whether a session of `definition` takes the configured MCP server tool
 /// `name`. A wildcard belt or the connected-MCP opt-in
 /// ([`AgentExt::searches_connected_mcp`]) takes every one. A named belt takes
-/// the ones it lists, plus the `deferred` ones when it lists `tool_search`, as
-/// it does every other deferred registration. A read-only definition takes none.
+/// the ones it lists in `tools` or `extra_tools`, plus the `deferred` ones when
+/// it lists `tool_search`, as it does every other deferred registration. A
+/// read-only definition takes none.
 pub fn admits_configured_mcp_tool(
     definition: &AgentDefinition,
     name: &str,
@@ -48,6 +49,7 @@ pub fn admits_configured_mcp_tool(
         tinyagents_definition::ToolScope::Wildcard => true,
         tinyagents_definition::ToolScope::Named(names) => names
             .iter()
+            .chain(&definition.extra_tools)
             .any(|listed| listed == name || (deferred && listed == tinytools::TOOL_SEARCH_NAME)),
     }
 }
