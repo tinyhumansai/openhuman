@@ -125,6 +125,24 @@ impl NativeProgressiveReply {
         turn_id: String,
         lifetime: std::time::Duration,
     ) -> anyhow::Result<Self> {
+        tokio::spawn(Self::open_hosted_output(
+            hosted,
+            channel,
+            conversation,
+            turn_id,
+            lifetime,
+        ))
+        .await
+        .map_err(|error| anyhow::anyhow!("hosted output open did not finish: {error}"))?
+    }
+
+    async fn open_hosted_output(
+        hosted: crate::channels::providers::relay::hosted_runtime::HostedTurn,
+        channel: tinychannels_bus::channel::ChannelRef,
+        conversation: tinychannels_bus::channel::ConversationRef,
+        turn_id: String,
+        lifetime: std::time::Duration,
+    ) -> anyhow::Result<Self> {
         let object = hosted.object().clone();
         let result: ProgressiveResult = object
             .call_confidential(
