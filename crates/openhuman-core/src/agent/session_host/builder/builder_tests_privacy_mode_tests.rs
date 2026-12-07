@@ -64,8 +64,8 @@ async fn a_local_only_profile_session_answers_like_the_process_policy() {
         session.privacy_mode
     );
     assert!(
-        !matches!(&decision, GateDecision::Deny { reason } if reason.contains("settings changed")),
-        "a read in a new session must not be refused as stale: {decision:?}"
+        matches!(decision, GateDecision::Allow),
+        "a read in a new session must be allowed: {decision:?}"
     );
     assert_eq!(session.privacy_mode, crate::config::PrivacyMode::LocalOnly);
     assert!(session.decides_tools_like(&process));
