@@ -230,8 +230,8 @@ describe('WorkflowCopilotPanel', () => {
       />
     );
     expect(screen.getByTestId('workflow-copilot-changed')).toBeInTheDocument();
-    expect(screen.getByText('https://one.test')).toBeInTheDocument();
-    expect(screen.getByText('https://two.test')).toBeInTheDocument();
+    expect(screen.getByText('"https://one.test"')).toBeInTheDocument();
+    expect(screen.getByText('"https://two.test"')).toBeInTheDocument();
     expect(screen.queryByText('flows.copilot.noChanges')).not.toBeInTheDocument();
   });
 

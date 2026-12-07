@@ -78,8 +78,8 @@ describe('WorkflowProposalCard revision review', () => {
     await waitFor(() => expect(screen.getByTestId('workflow-copilot-changed')).toBeInTheDocument());
     expect(saveButton()).toBeEnabled();
     expect(mockGetFlow).toHaveBeenCalledWith('flow-1');
-    expect(screen.getByText('https://old.test/report')).toBeInTheDocument();
-    expect(screen.getByText('https://new.test/report')).toBeInTheDocument();
+    expect(screen.getByText('"https://old.test/report"')).toBeInTheDocument();
+    expect(screen.getByText('"https://new.test/report"')).toBeInTheDocument();
   });
 
   it('keeps Save disabled with a retry when the saved flow fails to load', async () => {

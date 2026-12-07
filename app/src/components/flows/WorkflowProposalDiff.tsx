@@ -11,8 +11,8 @@ interface Props {
   proposed: WorkflowGraph | null | undefined;
 }
 
-function Value({ label, value }: { label: string; value: unknown }) {
-  const text = formatJson(value);
+function Value({ label, value, plain }: { label: string; value: unknown; plain?: boolean }) {
+  const text = plain || typeof value !== 'string' ? formatJson(value) : JSON.stringify(value);
   return (
     <div className="min-w-0">
       <p className="text-[10px] font-medium text-content-faint">{label}</p>
@@ -29,11 +29,11 @@ export default function WorkflowProposalDiff({ current, proposed }: Props) {
 
   const kindLabel = (kind: string) => t(`flows.nodeKind.${kind}`, kind);
 
-  const nodeNames = new Map<string, string>();
-  for (const node of [...(current?.nodes ?? []), ...(proposed?.nodes ?? [])]) {
-    nodeNames.set(node.id, node.name || node.id);
-  }
-  const describeEdges = (edges: WorkflowEdge[]) =>
+  const namesOf = (graph: WorkflowGraph | null | undefined) =>
+    new Map((graph?.nodes ?? []).map(node => [node.id, node.name || node.id]));
+  const currentNames = namesOf(current);
+  const proposedNames = namesOf(proposed);
+  const describeEdges = (edges: WorkflowEdge[], nodeNames: Map<string, string>) =>
     edges
       .map(e => {
         const from = nodeNames.get(e.from_node) ?? e.from_node;
@@ -121,8 +121,16 @@ export default function WorkflowProposalDiff({ current, proposed }: Props) {
         <div
           data-testid="workflow-proposal-diff-connections"
           className="grid grid-cols-1 gap-1.5 border-l-2 border-amber-500 pl-2">
-          <Value label={t('flows.copilot.diff.before')} value={describeEdges(diff.removedEdges)} />
-          <Value label={t('flows.copilot.diff.after')} value={describeEdges(diff.addedEdges)} />
+          <Value
+            plain
+            label={t('flows.copilot.diff.before')}
+            value={describeEdges(diff.removedEdges, currentNames)}
+          />
+          <Value
+            plain
+            label={t('flows.copilot.diff.after')}
+            value={describeEdges(diff.addedEdges, proposedNames)}
+          />
         </div>
       )}
     </div>
