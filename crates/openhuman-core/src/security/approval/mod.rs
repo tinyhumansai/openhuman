@@ -18,6 +18,7 @@ pub(crate) mod engine;
 pub(crate) mod engine_stub;
 mod flow_surface;
 pub mod gate;
+mod gate_arguments;
 #[cfg(feature = "security-module")]
 pub(crate) mod native;
 mod registration_scope;
