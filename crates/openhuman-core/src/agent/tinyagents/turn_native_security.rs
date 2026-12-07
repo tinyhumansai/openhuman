@@ -1,4 +1,5 @@
 use super::*;
+use tinyagents_harness::host::security_gate::{ContentOrigin, ScreenOutcome};
 
 pub(super) trait NativeSecurityGate: SecurityGate {
     fn take_audit_request_id(&self, call_id: &str) -> Option<String>;
@@ -18,6 +19,47 @@ pub(super) struct NativeSubagentSecurityMiddleware<G = OpenHumanSecurityGate> {
 impl<G> NativeSubagentSecurityMiddleware<G> {
     pub(super) fn new(gate: Arc<G>, agent_id: String) -> Self {
         Self { gate, agent_id }
+    }
+}
+
+impl<G: NativeSecurityGate> NativeSubagentSecurityMiddleware<G> {
+    async fn screen_output(
+        &self,
+        ctx: &tinyagents_harness::context::RunContext<OpenHumanRunContext>,
+        mut result: tinytools::ToolResult,
+    ) -> tinyagents_harness::error::Result<tinytools::ToolResult> {
+        let rendered = result.output_for_llm(false);
+        let screening = self.gate.screen_input(&rendered, ContentOrigin::Tool);
+        match until_cancelled(ctx, screening).await? {
+            Ok(ScreenOutcome::Pass) => {}
+            Ok(ScreenOutcome::Redacted(text)) => {
+                result.content = vec![tinytools::ToolContent::Text { text }];
+                result.markdown_formatted = None;
+            }
+            Ok(ScreenOutcome::Block { reason }) => {
+                result = tinytools::ToolResult::error(reason);
+            }
+            Err(error) => {
+                tracing::error!(%error, "native child tool output screening failed closed");
+                result = tinytools::ToolResult::error(
+                    "Tool output was withheld because the security check could not complete.",
+                );
+            }
+        }
+        Ok(result)
+    }
+}
+
+async fn until_cancelled<T>(
+    ctx: &tinyagents_harness::context::RunContext<OpenHumanRunContext>,
+    operation: impl std::future::Future<Output = T>,
+) -> tinyagents_harness::error::Result<T> {
+    tokio::select! {
+        biased;
+        _ = ctx.cancellation.cancelled() => {
+            Err(tinyagents_harness::error::TinyAgentsError::Cancelled)
+        }
+        value = operation => Ok(value),
     }
 }
 
@@ -43,7 +85,7 @@ impl<G: NativeSecurityGate + 'static> ToolMiddleware<(), OpenHumanRunContext>
             self.agent_id.clone(),
         )
         .with_call_id(call_id.clone());
-        let decision = match self.gate.authorize_tool(&request).await {
+        let decision = match until_cancelled(ctx, self.gate.authorize_tool(&request)).await? {
             Ok(decision) => decision,
             Err(error) => {
                 tracing::error!(tool = %call.name, %error, "native child authorization failed closed");
@@ -83,7 +125,12 @@ impl<G: NativeSecurityGate + 'static> ToolMiddleware<(), OpenHumanRunContext>
                 ),
             }
         }
-        result
+        match result {
+            Ok(MiddlewareToolOutcome::Result(result)) => {
+                Ok(self.screen_output(ctx, result).await?.into())
+            }
+            other => other,
+        }
     }
 }
 
@@ -122,3 +169,7 @@ impl Drop for NativeSecurityAudit {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "turn_native_security_tests.rs"]
+mod tests;
