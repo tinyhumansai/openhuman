@@ -23,6 +23,18 @@ describe('injectScript', () => {
     expect(injectScript('<!-- c --><p>hi</p>', 'A')).toBe('<script>A</script><!-- c --><p>hi</p>');
   });
 
+  it('stops a processing instruction at its first terminator', () => {
+    const html = '<?xml version="1.0"?><script>const t = "<?p?><!doctype html>";</script>';
+    expect(injectScript(html, 'A')).toBe(`<script>A</script>${html}`);
+  });
+
+  it('scans a long run of processing instructions in linear time', () => {
+    const html = '<?p?>'.repeat(20000);
+    const start = Date.now();
+    expect(injectScript(html, 'A')).toBe(`<script>A</script>${html}`);
+    expect(Date.now() - start).toBeLessThan(1000);
+  });
+
   it('leaves a <head> written inside the document text alone', () => {
     const html = '<script>var tag = "<head>";</script><!-- <head> --><p>hi</p>';
     const out = injectScript(html, 'A');
