@@ -11,8 +11,9 @@ use tinysecurity_bus::{
 };
 
 use super::types::{
-    SecurityPolicy, TrustedAccess, ACCOUNT_CONFIG_FILE, ARTIFACTS_DIR, ARTIFACT_TOOL_RESULTS_DIR,
-    WORKSPACE_INTERNAL_DIRS, WORKSPACE_INTERNAL_FILES, WORKSPACE_INTERNAL_PREFIXES,
+    SecurityPolicy, TrustedAccess, ACCOUNT_CONFIG_FILE, ACCOUNT_MCP_TOKEN_FILE, ARTIFACTS_DIR,
+    ARTIFACT_TOOL_RESULTS_DIR, WORKSPACE_INTERNAL_DIRS, WORKSPACE_INTERNAL_FILES,
+    WORKSPACE_INTERNAL_PREFIXES,
 };
 use tinytools::status::POLICY_BLOCKED_MARKER;
 
@@ -65,6 +66,11 @@ impl SecurityPolicy {
         if let Some(account_dir) = self.workspace_dir.parent() {
             reserved_paths.push(PathReservation {
                 path: account_dir.join(ACCOUNT_CONFIG_FILE),
+                exceptions: Vec::new(),
+                children_only: false,
+            });
+            reserved_paths.push(PathReservation {
+                path: account_dir.join(ACCOUNT_MCP_TOKEN_FILE),
                 exceptions: Vec::new(),
                 children_only: false,
             });

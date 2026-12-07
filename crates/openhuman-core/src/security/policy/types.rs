@@ -131,6 +131,8 @@ pub(super) const ARTIFACTS_DIR: &str = "artifacts";
 /// The account config file, stored beside `workspace_dir` (see
 /// the TinySecurity path policy).
 pub(super) const ACCOUNT_CONFIG_FILE: &str = "config.toml";
+/// The MCP stdio bearer token, stored beside the account config.
+pub(super) const ACCOUNT_MCP_TOKEN_FILE: &str = "mcp.token";
 /// Where oversized tool outputs are persisted for the agent to read back.
 pub(super) const ARTIFACT_TOOL_RESULTS_DIR: &str = "tool-results";
 
