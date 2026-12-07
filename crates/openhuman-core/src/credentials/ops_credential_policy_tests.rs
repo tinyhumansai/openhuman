@@ -64,6 +64,7 @@ async fn sign_in_with_boot_policy(
 // settings in force for the whole process, not the pre-login ones it booted with.
 #[tokio::test]
 async fn signing_in_loads_the_users_security_policy() {
+    let _inference = crate::inference::inference_test_guard_async().await;
     let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
     let _policy = crate::credentials::test_support::ProcessPolicyReset::new();
     let tmp = TempDir::new().unwrap();
@@ -79,6 +80,7 @@ async fn signing_in_loads_the_users_security_policy() {
 // Signing out puts the pre-login profile's policy back in force.
 #[tokio::test]
 async fn signing_out_loads_the_pre_login_security_policy() {
+    let _inference = crate::inference::inference_test_guard_async().await;
     let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
     let _policy = crate::credentials::test_support::ProcessPolicyReset::new();
     let tmp = TempDir::new().unwrap();
@@ -99,6 +101,7 @@ async fn signing_out_loads_the_pre_login_security_policy() {
 // user changed during the session (here its Privacy Mode) stays as it is.
 #[tokio::test]
 async fn refreshing_the_same_credential_keeps_the_security_policy() {
+    let _inference = crate::inference::inference_test_guard_async().await;
     let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
     let _policy = crate::credentials::test_support::ProcessPolicyReset::new();
     let tmp = TempDir::new().unwrap();

@@ -28,6 +28,7 @@ async fn sign_in_as(config: &Config, user: &str) -> Config {
 #[tokio::test]
 async fn signing_in_and_out_loads_each_profiles_security_policy() {
     use crate::credentials::test_support as fixture;
+    let _inference = crate::inference::inference_test_guard_async().await;
     let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
     let _policy = fixture::ProcessPolicyReset::new();
     let tmp = TempDir::new().unwrap();
