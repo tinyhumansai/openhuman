@@ -290,6 +290,7 @@ class SocketService {
           error: error instanceof Error ? error.message : String(error),
         })
       );
+      if (!socket.active) void this.retryRejectedHandshake(socket, backendUrl);
     });
 
     const handleChannelConnectionUpdated = (data: unknown) => {
@@ -395,10 +396,10 @@ class SocketService {
    * Disconnect from the socket server
    */
   /**
-   * The core refuses a stale bearer by disconnecting the namespace
-   * (`io server disconnect`), which socket.io never retries on its own. Re-read
-   * the bearer and reconnect — only when it changed, so a bearer the core
-   * genuinely rejects does not loop.
+   * The core refuses a stale bearer with a connect error (an older core
+   * disconnects the namespace instead, `io server disconnect`); socket.io
+   * retries neither on its own. Re-read the bearer and reconnect — only when
+   * it changed, so a bearer the core genuinely rejects does not loop.
    */
   private async retryRejectedHandshake(socket: Socket, backendUrl: string): Promise<void> {
     const used = lastHandshakeToken(socket);
