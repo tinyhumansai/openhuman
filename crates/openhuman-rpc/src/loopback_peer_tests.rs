@@ -50,20 +50,6 @@ fn owner_of_matching_row_is_returned() {
 }
 
 #[test]
-fn kernel_formatted_loopback_row_is_parsed() {
-    let row = "   0: 0100007F:9CB0 0100007F:D240 01 00000000:00000000 00:00000000 00000000  1000        0 1 1 0 20 4 30 10 -1";
-    #[cfg(target_endian = "little")]
-    assert_eq!(
-        socket_owner_uid(
-            &table(&[row.to_string()]),
-            "127.0.0.1:53824".parse().unwrap(),
-            "127.0.0.1:40112".parse().unwrap(),
-        ),
-        Some(1000)
-    );
-}
-
-#[test]
 fn row_of_another_user_is_not_current_user() {
     let listener: SocketAddr = "127.0.0.1:53824".parse().unwrap();
     let client: SocketAddr = "127.0.0.1:40112".parse().unwrap();

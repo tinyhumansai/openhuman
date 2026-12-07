@@ -1,13 +1,22 @@
 //! Which OS user owns the other end of an accepted loopback TCP connection.
 //!
-//! Both ends of a loopback connection are sockets on this host, so the
-//! kernel's socket table (`/proc/net/tcp`, `/proc/net/tcp6`) has a row for the
-//! connecting socket with its owner's uid.
+//! Both ends of a loopback connection are sockets on this host, so on Linux
+//! the kernel's socket table (`/proc/net/tcp`, `/proc/net/tcp6`) has a row for
+//! the connecting socket with its owner's uid. Other systems have no lookup
+//! here and every peer counts as the current user.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::SocketAddr;
+#[cfg(target_os = "linux")]
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+#[cfg(not(target_os = "linux"))]
+pub fn peer_is_current_user(_local: SocketAddr, _peer: SocketAddr) -> bool {
+    true
+}
 
 /// Whether the socket connected from `peer` to `local` belongs to the user
 /// this process runs as. An unreadable table or a missing row is `false`.
+#[cfg(target_os = "linux")]
 pub fn peer_is_current_user(local: SocketAddr, peer: SocketAddr) -> bool {
     let table = if peer.is_ipv4() {
         "/proc/net/tcp"
@@ -23,6 +32,7 @@ pub fn peer_is_current_user(local: SocketAddr, peer: SocketAddr) -> bool {
 
 /// The uid column of the row whose local side is `peer` and whose remote side
 /// is `local`.
+#[cfg(target_os = "linux")]
 fn socket_owner_uid(table: &str, local: SocketAddr, peer: SocketAddr) -> Option<u32> {
     table.lines().skip(1).find_map(|row| {
         let mut columns = row.split_whitespace().skip(1);
@@ -37,6 +47,7 @@ fn socket_owner_uid(table: &str, local: SocketAddr, peer: SocketAddr) -> Option<
 
 /// `ADDRESS:PORT` as the kernel prints it: the address is its network-order
 /// bytes shown as native-endian 32-bit hex words, the port is plain hex.
+#[cfg(target_os = "linux")]
 fn parse_endpoint(column: &str) -> Option<SocketAddr> {
     let (address, port) = column.split_once(':')?;
     let port = u16::from_str_radix(port, 16).ok()?;
@@ -53,6 +64,6 @@ fn parse_endpoint(column: &str) -> Option<SocketAddr> {
     Some(SocketAddr::new(ip, port))
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 #[path = "loopback_peer_tests.rs"]
 mod tests;
