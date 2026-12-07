@@ -110,6 +110,8 @@ export function ApprovalCard({
 
       <div
         tabIndex={0}
+        role="region"
+        aria-label={title}
         className={cn(
           field,
           'text-muted-foreground max-h-48 overflow-auto rounded-xl px-3.5 py-2.5 font-mono text-xs break-all whitespace-pre-wrap'
