@@ -6,9 +6,16 @@ import type { WorkflowEdge, WorkflowGraph } from '../../lib/flows/types';
 import { useT } from '../../lib/i18n/I18nContext';
 import { Badge } from '../ui';
 
+interface Meta {
+  name?: string;
+  requireApproval?: boolean;
+}
+
 interface Props {
   current: WorkflowGraph | null | undefined;
   proposed: WorkflowGraph | null | undefined;
+  currentMeta?: Meta;
+  proposedMeta?: Meta;
 }
 
 function Value({ label, value, plain }: { label: string; value: unknown; plain?: boolean }) {
@@ -23,9 +30,29 @@ function Value({ label, value, plain }: { label: string; value: unknown; plain?:
   );
 }
 
-export default function WorkflowProposalDiff({ current, proposed }: Props) {
+export default function WorkflowProposalDiff({
+  current,
+  proposed,
+  currentMeta,
+  proposedMeta,
+}: Props) {
   const { t } = useT();
   const diff = useMemo(() => diffGraphs(current, proposed), [current, proposed]);
+
+  const fieldLabel = (field: string) => {
+    if (field.startsWith('config.')) {
+      return `${t('flows.copilot.field.config')}: ${field.slice('config.'.length)}`;
+    }
+    return t(`flows.copilot.field.${field === 'type_version' ? 'typeVersion' : field}`, field);
+  };
+
+  const metaChanges = (
+    [
+      ['name', currentMeta?.name, proposedMeta?.name],
+      ['requireApproval', currentMeta?.requireApproval, proposedMeta?.requireApproval],
+    ] as const
+  ).filter(([, before, after]) => before !== undefined && after !== undefined && before !== after);
+  const hasChanges = diff.hasChanges || metaChanges.length > 0;
 
   const kindLabel = (kind: string) => t(`flows.nodeKind.${kind}`, kind);
 
@@ -76,10 +103,21 @@ export default function WorkflowProposalDiff({ current, proposed }: Props) {
             {t('flows.copilot.connectionsChanged').replace('{count}', String(connectionCount))}
           </Badge>
         )}
-        {!diff.hasChanges && (
-          <span className="text-content-faint">{t('flows.copilot.noChanges')}</span>
-        )}
+        {!hasChanges && <span className="text-content-faint">{t('flows.copilot.noChanges')}</span>}
       </div>
+
+      {metaChanges.map(([field, before, after]) => (
+        <div
+          key={field}
+          data-testid="workflow-proposal-diff-meta"
+          className="space-y-1 border-l-2 border-amber-500 pl-2">
+          <p className="font-medium text-content-muted">{fieldLabel(field)}</p>
+          <div className="grid grid-cols-1 gap-1.5">
+            <Value label={t('flows.copilot.diff.before')} value={before} />
+            <Value label={t('flows.copilot.diff.after')} value={after} />
+          </div>
+        </div>
+      ))}
 
       {diff.changedNodes.map(node => (
         <div
@@ -89,7 +127,7 @@ export default function WorkflowProposalDiff({ current, proposed }: Props) {
           {stepHeader(node)}
           {node.fields.map(f => (
             <div key={f.field} className="space-y-1">
-              <p className="font-medium text-content-muted">{f.field}</p>
+              <p className="font-medium text-content-muted">{fieldLabel(f.field)}</p>
               <div className="grid grid-cols-1 gap-1.5">
                 <Value label={t('flows.copilot.diff.before')} value={f.before} />
                 <Value label={t('flows.copilot.diff.after')} value={f.after} />

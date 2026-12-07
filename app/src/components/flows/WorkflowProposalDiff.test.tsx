@@ -4,9 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { WorkflowGraph, WorkflowNode } from '../../lib/flows/types';
 import WorkflowProposalDiff from './WorkflowProposalDiff';
 
-vi.mock('../../lib/i18n/I18nContext', () => ({
-  useT: () => ({ t: (key: string, fallback?: string) => fallback ?? key }),
-}));
+vi.mock('../../lib/i18n/I18nContext', () => ({ useT: () => ({ t: (key: string) => key }) }));
 
 function node(id: string, name: string, config: Record<string, unknown> = {}): WorkflowNode {
   return { id, kind: 'agent', name, config, ports: [] };
@@ -46,5 +44,35 @@ describe('WorkflowProposalDiff', () => {
     const connections = screen.getByTestId('workflow-proposal-diff-connections');
     expect(within(connections).getByText('Old → B')).toBeInTheDocument();
     expect(within(connections).getByText('New → C')).toBeInTheDocument();
+  });
+
+  it('counts name and approval changes as changes', () => {
+    const g = graphOf([node('a', 'a')]);
+    const { rerender } = render(<WorkflowProposalDiff current={g} proposed={g} />);
+    expect(screen.getByText('flows.copilot.noChanges')).toBeInTheDocument();
+    rerender(
+      <WorkflowProposalDiff
+        current={g}
+        proposed={g}
+        currentMeta={{ name: 'Old', requireApproval: false }}
+        proposedMeta={{ name: 'New', requireApproval: false }}
+      />
+    );
+    expect(screen.queryByText('flows.copilot.noChanges')).not.toBeInTheDocument();
+    const meta = screen.getByTestId('workflow-proposal-diff-meta');
+    expect(within(meta).getByText('"Old"')).toBeInTheDocument();
+    expect(within(meta).getByText('"New"')).toBeInTheDocument();
+  });
+
+  it('labels changed fields through the translation keys', () => {
+    render(
+      <WorkflowProposalDiff
+        current={graphOf([node('a', 'a', { url: 'x' })])}
+        proposed={graphOf([{ ...node('a', 'b', { url: 'y' }), type_version: 2 }])}
+      />
+    );
+    expect(screen.getByText('flows.copilot.field.name')).toBeInTheDocument();
+    expect(screen.getByText('flows.copilot.field.typeVersion')).toBeInTheDocument();
+    expect(screen.getByText('flows.copilot.field.config: url')).toBeInTheDocument();
   });
 });

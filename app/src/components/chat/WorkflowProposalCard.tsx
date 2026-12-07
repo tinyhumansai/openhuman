@@ -515,6 +515,14 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
                   <WorkflowProposalDiff
                     current={savedFlow.graph as WorkflowGraph}
                     proposed={proposal.graph as WorkflowGraph}
+                    currentMeta={{
+                      name: savedFlow.name,
+                      requireApproval: savedFlow.require_approval,
+                    }}
+                    proposedMeta={{
+                      name: proposal.name,
+                      requireApproval: proposal.requireApproval,
+                    }}
                   />
                 </div>
               )}
