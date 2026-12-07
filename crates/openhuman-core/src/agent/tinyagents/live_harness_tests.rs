@@ -92,6 +92,15 @@ fn surface(allowed: &[&str]) -> LiveToolSurface {
 /// Runs one call through the live harness the way the live session's tool
 /// worker does, and returns the result text.
 async fn run_call(harness: &AgentHarness<(), OpenHumanRunContext>, id: &str, tool: &str) -> String {
+    run_call_with(harness, id, tool, serde_json::json!({})).await
+}
+
+async fn run_call_with(
+    harness: &AgentHarness<(), OpenHumanRunContext>,
+    id: &str,
+    tool: &str,
+    args: serde_json::Value,
+) -> String {
     use tinyagents_harness::agent_loop::phases::execute_tool_batch;
     let mut ctx = OpenHumanRunContext::new().into_tinyagents(
         tinyagents_harness::context::RunConfig::new("live-harness-test"),
@@ -109,11 +118,7 @@ async fn run_call(harness: &AgentHarness<(), OpenHumanRunContext>, id: &str, too
         &mut run,
         &mut status,
         &mut messages,
-        vec![tinyinference_llm::tool::ToolCall::new(
-            id,
-            tool,
-            serde_json::json!({}),
-        )],
+        vec![tinyinference_llm::tool::ToolCall::new(id, tool, args)],
     )
     .await
     .expect("batch runs");
@@ -281,21 +286,20 @@ async fn a_call_that_needs_approval_asks_once_and_runs_when_approved() {
     assert_eq!(runs.load(Ordering::SeqCst), 1);
 }
 
-/// A tool policy whose session lets `alpha` run on the web channel.
-fn alpha_policy(
+/// A tool policy for the web channel at `level` whose session lists `visible`.
+fn web_policy(
     tools: &[Box<dyn tinytools::Tool>],
+    level: PermissionLevel,
+    visible: &[&str],
 ) -> crate::agent::tinyagents::ToolPolicyEnforcement {
-    let permissions = std::collections::HashMap::from([(
-        "web".to_string(),
-        PermissionLevel::Dangerous.to_string(),
-    )]);
+    let permissions = std::collections::HashMap::from([("web".to_string(), level.to_string())]);
     let session = tinytools::agent_policy::ToolPolicyEngine::build_session(
         "orchestrator",
         "web",
         "chat",
         &permissions,
         tools,
-        &std::collections::HashSet::from(["alpha".to_string()]),
+        &visible.iter().map(|name| (*name).to_string()).collect(),
     );
     crate::agent::tinyagents::ToolPolicyEnforcement {
         policy: Arc::new(crate::agent::tinyagents::middleware::tool_policy::AllowAllToolPolicy),
@@ -310,7 +314,7 @@ async fn the_session_tool_policy_decides_through_the_gate() {
     let tools: Vec<Box<dyn tinytools::Tool>> =
         vec![Box::new(NamedTool("alpha")), Box::new(NamedTool("beta"))];
     // The policy lets `alpha` run and does not list `beta`.
-    let tool_policy = alpha_policy(&tools);
+    let tool_policy = web_policy(&tools, PermissionLevel::Dangerous, &["alpha"]);
     let mut surface = surface_with(
         tools,
         &["alpha", "beta"],
@@ -325,4 +329,70 @@ async fn the_session_tool_policy_decides_through_the_gate() {
         refused.contains("blocked by the session tool policy"),
         "the tool policy refuses `beta`: {refused}"
     );
+}
+
+/// A tool that only reads, unless its arguments ask it to cancel something.
+struct ScheduleTool(Arc<AtomicUsize>);
+
+#[async_trait]
+impl Tool for ScheduleTool {
+    fn name(&self) -> &str {
+        "schedule"
+    }
+
+    fn description(&self) -> &str {
+        "test tool whose level depends on its arguments"
+    }
+
+    fn parameters_schema(&self) -> serde_json::Value {
+        serde_json::json!({"type": "object"})
+    }
+
+    fn permission_level_with_args(&self, args: &serde_json::Value) -> PermissionLevel {
+        if args.get("action").and_then(serde_json::Value::as_str) == Some("cancel") {
+            PermissionLevel::Write
+        } else {
+            PermissionLevel::ReadOnly
+        }
+    }
+
+    async fn execute(&self, _args: serde_json::Value) -> anyhow::Result<ToolResult> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Ok(ToolResult::success("scheduled"))
+    }
+}
+
+#[tokio::test]
+async fn a_call_whose_arguments_exceed_the_channel_level_is_refused() {
+    let runs = Arc::new(AtomicUsize::new(0));
+    let tools: Vec<Box<dyn tinytools::Tool>> = vec![Box::new(ScheduleTool(runs.clone()))];
+    let tool_policy = web_policy(&tools, PermissionLevel::ReadOnly, &["schedule"]);
+    let mut surface = surface_with(tools, &["schedule"], policy(false, AutonomyLevel::Full));
+    surface.tool_policy = Some(tool_policy);
+    surface.config = Some(Arc::new(crate::config::Config::default()));
+    let harness = assemble_live_tool_harness(surface, ApprovalTurnContext::default());
+
+    let listed = run_call_with(
+        &harness,
+        "c1",
+        "schedule",
+        serde_json::json!({"action": "list"}),
+    )
+    .await;
+    assert!(
+        listed.contains("scheduled"),
+        "a reading call runs: {listed}"
+    );
+    let refused = run_call_with(
+        &harness,
+        "c2",
+        "schedule",
+        serde_json::json!({"action": "cancel"}),
+    )
+    .await;
+    assert!(
+        !refused.contains("scheduled"),
+        "a cancelling call is over the channel's level: {refused}"
+    );
+    assert_eq!(runs.load(Ordering::SeqCst), 1, "only the reading call ran");
 }
