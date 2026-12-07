@@ -37,8 +37,23 @@ impl LoginProvider {
 pub struct LoginCancellation(watch::Sender<bool>);
 
 impl LoginCancellation {
+    pub fn new() -> Self {
+        Self(watch::channel(false).0)
+    }
+
     pub fn cancel(&self) {
         self.0.send_replace(true);
+    }
+
+    #[cfg(test)]
+    pub fn is_cancelled(&self) -> bool {
+        *self.0.borrow()
+    }
+}
+
+impl Default for LoginCancellation {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -70,10 +85,22 @@ pub struct BrowserLogin<L: CoreLink> {
 
 impl<L: CoreLink> BrowserLogin<L> {
     /// Bind before opening a browser so an immediate redirect cannot be lost.
+    #[cfg(test)]
     pub async fn start(
         manager: Arc<SessionManager<L>>,
         provider: LoginProvider,
         listener: CallbackListener,
+    ) -> Result<Self, String> {
+        Self::start_with(manager, provider, listener, LoginCancellation::new()).await
+    }
+
+    /// As [`Self::start`], with a cancellation the caller already holds, so a
+    /// cancel that lands during startup stops this round trip before it waits.
+    pub async fn start_with(
+        manager: Arc<SessionManager<L>>,
+        provider: LoginProvider,
+        listener: CallbackListener,
+        cancellation: LoginCancellation,
     ) -> Result<Self, String> {
         let client = manager
             .client()
@@ -93,7 +120,7 @@ impl<L: CoreLink> BrowserLogin<L> {
             provider.slug(),
             percent_encode(&redirect)
         );
-        let (sender, cancelled) = watch::channel(false);
+        let cancelled = cancellation.0.subscribe();
         Ok(Self {
             listener,
             state,
@@ -102,7 +129,7 @@ impl<L: CoreLink> BrowserLogin<L> {
             port,
             manager,
             cancelled,
-            cancellation: LoginCancellation(sender),
+            cancellation,
         })
     }
 

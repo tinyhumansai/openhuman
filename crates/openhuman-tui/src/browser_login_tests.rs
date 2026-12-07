@@ -435,3 +435,32 @@ async fn persisted_restore_preserves_safe_actionable_backend_mismatch() {
     assert!(!error.contains(&jwt()));
     assert_eq!(changed.profiles.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn a_login_cancelled_while_starting_never_waits_on_the_callback_listener() {
+    let backend = Backend::start(false).await;
+    let manager = backend.manager();
+    let listener = CallbackListener::default();
+    let cancellation = LoginCancellation::new();
+    cancellation.cancel();
+    let first = BrowserLogin::start_with(
+        manager.clone(),
+        LoginProvider::Google,
+        listener.clone(),
+        cancellation,
+    )
+    .await
+    .unwrap();
+    let port = first.callback_port();
+    let wait = tokio::spawn(first.wait(Duration::from_secs(5)));
+
+    let second = BrowserLogin::start(manager.clone(), LoginProvider::Google, listener)
+        .await
+        .unwrap();
+    let target = format!("/auth?state={}&token={}", second.state, "a".repeat(64));
+    let second_wait = tokio::spawn(second.wait(Duration::from_secs(5)));
+    assert!(callback(port, &target).await.starts_with("HTTP/1.1 200"));
+
+    assert_eq!(wait.await.unwrap().unwrap_err(), "Login cancelled.");
+    assert!(second_wait.await.unwrap().unwrap().core.is_authenticated);
+}
