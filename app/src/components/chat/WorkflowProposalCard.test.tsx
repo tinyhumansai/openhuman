@@ -20,6 +20,7 @@ vi.mock('../../lib/i18n/I18nContext', () => ({ useT: () => ({ t: (key: string) =
 const {
   mockCreateFlow,
   mockUpdateFlow,
+  mockGetFlow,
   mockSetFlowEnabled,
   mockGetApprovalManifest,
   mockPreauthorizeFlow,
@@ -30,6 +31,7 @@ const {
 } = vi.hoisted(() => ({
   mockCreateFlow: vi.fn(),
   mockUpdateFlow: vi.fn(),
+  mockGetFlow: vi.fn(),
   mockSetFlowEnabled: vi.fn(),
   mockGetApprovalManifest: vi.fn(),
   mockPreauthorizeFlow: vi.fn(),
@@ -47,6 +49,7 @@ vi.mock('../../services/api/threadApi', () => ({
 vi.mock('../../services/api/flowsApi', () => ({
   createFlow: (...args: unknown[]) => mockCreateFlow(...args),
   updateFlow: (...args: unknown[]) => mockUpdateFlow(...args),
+  getFlow: (...args: unknown[]) => mockGetFlow(...args),
   parseFlowVersionConflict: (err: unknown) =>
     err instanceof Error && err.message.includes('version_conflict')
       ? { code: 'version_conflict' }
@@ -82,6 +85,9 @@ describe('WorkflowProposalCard', () => {
       .mockReset()
       .mockResolvedValue({ id: 'f1', name: 'Daily standup summary', enabled: true });
     mockUpdateFlow.mockReset();
+    mockGetFlow
+      .mockReset()
+      .mockResolvedValue({ id: 'flow-1', graph: { nodes: [], edges: [] }, require_approval: true });
     mockSetFlowEnabled.mockReset().mockResolvedValue({ id: 'f1', enabled: true });
     // Default: nothing missing — the pre-authorization card stays out of the
     // way and every pre-existing save-path expectation holds unchanged.
@@ -366,6 +372,9 @@ describe('WorkflowProposalCard', () => {
     });
     const p = proposal({ flowId: 'flow-1', flowVersion: 'v-7' });
     render(<WorkflowProposalCard threadId="t1" proposal={p} />);
+    await waitFor(() =>
+      expect(screen.getByText('chat.flowProposal.save').closest('button')).toBeEnabled()
+    );
     fireEvent.click(screen.getByText('chat.flowProposal.save'));
     await waitFor(() =>
       expect(mockUpdateFlow).toHaveBeenCalledWith('flow-1', {
@@ -389,6 +398,9 @@ describe('WorkflowProposalCard', () => {
         proposal={proposal({ flowId: 'flow-1', flowVersion: 'v-old' })}
       />
     );
+    await waitFor(() =>
+      expect(screen.getByText('chat.flowProposal.save').closest('button')).toBeEnabled()
+    );
     fireEvent.click(screen.getByText('chat.flowProposal.save'));
     await waitFor(() =>
       expect(screen.getByText(/chat\.flowProposal\.versionConflict/)).toBeInTheDocument()
@@ -399,6 +411,9 @@ describe('WorkflowProposalCard', () => {
 
   it('never writes a revision that carries no source version onto its flow', async () => {
     render(<WorkflowProposalCard threadId="t1" proposal={proposal({ flowId: 'flow-1' })} />);
+    await waitFor(() =>
+      expect(screen.getByText('chat.flowProposal.save').closest('button')).toBeEnabled()
+    );
     fireEvent.click(screen.getByText('chat.flowProposal.save'));
     await waitFor(() =>
       expect(screen.getByText(/chat\.flowProposal\.versionConflict/)).toBeInTheDocument()

@@ -1,12 +1,18 @@
 import debug from 'debug';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useFlowPreauthorization } from '../../hooks/useFlowPreauthorization';
 import { FLOW_CANVAS_DRAFT_ROUTE, type FlowCanvasDraftState } from '../../lib/flows/canvasDraft';
 import type { WorkflowGraph } from '../../lib/flows/types';
 import { useT } from '../../lib/i18n/I18nContext';
-import { createFlow, parseFlowVersionConflict, updateFlow } from '../../services/api/flowsApi';
+import {
+  createFlow,
+  type Flow,
+  getFlow,
+  parseFlowVersionConflict,
+  updateFlow,
+} from '../../services/api/flowsApi';
 import { threadApi } from '../../services/api/threadApi';
 import {
   clearWorkflowProposalForThread,
@@ -16,6 +22,7 @@ import {
 } from '../../store/chatRuntimeSlice';
 import { useAppDispatch } from '../../store/hooks';
 import { FlowPreauthorizationCard } from '../flows/FlowPreauthorizationCard';
+import WorkflowProposalDiff from '../flows/WorkflowProposalDiff';
 import Button from '../ui/Button';
 
 const log = debug('openhuman:chat:workflow-proposal-card');
@@ -143,6 +150,34 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
   const [completedFlowId, setCompletedFlowId] = useState<string | null>(
     () => proposal.completedFlowId ?? null
   );
+
+  // A revision of a saved flow is reviewed against that flow: it is loaded
+  // once, and Save waits for it so the user confirms a comparison they saw.
+  const revisedFlowId = !savedFlowId && !completedFlowId ? (proposal.flowId ?? null) : null;
+  const [revised, setRevised] = useState<{ status: 'loading' | 'ready' | 'error'; flow?: Flow }>({
+    status: 'loading',
+  });
+  const [revisedLoadAttempt, setRevisedLoadAttempt] = useState(0);
+  useEffect(() => {
+    if (!revisedFlowId) return;
+    let cancelled = false;
+    getFlow(revisedFlowId)
+      .then(flow => {
+        if (!cancelled) setRevised({ status: 'ready', flow });
+      })
+      .catch(e => {
+        log('revision review: could not load flow %s: %o', revisedFlowId, e);
+        if (!cancelled) setRevised({ status: 'error' });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [revisedFlowId, revisedLoadAttempt]);
+  const retryRevisedLoad = () => {
+    setRevised({ status: 'loading' });
+    setRevisedLoadAttempt(n => n + 1);
+  };
+  const awaitingRevisedFlow = revisedFlowId !== null && revised.status !== 'ready';
 
   /**
    * When this proposal was rehydrated from a persisted thread message (the
@@ -480,6 +515,34 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
                 </p>
               )}
 
+              {revisedFlowId && (
+                <div className="mt-2 max-h-80 overflow-y-auto">
+                  {revised.status === 'ready' && revised.flow ? (
+                    <WorkflowProposalDiff
+                      current={revised.flow.graph as WorkflowGraph}
+                      proposed={proposal.graph as WorkflowGraph}
+                      policyChange={{
+                        before: revised.flow.require_approval,
+                        after: proposal.requireApproval,
+                      }}
+                    />
+                  ) : revised.status === 'error' ? (
+                    <p className="flex flex-wrap items-center gap-2 text-xs text-coral-600 dark:text-coral-400">
+                      {t('flows.copilot.diff.loadError')}
+                      <Button
+                        variant="tertiary"
+                        size="sm"
+                        data-analytics-id="workflow-proposal-diff-retry"
+                        onClick={retryRevisedLoad}>
+                        {t('common.retry')}
+                      </Button>
+                    </p>
+                  ) : (
+                    <p className="text-xs text-content-faint">{t('flows.copilot.diff.loading')}</p>
+                  )}
+                </div>
+              )}
+
               {errorMsg && (
                 <p className="mt-2 text-xs text-coral-600 dark:text-coral-400">⚠ {errorMsg}</p>
               )}
@@ -490,7 +553,7 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
                   size="sm"
                   data-analytics-id="workflow-proposal-save"
                   onClick={() => void save()}
-                  disabled={saving}>
+                  disabled={saving || awaitingRevisedFlow}>
                   {saving ? t('chat.flowProposal.saving') : t('chat.flowProposal.save')}
                 </Button>
                 <Button
