@@ -67,7 +67,7 @@ export function hasLatexContent(input: string): boolean {
   return LATEX_SIGNATURE.test(input);
 }
 
-/** `rehype-katex` with an upper bound, in em, on any box a math expression may size. */
+/** `rehype-katex` capping user-specified dimensions, such as `\rule` sizes, at 10em. */
 export const KATEX_REHYPE_PLUGIN: [typeof rehypeKatex, { maxSize: number }] = [
   rehypeKatex,
   { maxSize: 10 },
