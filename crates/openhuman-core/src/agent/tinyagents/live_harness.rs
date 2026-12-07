@@ -123,20 +123,15 @@ pub(crate) fn assemble_live_tool_harness(
     harness.push_middleware(Arc::new(
         TaToolPolicyMiddleware::new(harness.tools().policies()).require_sandbox(true),
     ));
-    // The gate owns approval, so the approval middleware is not stacked on it.
-    harness.push_tool_middleware(Arc::new(NativeSubagentSecurityMiddleware::new(
-        gate, agent_id,
-    )));
-    harness.push_tool_middleware(Arc::new(
-        tinyagents_harness::middleware::CliRpcOnlyMiddleware::new(tool_sets.clone()),
-    ));
     let route_session = tool_policy
         .as_ref()
         .map(|enforcement| enforcement.session.clone());
     if let Some(enforcement) = tool_policy {
         harness.push_tool_middleware(Arc::new(
-            // Beside the gate's tool-name check, this middleware checks each
-            // call's own permission level and the tool `use_skill` names.
+            // Ahead of the gate, so a call the channel refuses never reaches
+            // the gate's approval or action budget. Beside the gate's
+            // tool-name check, it checks each call's own permission level and
+            // the tool `use_skill` names.
             middleware::tool_policy::ToolPolicyMiddleware::new(
                 enforcement.policy,
                 enforcement.session,
@@ -145,6 +140,13 @@ pub(crate) fn assemble_live_tool_harness(
             ),
         ));
     }
+    // The gate owns approval, so the approval middleware is not stacked on it.
+    harness.push_tool_middleware(Arc::new(NativeSubagentSecurityMiddleware::new(
+        gate, agent_id,
+    )));
+    harness.push_tool_middleware(Arc::new(
+        tinyagents_harness::middleware::CliRpcOnlyMiddleware::new(tool_sets.clone()),
+    ));
     harness.push_tool_middleware(Arc::new(
         middleware::credential_scrub::credential_scrub_middleware(),
     ));
