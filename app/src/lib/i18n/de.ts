@@ -2121,6 +2121,12 @@ const messages: TranslationMap = {
   'flows.copilot.removed': '{count} entfernt',
   'flows.copilot.noChanges':
     'Dieser Vorschlag enthält keine Änderungen an Schritten oder Verbindungen.',
+  'flows.copilot.field.kind': 'Typ',
+  'flows.copilot.field.name': 'Name',
+  'flows.copilot.field.ports': 'Ports',
+  'flows.copilot.field.typeVersion': 'Typversion',
+  'flows.copilot.field.config': 'Einstellung',
+  'flows.copilot.field.requireApproval': 'Genehmigung erforderlich',
   'flows.copilot.changed': '{count} geändert',
   'flows.copilot.connectionsChanged': '{count} Verbindungen geändert',
   'flows.copilot.diff.before': 'Vorher',
