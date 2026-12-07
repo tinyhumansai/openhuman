@@ -203,6 +203,53 @@ describe('WorkflowCopilotPanel', () => {
     expect(screen.getByTestId('workflow-copilot-removed')).toBeInTheDocument();
   });
 
+  it('shows a step rewritten under the same id as changed, with both values', () => {
+    const current: WorkflowGraph = {
+      ...baseGraph,
+      nodes: [
+        { ...node('a'), kind: 'http_request', config: { url: 'https://one.test' } },
+        node('b'),
+      ],
+    };
+    hookState.proposal = {
+      ...proposalWith(['a', 'b']),
+      graph: {
+        ...baseGraph,
+        nodes: [
+          { ...node('a'), kind: 'http_request', config: { url: 'https://two.test' } },
+          node('b'),
+        ],
+      },
+    };
+    render(
+      <WorkflowCopilotPanel
+        graph={current}
+        onProposal={vi.fn()}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('workflow-copilot-changed')).toBeInTheDocument();
+    expect(screen.getByText('https://one.test')).toBeInTheDocument();
+    expect(screen.getByText('https://two.test')).toBeInTheDocument();
+    expect(screen.queryByText('flows.copilot.noChanges')).not.toBeInTheDocument();
+  });
+
+  it('says when accepting would switch the approval setting', () => {
+    hookState.proposal = proposalWith(['a', 'b']);
+    render(
+      <WorkflowCopilotPanel
+        graph={baseGraph}
+        requireApproval={false}
+        onProposal={vi.fn()}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('workflow-proposal-diff-policy')).toBeInTheDocument();
+    expect(screen.queryByText('flows.copilot.noChanges')).not.toBeInTheDocument();
+  });
+
   it('Accept calls onAccept (host applies + saves) and clears the proposal once it resolves', async () => {
     const onAccept = vi.fn().mockResolvedValue(undefined);
     hookState.proposal = proposalWith(['a', 'c']);

@@ -1417,6 +1417,53 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
   });
 });
 
+describe('FlowCanvasPage copilot proposal review overlay', () => {
+  beforeEach(() => {
+    copilotPanelProps.current = null;
+    getFlow.mockReset();
+    validateFlow.mockReset();
+    listFlowConnections.mockReset();
+    validateFlow.mockResolvedValue({ valid: true, errors: [], warnings: [] });
+    listFlowConnections.mockResolvedValue([]);
+  });
+
+  it('marks a step the proposal rewrites under the same id and hands the panel the approval setting', async () => {
+    const proposal = makeProposal();
+    const proposed = proposal.graph as WorkflowGraph;
+    const saved: WorkflowGraph = {
+      ...proposed,
+      nodes: proposed.nodes.map(n =>
+        n.id === 'a' ? { ...n, config: { prompt: 'Summarise the inbox' } } : n
+      ),
+    };
+    getFlow.mockResolvedValue(makeFlow({ graph: saved, require_approval: true }));
+    const { container } = render(
+      <MemoryRouter initialEntries={['/flows/test-id']}>
+        <SidebarSlotProvider>
+          <SidebarSlotOutlet />
+          <Routes>
+            <Route path="/flows/:id" element={<FlowCanvasPage />} />
+          </Routes>
+        </SidebarSlotProvider>
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+    await waitFor(() => expect(copilotPanelProps.current).not.toBeNull());
+    expect(copilotPanelProps.current?.requireApproval).toBe(true);
+    expect(container.querySelector('.flow-node-changed')).toBeNull();
+
+    act(() => {
+      (copilotPanelProps.current?.onProposal as (p: WorkflowProposal) => void)(proposal);
+    });
+
+    await waitFor(() =>
+      expect(container.querySelector('.react-flow__node.flow-node-changed')).not.toBeNull()
+    );
+    expect(container.querySelectorAll('.flow-node-changed')).toHaveLength(1);
+    expect(container.querySelector('.flow-node-added')).toBeNull();
+  });
+});
+
 describe('asCopilotBuildSeed', () => {
   it('accepts a copilotBuild state with a non-empty description', () => {
     expect(asCopilotBuildSeed({ copilotBuild: { description: 'digest my Slack' } })).toEqual({

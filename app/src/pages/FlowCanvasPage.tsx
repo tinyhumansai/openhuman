@@ -492,6 +492,7 @@ function FlowEditor({
     base: WorkflowGraph;
     addedNodeIds: Set<string>;
     removedNodeIds: Set<string>;
+    changedNodeIds: Set<string>;
   } | null>(null);
   const [canvasVersion, setCanvasVersion] = useState(0);
 
@@ -759,12 +760,20 @@ function FlowEditor({
     (proposal: WorkflowProposal) => {
       const proposedGraph = proposal.graph as WorkflowGraph;
       const d = diffGraphs(draftGraph, proposedGraph);
-      log('copilot proposal: added=%d removed=%d', d.addedNodeIds.size, d.removedNodeIds.size);
+      log(
+        'copilot proposal: added=%d removed=%d changed=%d edges=+%d/-%d',
+        d.addedNodeIds.size,
+        d.removedNodeIds.size,
+        d.changedNodeIds.size,
+        d.addedEdges.length,
+        d.removedEdges.length
+      );
       setPreview({
         proposal,
         base: draftGraph,
         addedNodeIds: d.addedNodeIds,
         removedNodeIds: d.removedNodeIds,
+        changedNodeIds: d.changedNodeIds,
       });
       setCanvasVersion(v => v + 1);
     },
@@ -1291,6 +1300,7 @@ function FlowEditor({
               onGraphChange={handleGraphChange}
               addedNodeIds={preview?.addedNodeIds}
               removedNodeIds={preview?.removedNodeIds}
+              changedNodeIds={preview?.changedNodeIds}
               saveDisabled={preview !== null}
               initialDirty={initialDirty}
               showPalette={false}
@@ -1416,6 +1426,7 @@ function FlowEditor({
                     key={initialCopilotSeed ? `copilot-repair-${locationKey}` : 'copilot'}
                     graph={preview?.base ?? draftGraph}
                     flowId={flowId}
+                    requireApproval={requireApproval}
                     onProposal={handleProposal}
                     onAccept={handleAcceptProposal}
                     onReject={handleRejectProposal}
