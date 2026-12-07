@@ -337,7 +337,8 @@ fn run_sentry_test_command(_args: &[String]) -> Result<()> {
 
 /// Loads key/value pairs from the file named by `OPENHUMAN_DOTENV_PATH` into
 /// the process environment. Variables already set are not overwritten; when
-/// `OPENHUMAN_DOTENV_PATH` is unset or empty, no file is loaded.
+/// `OPENHUMAN_DOTENV_PATH` is unset or empty, no file is loaded. A relative
+/// path is refused.
 pub fn load_dotenv_for_cli() -> Result<()> {
     let previous_dotenv_load = crate::config::schema::load::current_dotenv_load();
     let process_vars = std::env::vars_os()
@@ -346,6 +347,12 @@ pub fn load_dotenv_for_cli() -> Result<()> {
     match std::env::var("OPENHUMAN_DOTENV_PATH") {
         Ok(path) if !path.trim().is_empty() => {
             let path = PathBuf::from(&path);
+            if !path.is_absolute() {
+                anyhow::bail!(
+                    "OPENHUMAN_DOTENV_PATH must be an absolute path, got {}",
+                    path.display()
+                );
+            }
             dotenvy::from_path(&path).map_err(|e| {
                 anyhow::anyhow!(
                     "failed to load dotenv from OPENHUMAN_DOTENV_PATH={}: {e}",

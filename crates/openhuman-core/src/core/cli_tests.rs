@@ -449,3 +449,12 @@ fn an_auth_response_asking_for_a_restart_is_recognised_at_any_depth() {
         &json!({"result": {"isAuthenticated": true}})
     ));
 }
+
+#[test]
+fn load_dotenv_for_cli_refuses_a_relative_path() {
+    let _guard = env_lock();
+    let _vars = EnvVarGuard::unset("BACKEND_URL").with("OPENHUMAN_DOTENV_PATH", ".env");
+
+    let err = load_dotenv_for_cli().expect_err("relative path should be refused");
+    assert!(err.to_string().contains("absolute"), "got: {err}");
+}
