@@ -154,6 +154,7 @@ pub async fn apply_analytics_settings(
         config.observability.analytics_enabled = enabled;
     }
     config.save().await.map_err(super::config_save_error)?;
+    crate::core::analytics_consent::publish(config.observability.analytics_enabled);
     let snapshot = snapshot_config_json(config).await?;
     Ok(Outcome::new(
         snapshot,

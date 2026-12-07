@@ -52,6 +52,24 @@ fn tmp_config(tmp: &tempfile::TempDir) -> Config {
     cfg
 }
 
+#[tokio::test]
+async fn apply_analytics_settings_publishes_the_saved_setting() {
+    let _guard = ENV_LOCK.lock().await;
+    let tmp = tempdir().unwrap();
+    let mut cfg = tmp_config(&tmp);
+    for enabled in [true, false] {
+        apply_analytics_settings(
+            &mut cfg,
+            AnalyticsSettingsPatch {
+                enabled: Some(enabled),
+            },
+        )
+        .await
+        .expect("apply");
+        assert_eq!(crate::core::analytics_consent::granted(), enabled);
+    }
+}
+
 #[path = "ops_agent_paths_tests.rs"]
 mod agent_paths_tests;
 #[path = "ops_files_dir_tests.rs"]
