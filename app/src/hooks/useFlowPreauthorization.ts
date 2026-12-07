@@ -35,6 +35,7 @@ export class FlowChangedError extends Error {
 }
 
 const CHANGED_KEY = 'flows.enableApproval.changed';
+const CHANGED_AFTER_GRANT_KEY = 'flows.enableApproval.changedAfterApproval';
 const ERROR_KEY = 'flows.enableApproval.error';
 
 export type FlowPreauthorizationOutcome =
@@ -143,6 +144,7 @@ export function useFlowPreauthorization(opts?: {
     if (!pending || busy) return;
     setBusy(true);
     setErrorKey(null);
+    let granted = false;
     try {
       // A blocked-only card has nothing to grant — skip the RPC and just
       // proceed to the enable ("Enable anyway"): the tier gate keeps
@@ -156,6 +158,7 @@ export function useFlowPreauthorization(opts?: {
           result.granted.length,
           result.already_trusted.length
         );
+        granted = true;
       } else {
         log('approveAll: id=%s nothing approvable (blocked-only card)', pending.flowId);
       }
@@ -171,7 +174,7 @@ export function useFlowPreauthorization(opts?: {
       } else {
         log('approveAll failed: id=%s err=%o', pending.flowId, err);
       }
-      setErrorKey(changed ? CHANGED_KEY : ERROR_KEY);
+      setErrorKey(changed ? (granted ? CHANGED_AFTER_GRANT_KEY : CHANGED_KEY) : ERROR_KEY);
     } finally {
       setBusy(false);
     }

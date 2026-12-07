@@ -289,6 +289,29 @@ describe('useFlowPreauthorization', () => {
     expect(onSettled).not.toHaveBeenCalled();
   });
 
+  it('approveAll tells the user the approvals were saved when only the enable conflicts', async () => {
+    vi.mocked(getApprovalManifest).mockResolvedValue(MISSING_TWO);
+    vi.mocked(preauthorizeFlow).mockResolvedValue({
+      flow_id: 'flow-1',
+      granted: MISSING_TWO.missing,
+      already_trusted: [],
+      gate_installed: true,
+    });
+    vi.mocked(setFlowEnabled).mockRejectedValue(VERSION_CONFLICT);
+    const onSettled = vi.fn();
+    const { result } = renderHook(() => useFlowPreauthorization({ onSettled }));
+
+    await act(async () => {
+      await result.current.beginEnable('flow-1');
+    });
+    await act(async () => {
+      await result.current.approveAll();
+    });
+
+    expect(result.current.errorKey).toBe('flows.enableApproval.changedAfterApproval');
+    expect(onSettled).not.toHaveBeenCalled();
+  });
+
   it('beginEnable refuses a manifest for a revision other than the reviewed one', async () => {
     vi.mocked(getApprovalManifest).mockResolvedValue(mockManifest({ version: 'v2' }));
     const { result } = renderHook(() => useFlowPreauthorization());
