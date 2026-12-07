@@ -23,6 +23,7 @@ import {
 import { useAppDispatch } from '../../store/hooks';
 import { FlowPreauthorizationCard } from '../flows/FlowPreauthorizationCard';
 import WorkflowProposalDiff from '../flows/WorkflowProposalDiff';
+import { Alert, AlertDescription } from '../ui';
 import Button from '../ui/Button';
 
 const log = debug('openhuman:chat:workflow-proposal-card');
@@ -520,9 +521,9 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
 
               {awaitingSavedFlow && loadFailed && (
                 <div className="mt-2 flex flex-wrap items-center gap-2">
-                  <p className="text-xs text-coral-600 dark:text-coral-400">
-                    ⚠ {t('chat.flowProposal.loadError')}
-                  </p>
+                  <Alert variant="destructive" density="compact" className="w-auto">
+                    <AlertDescription>{t('chat.flowProposal.loadError')}</AlertDescription>
+                  </Alert>
                   <Button
                     variant="tertiary"
                     size="sm"
