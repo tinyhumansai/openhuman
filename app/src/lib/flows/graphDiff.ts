@@ -39,6 +39,7 @@ function changedFields(before: WorkflowNode, after: WorkflowNode): ChangedField[
   };
   compare('kind', before.kind, after.kind);
   compare('name', before.name, after.name);
+  compare('type_version', before.type_version ?? 1, after.type_version ?? 1);
   compare('ports', before.ports ?? [], after.ports ?? []);
   const beforeConfig = before.config ?? {};
   const afterConfig = after.config ?? {};

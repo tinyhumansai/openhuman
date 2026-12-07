@@ -118,6 +118,19 @@ describe('diffGraphs', () => {
     expect(d.hasChanges).toBe(false);
   });
 
+  it('reports an explicit type_version change but not missing versus 1', () => {
+    const base = { ...node('a') };
+    const bumped = diffGraphs(
+      graphOf([{ ...base, type_version: 1 }]),
+      graphOf([{ ...base, type_version: 2 }])
+    );
+    expect(bumped.changedNodes[0]?.fields).toEqual([
+      { field: 'type_version', before: 1, after: 2 },
+    ]);
+    const missing = diffGraphs(graphOf([base]), graphOf([{ ...base, type_version: 1 }]));
+    expect(missing.hasChanges).toBe(false);
+  });
+
   it('is safe against null/undefined graphs', () => {
     expect(diffGraphs(null, graph(['a'])).addedNodeIds).toEqual(new Set(['a']));
     expect(diffGraphs(graph(['a']), null).removedNodeIds).toEqual(new Set(['a']));
