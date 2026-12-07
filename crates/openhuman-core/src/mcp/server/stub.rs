@@ -62,6 +62,7 @@ pub fn run_stdio_from_cli(_args: &[String]) -> anyhow::Result<()> {
 pub struct LocalMcpEndpoint {
     pub addr: std::net::SocketAddr,
     pub token: String,
+    pub read_only_token: String,
 }
 
 /// Always errors: there is no MCP server to stand up in this build.

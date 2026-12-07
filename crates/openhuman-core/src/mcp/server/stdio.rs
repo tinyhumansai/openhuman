@@ -101,6 +101,7 @@ pub fn run_stdio_from_cli(args: &[String]) -> Result<()> {
                 rt.block_on(run_http(HttpServerConfig {
                     bind_addr,
                     auth_token,
+                    read_only_token: None,
                 }))?;
             }
             // Built without the axum transport (#5048): the stdio path above

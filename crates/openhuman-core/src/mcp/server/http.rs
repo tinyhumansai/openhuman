@@ -20,6 +20,7 @@ use tinymcp_bus::{ServerHttpSessionMethod, ServerHttpSessionRequest, HEADER_SESS
 use crate::config::Config;
 use tinybus::module::ModuleCallError;
 
+use super::handler::{CALLER_READ_ONLY, HEADER_CALLER};
 use super::module::{headers_object, ServerError, ServerPort, ServerSession};
 
 /// HTTP listener configuration kept at OpenHuman's transport boundary.
@@ -27,12 +28,22 @@ use super::module::{headers_object, ServerError, ServerPort, ServerSession};
 pub struct HttpServerConfig {
     pub bind_addr: SocketAddr,
     pub auth_token: Option<String>,
+    /// Second bearer whose holder may list and call read-only tools alone.
+    pub read_only_token: Option<String>,
+}
+
+/// What the presented bearer lets a request do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CallerScope {
+    Full,
+    ReadOnly,
 }
 
 #[derive(Clone)]
 struct HttpState {
     port: Arc<dyn ServerPort>,
     auth_token: Option<String>,
+    read_only_token: Option<String>,
     sessions: Arc<tokio::sync::Mutex<HashMap<String, Arc<ServerSession>>>>,
 }
 
@@ -51,6 +62,7 @@ pub async fn run_http_reporting(
     let state = HttpState {
         port,
         auth_token: config.auth_token,
+        read_only_token: config.read_only_token,
         sessions: Arc::default(),
     };
     let listener = tokio::net::TcpListener::bind(config.bind_addr).await?;
@@ -70,9 +82,10 @@ fn router(state: HttpState) -> Router {
 }
 
 async fn handle_post(State(state): State<HttpState>, headers: HeaderMap, body: Bytes) -> Response {
-    if let Some(response) = check_auth(&state, &headers) {
-        return response;
-    }
+    let scope = match check_auth(&state, &headers) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
     let line = match String::from_utf8(body.to_vec()) {
         Ok(line) => line,
         Err(_) => return text_error(StatusCode::BAD_REQUEST, "invalid request body"),
@@ -106,7 +119,7 @@ async fn handle_post(State(state): State<HttpState>, headers: HeaderMap, body: B
     let is_temporary = !known_session;
     let response = match session
         .submit(
-            request_headers(&headers),
+            request_headers(&headers, scope),
             line,
             &tokio_util::sync::CancellationToken::new(),
         )
@@ -158,9 +171,10 @@ async fn http_session_request(
     headers: &HeaderMap,
     method: ServerHttpSessionMethod,
 ) -> Response {
-    if let Some(response) = check_auth(state, headers) {
-        return response;
-    }
+    let scope = match check_auth(state, headers) {
+        Ok(scope) => scope,
+        Err(response) => return response,
+    };
     let requested_session_id = header_value(headers, HEADER_SESSION_ID).map(str::to_owned);
     let session = if let Some(requested_session_id) = requested_session_id.as_deref() {
         state
@@ -177,7 +191,7 @@ async fn http_session_request(
         method: method.clone(),
         requested_session_id: requested_session_id.clone(),
         internal_session_id: internal_session_id.clone(),
-        headers: request_headers(headers),
+        headers: request_headers(headers, scope),
     };
     let metadata = match state.port.http_session(request).await {
         Ok(metadata) => metadata,
@@ -217,30 +231,37 @@ async fn close_http_sessions(state: &HttpState) {
     }
 }
 
-fn check_auth(state: &HttpState, headers: &HeaderMap) -> Option<Response> {
-    let expected = state.auth_token.as_deref()?;
+fn check_auth(state: &HttpState, headers: &HeaderMap) -> Result<CallerScope, Response> {
+    let Some(expected) = state.auth_token.as_deref() else {
+        return Ok(CallerScope::Full);
+    };
     let provided = headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.strip_prefix("Bearer "))
         .map(str::trim);
-    (provided != Some(expected)).then(|| {
-        (
-            StatusCode::UNAUTHORIZED,
-            [("content-type", "text/plain")],
-            "unauthorized",
-        )
-            .into_response()
-    })
+    if provided == Some(expected) {
+        return Ok(CallerScope::Full);
+    }
+    if provided.is_some() && provided == state.read_only_token.as_deref() {
+        return Ok(CallerScope::ReadOnly);
+    }
+    Err((
+        StatusCode::UNAUTHORIZED,
+        [("content-type", "text/plain")],
+        "unauthorized",
+    )
+        .into_response())
 }
 
-fn request_headers(headers: &HeaderMap) -> Map<String, Value> {
-    headers_object(headers.iter().filter_map(|(name, value)| {
+fn request_headers(headers: &HeaderMap, scope: CallerScope) -> Map<String, Value> {
+    let forwarded = headers.iter().filter_map(|(name, value)| {
         // Authentication is checked by the host. Its credentials are never
-        // protocol input for the module's ordinary bus calls.
+        // protocol input for the module's ordinary bus calls, and the caller
+        // header is the host's to set.
         if matches!(
             name.as_str(),
-            "authorization" | "proxy-authorization" | "cookie"
+            "authorization" | "proxy-authorization" | "cookie" | HEADER_CALLER
         ) {
             return None;
         }
@@ -248,7 +269,10 @@ fn request_headers(headers: &HeaderMap) -> Map<String, Value> {
             .to_str()
             .ok()
             .map(|value| (name.as_str().to_ascii_lowercase(), value.to_owned()))
-    }))
+    });
+    let caller = (scope == CallerScope::ReadOnly)
+        .then(|| (HEADER_CALLER.to_owned(), CALLER_READ_ONLY.to_owned()));
+    headers_object(forwarded.chain(caller))
 }
 
 fn response_from_metadata(
