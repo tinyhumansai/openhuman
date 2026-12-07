@@ -8,7 +8,7 @@ import { isTauri } from './tauriCommands/common';
  * Loopback OAuth listener — preferred desktop redirect target ahead of
  * `openhuman://` deep links (RFC 8252).
  *
- * The Tauri shell binds `http://127.0.0.1:<port>/auth` on demand, returns the
+ * The Tauri shell serves `http://127.0.0.1:<port>/auth`, returns the
  * redirect URI plus a state nonce, and emits a `loopback-oauth-callback` event
  * once the backend redirects the browser back. Callers append the state to the
  * URL handed to the backend so a hostile page on the same loopback origin
@@ -19,7 +19,6 @@ import { isTauri } from './tauriCommands/common';
  * path instead.
  */
 
-const DEFAULT_PORT = 53824;
 // The listener lifetime starts at the button click — before the system browser
 // even opens — and the Rust shell hard-kills the loopback server when it
 // elapses (`loopback_oauth.rs` `timeout(lifetime, run)`). A real GitHub/Google
@@ -51,7 +50,7 @@ interface CallbackPayload {
 }
 
 export interface StartLoopbackOptions {
-  /** Loopback port to bind. Must be pre-registered with the backend. */
+  /** Loopback port to bind for this attempt. Omit to use the shell's own sign-in port. */
   port?: number;
   /** How long to keep the listener alive. */
   timeoutSecs?: number;
@@ -82,7 +81,7 @@ export const startLoopbackOauthListener = async (
     return null;
   }
 
-  const port = options.port ?? DEFAULT_PORT;
+  const port = options.port ?? null;
   const timeoutSecs = options.timeoutSecs ?? DEFAULT_TIMEOUT_SECS;
 
   let result: StartResult;

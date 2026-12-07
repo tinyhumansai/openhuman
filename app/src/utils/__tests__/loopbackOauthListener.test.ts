@@ -27,7 +27,18 @@ describe('startLoopbackOauthListener', () => {
 
     expect(handle).toBeNull();
     expect(mockInvoke).toHaveBeenCalledWith('start_loopback_oauth_listener', {
-      port: 53824,
+      port: null,
+      timeoutSecs: 300,
+    });
+  });
+
+  test('passes an explicit port through to the shell', async () => {
+    mockInvoke.mockResolvedValueOnce({ redirectUri: 'http://127.0.0.1:3000/auth', state: 's' });
+
+    await startLoopbackOauthListener({ port: 3000 });
+
+    expect(mockInvoke).toHaveBeenCalledWith('start_loopback_oauth_listener', {
+      port: 3000,
       timeoutSecs: 300,
     });
   });
