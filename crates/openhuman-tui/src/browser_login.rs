@@ -3,6 +3,7 @@
 
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
+use openhuman_rpc::loopback_peer::peer_is_current_user;
 use openhuman_rpc::tinyhumans::{CoreLink, SessionManager, SessionState};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -150,14 +151,6 @@ impl<L: CoreLink> BrowserLogin<L> {
     }
 }
 
-#[cfg(target_os = "linux")]
-use openhuman_rpc::loopback_peer::peer_is_current_user;
-
-#[cfg(not(target_os = "linux"))]
-fn peer_is_current_user(_local: SocketAddr, _peer: SocketAddr) -> bool {
-    true
-}
-
 fn is_login_token(token: &str) -> bool {
     token.len() == 64
         && token
@@ -257,7 +250,6 @@ fn classify(head: &str, expected_state: &str, port: u16) -> Callback {
     }
 }
 
-/// `peer_allowed` gets each accepted connection's local and peer addresses.
 async fn accept_callback(
     listener: &TcpListener,
     state: &str,

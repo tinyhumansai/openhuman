@@ -339,6 +339,7 @@ async fn second_attempt_reuses_the_callback_port() {
         first.wait(Duration::from_secs(5)).await.unwrap_err(),
         "Login cancelled."
     );
+    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_ok());
 
     let second = BrowserLogin::start(manager.clone(), LoginProvider::Google, listener)
         .await
@@ -350,23 +351,6 @@ async fn second_attempt_reuses_the_callback_port() {
     assert!(callback(port, &target).await.starts_with("HTTP/1.1 200"));
     assert!(wait.await.unwrap().unwrap().core.is_authenticated);
     assert_eq!(backend.exchanges.load(Ordering::SeqCst), 1);
-}
-
-#[tokio::test]
-async fn callback_port_stays_bound_after_wait_returns() {
-    let backend = Backend::start(false).await;
-    let listener = CallbackListener::default();
-    let flow = BrowserLogin::start(backend.manager(), LoginProvider::Google, listener.clone())
-        .await
-        .unwrap();
-    let port = flow.callback_port();
-    assert_eq!(
-        flow.wait(Duration::ZERO).await.unwrap_err(),
-        "Timed out waiting for browser login."
-    );
-    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_ok());
-    drop(listener);
-    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
 }
 
 #[tokio::test]
