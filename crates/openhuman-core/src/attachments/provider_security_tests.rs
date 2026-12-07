@@ -224,3 +224,32 @@ async fn oversized_local_file_marker_fails_before_primary_or_materialization() {
     assert_eq!(primary.0.load(Ordering::SeqCst), 0);
     assert!(!uploads.join("legacy-media").exists());
 }
+
+#[tokio::test]
+async fn a_model_call_fetches_no_url_under_local_only() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = Config::default();
+    config.action_dir = temp.path().join("acting");
+    config.workspace_dir = temp.path().join("internal");
+    config.multimodal.allow_remote_fetch = true;
+    config.privacy.mode = crate::config::PrivacyMode::LocalOnly;
+    let model = AttachmentModel {
+        config: Arc::new(config),
+        core: None,
+        fallback_cache: std::sync::Mutex::new(Default::default()),
+        controls: None,
+    };
+    let block = ContentBlock::Image(ImageRef {
+        url: "http://127.0.0.1:9/picture.png".into(),
+        mime_type: Some("image/png".into()),
+    });
+    let error = model
+        .resolve_block(&block, &AttachmentAccessScope::default(), false)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("remote attachment fetch is disabled"),
+        "the model call went to the fetcher: {error}"
+    );
+}
