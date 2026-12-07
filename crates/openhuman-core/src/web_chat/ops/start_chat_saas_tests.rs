@@ -93,6 +93,8 @@ fn a_profile_chat_keeps_the_operator_chat_provider() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", TEST_NAME, "--nocapture"])
             .env(CHILD, "1")
+            // A failing run shows why an accepted turn did not reach the model.
+            .env("RUST_LOG", "warn")
             .output()
             .unwrap();
         assert!(
@@ -105,6 +107,7 @@ fn a_profile_chat_keeps_the_operator_chat_provider() {
         return;
     }
 
+    let _ = env_logger::builder().is_test(true).try_init();
     crate::core::runtime::mode::lock_mode(crate::core::runtime::Mode::Saas).unwrap();
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
