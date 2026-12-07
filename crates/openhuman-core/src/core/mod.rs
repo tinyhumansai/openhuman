@@ -7,6 +7,7 @@
 use serde::Serialize;
 
 pub mod all;
+pub mod analytics_consent;
 pub mod auth;
 pub mod bus;
 pub mod bus_testing;
