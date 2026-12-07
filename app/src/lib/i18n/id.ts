@@ -2077,7 +2077,7 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': 'Usulan perubahan',
   'flows.copilot.added': '{count} ditambahkan',
   'flows.copilot.removed': '{count} dihapus',
-  'flows.copilot.noChanges': 'Tidak ada perubahan dalam usulan ini.',
+  'flows.copilot.noChanges': 'Tidak ada perubahan langkah atau koneksi dalam usulan ini.',
   'flows.copilot.changed': '{count} diubah',
   'flows.copilot.connectionsChanged': '{count} koneksi diubah',
   'flows.copilot.diff.before': 'Sebelum',

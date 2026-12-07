@@ -1938,7 +1938,7 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': '建议的修改',
   'flows.copilot.added': '新增 {count} 个',
   'flows.copilot.removed': '移除 {count} 个',
-  'flows.copilot.noChanges': '此方案没有任何更改。',
+  'flows.copilot.noChanges': '此方案没有任何步骤或连接的更改。',
   'flows.copilot.changed': '更改 {count} 个',
   'flows.copilot.connectionsChanged': '更改 {count} 条连接',
   'flows.copilot.diff.before': '更改前',

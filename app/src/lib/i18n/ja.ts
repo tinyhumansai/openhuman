@@ -2445,7 +2445,7 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': '提案された変更',
   'flows.copilot.added': '{count} 件追加',
   'flows.copilot.removed': '{count} 件削除',
-  'flows.copilot.noChanges': 'この提案に変更はありません。',
+  'flows.copilot.noChanges': 'この提案にステップや接続の変更はありません。',
   'flows.copilot.changed': '{count} 件変更',
   'flows.copilot.connectionsChanged': '接続を {count} 件変更',
   'flows.copilot.diff.before': '変更前',

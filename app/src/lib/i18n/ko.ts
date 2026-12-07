@@ -2039,7 +2039,7 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': '제안된 변경',
   'flows.copilot.added': '{count}개 추가',
   'flows.copilot.removed': '{count}개 제거',
-  'flows.copilot.noChanges': '이 제안에는 변경 사항이 없습니다.',
+  'flows.copilot.noChanges': '이 제안에는 단계나 연결의 변경 사항이 없습니다.',
   'flows.copilot.changed': '{count}개 변경',
   'flows.copilot.connectionsChanged': '연결 {count}개 변경',
   'flows.copilot.diff.before': '변경 전',

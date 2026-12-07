@@ -2104,7 +2104,7 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': 'Modifications proposées',
   'flows.copilot.added': '{count} ajoutés',
   'flows.copilot.removed': '{count} supprimés',
-  'flows.copilot.noChanges': 'Cette proposition ne contient aucun changement.',
+  'flows.copilot.noChanges': 'Cette proposition ne modifie aucune étape ni connexion.',
   'flows.copilot.changed': '{count} modifiés',
   'flows.copilot.connectionsChanged': '{count} connexions modifiées',
   'flows.copilot.diff.before': 'Avant',

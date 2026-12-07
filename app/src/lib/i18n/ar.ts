@@ -2022,7 +2022,7 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': 'التغييرات المقترحة',
   'flows.copilot.added': 'أُضيف {count}',
   'flows.copilot.removed': 'أُزيل {count}',
-  'flows.copilot.noChanges': 'لا توجد تغييرات في هذا الاقتراح.',
+  'flows.copilot.noChanges': 'لا توجد تغييرات في الخطوات أو الوصلات في هذا الاقتراح.',
   'flows.copilot.changed': 'تغيّر {count}',
   'flows.copilot.connectionsChanged': 'تغيّر {count} من الوصلات',
   'flows.copilot.diff.before': 'قبل',

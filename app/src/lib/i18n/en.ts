@@ -2443,7 +2443,7 @@ const en: TranslationMap = {
   'flows.copilot.proposalTitle': 'Proposed changes',
   'flows.copilot.added': '{count} added',
   'flows.copilot.removed': '{count} removed',
-  'flows.copilot.noChanges': 'No changes in this proposal.',
+  'flows.copilot.noChanges': 'No step or connection changes in this proposal.',
   'flows.copilot.changed': '{count} changed',
   'flows.copilot.connectionsChanged': '{count} connections changed',
   'flows.copilot.diff.before': 'Before',
