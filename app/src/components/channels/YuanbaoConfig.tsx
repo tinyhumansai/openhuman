@@ -41,8 +41,10 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
   });
   // Per-field inline validation errors, keyed by field.key.
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [accessEdited, setAccessEdited] = useState(false);
 
   const updateField = useCallback((fieldKey: string, value: string) => {
+    if (fieldKey === 'allowed_users' || fieldKey === 'allow_anyone') setAccessEdited(true);
     setFieldValues(prev => ({ ...prev, [fieldKey]: value }));
     // Clear the error for this field as the user types.
     setFieldErrors(prev => {
@@ -54,13 +56,17 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
   }, []);
 
   const spec = definition.auth_modes[0];
+  const keepSavedAccess =
+    !accessEdited &&
+    !!spec &&
+    channelConnections.connections.yuanbao?.[spec.mode]?.status === 'connected';
 
   const accessFields: FieldRequirement[] = [
     {
       key: 'allowed_users',
       label: t('channels.yuanbao.allowedUsers'),
       field_type: 'string',
-      required: fieldValues.allow_anyone !== 'true',
+      required: !keepSavedAccess && fieldValues.allow_anyone !== 'true',
       placeholder: t('channels.yuanbao.allowedUsersPlaceholder'),
     },
     {
@@ -110,7 +116,7 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
       .map(entry => entry.trim())
       .filter(Boolean)
       .join(',');
-    if (!allowAnyone && !allowedUsers) {
+    if (!keepSavedAccess && !allowAnyone && !allowedUsers) {
       errors.allowed_users = t('channels.yuanbao.allowedUsersRequired');
     }
     if (Object.keys(errors).length > 0) {
@@ -132,8 +138,10 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
       const val = fieldValues[field.key]?.trim() ?? '';
       if (val) credentials[field.key] = val;
     }
-    credentials.dm_access = allowAnyone ? 'open' : 'allowlist';
-    if (allowedUsers) credentials.allowed_users = allowedUsers;
+    if (!keepSavedAccess) {
+      credentials.dm_access = allowAnyone ? 'open' : 'allowlist';
+      if (allowedUsers) credentials.allowed_users = allowedUsers;
+    }
     log('dispatched connecting, credential keys=%o', Object.keys(credentials));
 
     void (async () => {
@@ -218,7 +226,7 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
         setBusy(false);
       }
     })();
-  }, [dispatch, fieldValues, spec, t]);
+  }, [dispatch, fieldValues, keepSavedAccess, spec, t]);
 
   const handleDisconnect = useCallback(() => {
     if (busy) return;
