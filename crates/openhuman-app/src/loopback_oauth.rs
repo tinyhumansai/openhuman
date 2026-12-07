@@ -5,25 +5,22 @@
 //! backend as `redirectUri`, and waits for the `loopback-oauth-callback` Tauri
 //! event.
 //!
-//! Two kinds of listener, both bound on `127.0.0.1` and `::1`:
+//! The shell's own sign-in port ([`SIGN_IN_PORT`], else an ephemeral one) is
+//! bound on the first sign-in and held until the process exits; each start
+//! without a port arms a new attempt on it. A caller-chosen port lives for one
+//! attempt. Both bind `127.0.0.1` and `::1`, and starting either kind
+//! supersedes the other's attempt.
 //!
-//! - The shell's own sign-in port ([`SIGN_IN_PORT`], else an ephemeral one) is
-//!   bound on the first sign-in and held until the process exits. Each
-//!   [`start_loopback_oauth_listener`] call without a port only arms a new
-//!   attempt (state nonce + deadline) on it.
-//! - A caller-chosen port lives for one attempt: it is released on the
-//!   state-matching `/auth` request, on `timeout_secs`, or when superseded.
-//!
-//! Starting either kind supersedes the other's attempt. Only `/auth` is
-//! honored: other paths get a 404, and an `/auth` request whose `state=` does
-//! not match a live attempt gets a 400. On Linux a connection from a process of
-//! another OS user gets a 403 before its request is read.
+//! Only `/auth` is honored: other paths get a 404, an `/auth` request whose
+//! `state=` matches no live attempt gets a 400, and on Linux a connection from
+//! another OS user's process gets a 403 before its request is read.
 
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use openhuman_rpc::loopback_peer::peer_is_current_user;
 use rand::RngCore;
 use serde::Serialize;
 use tauri::Emitter;
@@ -32,7 +29,7 @@ use crate::AppRuntime;
 type AppHandle = tauri::AppHandle<AppRuntime>;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::oneshot;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout, timeout_at};
 
 mod sockets;
 use sockets::LoopbackSockets;
@@ -41,6 +38,7 @@ const LOOPBACK_CALLBACK_EVENT: &str = "loopback-oauth-callback";
 const SIGN_IN_PORT: u16 = 53824;
 const READ_BUFFER_BYTES: usize = 8 * 1024;
 const PER_CONNECTION_READ_TIMEOUT: Duration = Duration::from_secs(5);
+const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(200);
 
 struct ActiveListener {
     id: u64,
@@ -51,7 +49,6 @@ struct ActiveListener {
 static NEXT_LISTENER_ID: AtomicU64 = AtomicU64::new(1);
 static ACTIVE_LISTENER: Mutex<Option<ActiveListener>> = Mutex::new(None);
 
-/// One pending callback: the nonce it must echo and when it stops counting.
 struct Attempt {
     state: String,
     deadline: Instant,
@@ -59,7 +56,6 @@ struct Attempt {
 
 type AttemptSlot = Arc<Mutex<Option<Attempt>>>;
 
-/// The held sign-in listener: its port and the attempt its accept task serves.
 struct SignIn {
     port: u16,
     attempt: AttemptSlot,
@@ -67,11 +63,10 @@ struct SignIn {
 
 static SIGN_IN: Mutex<Option<SignIn>> = Mutex::new(None);
 
-fn arm(slot: &AttemptSlot, state: String, lifetime: Duration) {
-    *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(Attempt {
-        state,
-        deadline: Instant::now() + lifetime,
-    });
+fn arm(slot: &AttemptSlot, state: String, lifetime: Duration) -> Instant {
+    let deadline = Instant::now() + lifetime;
+    *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(Attempt { state, deadline });
+    deadline
 }
 
 fn disarm_sign_in() {
@@ -87,9 +82,7 @@ fn disarm_sign_in() {
     }
 }
 
-/// Bind `port`, or an ephemeral port when it is taken (stale openhuman, second
-/// instance, unrelated service). The backend `redirectUri` allowlist restricts
-/// host but not port.
+/// Bind `port`, or an ephemeral port when it is taken.
 fn bind_or_ephemeral(port: u16) -> Result<LoopbackSockets, String> {
     LoopbackSockets::bind(port).or_else(|primary_err| {
         log::warn!("[loopback-oauth] {primary_err}; retrying on an ephemeral port");
@@ -98,9 +91,7 @@ fn bind_or_ephemeral(port: u16) -> Result<LoopbackSockets, String> {
     })
 }
 
-/// The held sign-in listener's port and attempt slot. Binds on the first call
-/// and returns the new sockets for the caller to serve; later calls return
-/// the same port and no sockets.
+/// Sockets are returned only by the call that bound them.
 fn hold_sign_in(
     held: &Mutex<Option<SignIn>>,
     port: u16,
@@ -117,14 +108,6 @@ fn hold_sign_in(
         attempt: attempt.clone(),
     });
     Ok((port, attempt, Some(sockets)))
-}
-
-#[cfg(target_os = "linux")]
-use openhuman_rpc::loopback_peer::peer_is_current_user;
-
-#[cfg(not(target_os = "linux"))]
-fn peer_is_current_user(_local: SocketAddr, _peer: SocketAddr) -> bool {
-    true
 }
 
 #[derive(Serialize, Clone)]
@@ -336,19 +319,17 @@ pub async fn start_loopback_oauth_listener(
             arm(&attempt, state.clone(), lifetime);
             if let Some(sockets) = sockets {
                 log::info!("[loopback-oauth] holding sign-in port {bound_port}");
-                tauri::async_runtime::spawn(serve(
+                tauri::async_runtime::spawn(serve_held(
                     sockets,
                     attempt,
                     peer_is_current_user,
                     emit,
-                    Lifetime::Held,
                 ));
             }
             bound_port
         }
         Some(port) => {
             disarm_sign_in();
-            // The previous listener's task must end before its port is free.
             if let Some(done) = take_active_listener() {
                 let _ = done.await;
             }
@@ -357,22 +338,16 @@ pub async fn start_loopback_oauth_listener(
             log::info!("[loopback-oauth] listening on port {bound_port}");
 
             let attempt = AttemptSlot::default();
-            arm(&attempt, state.clone(), lifetime);
+            let deadline = arm(&attempt, state.clone(), lifetime);
             let (cancel_tx, cancel_rx) = oneshot::channel::<()>();
             let listener_id = NEXT_LISTENER_ID.fetch_add(1, Ordering::Relaxed);
             let done = tauri::async_runtime::spawn(async move {
-                let run = serve(
-                    sockets,
-                    attempt,
-                    peer_is_current_user,
-                    emit,
-                    Lifetime::OneAttempt,
-                );
+                let run = serve_callback(&sockets, &attempt, &peer_is_current_user, &emit);
                 tokio::select! {
                     _ = cancel_rx => {
                         log::debug!("[loopback-oauth] cancelled by new start or explicit stop");
                     }
-                    finished = timeout(lifetime, run) => match finished {
+                    finished = timeout_at(deadline.into(), run) => match finished {
                         Ok(()) => log::info!("[loopback-oauth] listener finished"),
                         Err(_) => log::warn!(
                             "[loopback-oauth] listener timed out after {}s",
@@ -400,23 +375,25 @@ pub async fn stop_loopback_oauth_listener() -> Result<(), String> {
     Ok(())
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Lifetime {
-    /// Keep serving after a completed callback.
-    Held,
-    /// Return after the first completed callback.
-    OneAttempt,
-}
-
-/// Answer connections on `sockets`, passing each completed callback URL to
-/// `emit`. `peer_allowed` gets the accepted connection's local and peer
-/// addresses.
-async fn serve(
+async fn serve_held(
     sockets: LoopbackSockets,
     attempt: AttemptSlot,
     peer_allowed: impl Fn(SocketAddr, SocketAddr) -> bool,
     emit: impl Fn(String),
-    lifetime: Lifetime,
+) {
+    loop {
+        serve_callback(&sockets, &attempt, &peer_allowed, &emit).await;
+    }
+}
+
+/// Answer connections on `sockets` until one completes the attempt, then pass
+/// its callback URL to `emit`. `peer_allowed` gets the accepted connection's
+/// local and peer addresses.
+async fn serve_callback(
+    sockets: &LoopbackSockets,
+    attempt: &AttemptSlot,
+    peer_allowed: &impl Fn(SocketAddr, SocketAddr) -> bool,
+    emit: &impl Fn(String),
 ) {
     let bound_port = sockets.port();
     loop {
@@ -428,6 +405,7 @@ async fn serve(
             Ok(accepted) => accepted,
             Err(err) => {
                 log::warn!("[loopback-oauth] accept failed: {err}");
+                sleep(ACCEPT_ERROR_BACKOFF).await;
                 continue;
             }
         };
@@ -461,7 +439,7 @@ async fn serve(
         }
 
         let head = String::from_utf8_lossy(&buf[..read]);
-        match take_matching(&attempt, &head, bound_port) {
+        match take_matching(attempt, &head, bound_port) {
             RequestOutcome::MethodNotAllowed => {
                 let _ = socket
                     .write_all(&http_response(
@@ -486,12 +464,8 @@ async fn serve(
                 let body = callback_body(query);
                 let _ = socket.write_all(&http_response("200 OK", body)).await;
                 let _ = socket.flush().await;
-                // Emitted even without a credential so the frontend leaves its
-                // pending state instead of waiting for the timeout.
                 emit(callback_url);
-                if lifetime == Lifetime::OneAttempt {
-                    return;
-                }
+                return;
             }
         }
     }

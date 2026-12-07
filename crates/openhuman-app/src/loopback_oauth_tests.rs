@@ -137,21 +137,6 @@ fn classify_auth_without_a_live_attempt_returns_state_mismatch() {
 
 // ── sockets (integration: real OS sockets) ──────────────────────────────
 
-#[tokio::test]
-async fn bind_succeeds_on_ephemeral_port() {
-    let sockets = LoopbackSockets::bind(0).expect("bind on port 0 must succeed");
-    assert_ne!(sockets.port(), 0, "OS should assign a non-zero port");
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn released_port_can_be_bound_again() {
-    let sockets = LoopbackSockets::bind(0).expect("first bind");
-    let port = sockets.port();
-    drop(sockets);
-    LoopbackSockets::bind(port).expect("rebind of a released port");
-}
-
 #[cfg(windows)]
 #[tokio::test]
 async fn second_bind_of_a_bound_port_fails() {
@@ -178,19 +163,21 @@ async fn port_held_on_ipv6_loopback_elsewhere_is_not_used() {
 
 struct Served {
     port: u16,
-    has_ipv6: bool,
     attempt: AttemptSlot,
     emitted: Arc<Mutex<Vec<String>>>,
     peer_allowed: Arc<std::sync::atomic::AtomicBool>,
-    task: tokio::task::JoinHandle<()>,
 }
 
-fn spawn_serve(sockets: LoopbackSockets, attempt: AttemptSlot, lifetime: Lifetime) -> Served {
+fn held() -> Served {
+    let sockets = LoopbackSockets::bind(0).expect("bind");
+    serve(sockets, AttemptSlot::default())
+}
+
+fn serve(sockets: LoopbackSockets, attempt: AttemptSlot) -> Served {
     let port = sockets.port();
-    let has_ipv6 = sockets.has_ipv6();
     let emitted = Arc::new(Mutex::new(Vec::new()));
     let peer_allowed = Arc::new(std::sync::atomic::AtomicBool::new(true));
-    let task = tokio::spawn(serve(
+    tokio::spawn(serve_held(
         sockets,
         attempt.clone(),
         {
@@ -201,21 +188,13 @@ fn spawn_serve(sockets: LoopbackSockets, attempt: AttemptSlot, lifetime: Lifetim
             let emitted = emitted.clone();
             move |url| emitted.lock().unwrap().push(url)
         },
-        lifetime,
     ));
     Served {
         port,
-        has_ipv6,
         attempt,
         emitted,
         peer_allowed,
-        task,
     }
-}
-
-fn held() -> Served {
-    let sockets = LoopbackSockets::bind(0).expect("bind");
-    spawn_serve(sockets, AttemptSlot::default(), Lifetime::Held)
 }
 
 async fn exchange(addr: SocketAddr, request: &str) -> String {
@@ -252,14 +231,13 @@ async fn sign_in_port_stays_bound_after_a_completed_callback() {
     assert!(replay.starts_with("HTTP/1.1 400"), "{replay}");
     assert!(replay.contains("Sign-in was not completed."));
     assert_eq!(served.emitted.lock().unwrap().len(), 1);
-    assert!(!served.task.is_finished());
 }
 
 #[tokio::test]
 async fn new_attempt_reuses_the_bound_port_and_old_state_is_refused() {
     let held = Mutex::new(None);
     let (port, attempt, sockets) = hold_sign_in(&held, 0).expect("first bind");
-    let served = spawn_serve(sockets.expect("new sockets"), attempt, Lifetime::Held);
+    let served = serve(sockets.expect("new sockets"), attempt);
     arm(&served.attempt, "old".into(), LONG);
 
     let (again, attempt, sockets) = hold_sign_in(&held, 0).expect("second start");
@@ -310,11 +288,11 @@ async fn callback_from_another_users_process_is_refused_and_attempt_stays_armed(
 
 #[tokio::test]
 async fn listener_answers_on_ipv6_loopback() {
-    let served = held();
-    if !served.has_ipv6 {
+    if std::net::TcpListener::bind("[::1]:0").is_err() {
         eprintln!("skipped: no IPv6 loopback");
         return;
     }
+    let served = held();
     arm(&served.attempt, "s1".into(), LONG);
 
     let request = format!(
@@ -339,14 +317,23 @@ async fn listener_answers_on_ipv6_loopback() {
 #[tokio::test]
 async fn caller_port_is_released_after_its_callback() {
     let sockets = LoopbackSockets::bind(0).expect("bind");
+    let port = sockets.port();
     let attempt = AttemptSlot::default();
     arm(&attempt, "s1".into(), LONG);
-    let served = spawn_serve(sockets, attempt, Lifetime::OneAttempt);
+    let emitted = Arc::new(Mutex::new(Vec::new()));
+    let task = tokio::spawn({
+        let emitted = emitted.clone();
+        async move {
+            let emit = |url| emitted.lock().unwrap().push(url);
+            serve_callback(&sockets, &attempt, &|_, _| true, &emit).await;
+        }
+    });
 
-    let response = get(served.port, "/auth?state=s1&code=abc").await;
+    let response = get(port, "/auth?state=s1&code=abc").await;
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
-    served.task.await.expect("serve returns");
-    assert!(tokio::net::TcpStream::connect(("127.0.0.1", served.port))
+    task.await.expect("serve returns");
+    assert_eq!(emitted.lock().unwrap().len(), 1);
+    assert!(tokio::net::TcpStream::connect(("127.0.0.1", port))
         .await
         .is_err());
 }

@@ -16,6 +16,7 @@ const ADDRESS_FAMILY_UNSUPPORTED: i32 = nix::libc::EAFNOSUPPORT;
 const ADDRESS_FAMILY_UNSUPPORTED: i32 = 10047;
 
 pub(super) struct LoopbackSockets {
+    port: u16,
     v4: TcpListener,
     /// `None` only on a host without an IPv6 loopback address.
     v6: Option<TcpListener>,
@@ -40,7 +41,13 @@ impl LoopbackSockets {
                 .map_err(|err| format!("local_addr of 127.0.0.1:{port} failed: {err}"))?
                 .port();
             match listen_v6(bound) {
-                Ok(v6) => return Ok(Self { v4, v6 }),
+                Ok(v6) => {
+                    return Ok(Self {
+                        port: bound,
+                        v4,
+                        v6,
+                    })
+                }
                 Err(err) if port == 0 && err.kind() == io::ErrorKind::AddrInUse => {
                     last_err = Some(err);
                 }
@@ -54,12 +61,7 @@ impl LoopbackSockets {
     }
 
     pub(super) fn port(&self) -> u16 {
-        self.v4.local_addr().map(|addr| addr.port()).unwrap_or(0)
-    }
-
-    #[cfg(test)]
-    pub(super) fn has_ipv6(&self) -> bool {
-        self.v6.is_some()
+        self.port
     }
 
     /// The next connection on either family.
