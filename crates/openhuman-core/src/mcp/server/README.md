@@ -13,7 +13,7 @@ TinyMCP owns MCP framing, protocol state, callbacks, and HTTP admission through 
 - Run write tools (`memory.learn`, `memory.forget`) through a dedicated write-dispatch + audit pipeline that records every attempt (success and rejection) to the MCP write-audit log.
 - Serve bundled prompt assets and TinyFlows' two bus-owned agent archetypes as MCP resources under the `openhuman://prompts/...` URI scheme. Static markdown is embedded; flow prompts are fetched with the request's scoped config.
 - Provide two transports: newline-delimited JSON-RPC over stdio, and Axum-based Streamable HTTP + SSE with session-id and protocol-version handshakes and optional bearer auth.
-- Scope a caller by the bearer it presents over HTTP: the read-only bearer (`read_only_token`) is listed and may call only tools declared `readOnlyHint: true`. `http.rs` sets the `x-openhuman-mcp-caller` request header from the matched bearer and drops any inbound copy; `handler.rs` reads it and `tools/dispatch.rs` refuses every other tool for that caller, so a tool added later is refused unless it is declared read-only.
+- Scope a caller by the bearer it presents over HTTP: the read-only bearer (`read_only_token`) may call only tools declared `readOnlyHint: true`. `http.rs` sets the `x-openhuman-mcp-caller` request header from the matched bearer and drops any inbound copy; `handler.rs` reads it and `tools/dispatch.rs` refuses every other tool for that caller, so a tool added later is refused unless it is declared read-only.
 - Capture client provenance from `initialize` `clientInfo.name` into a per-session `source_type` (e.g. `mcp:claude-desktop`) used for audit attribution.
 
 ## Session lifetime and cleanup
