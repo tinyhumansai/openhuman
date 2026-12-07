@@ -198,8 +198,9 @@
 /*
  * Copilot diff overlay (Phase 5c): while the user reviews an agent proposal on
  * the canvas, nodes the proposal ADDS get a sage ring (like a live-success
- * highlight) and nodes it REMOVES are ghosted (dimmed + dashed coral ring) so
- * the change reads diff-style before Accept/Reject. Applied via the node's
+ * highlight), nodes it REMOVES are ghosted (dimmed + dashed coral ring) and
+ * nodes it keeps but CHANGES get an amber ring, so the change reads diff-style
+ * before Accept/Reject. Applied via the node's
  * `className` alongside the validation/run rings.
  */
 .flow-canvas .react-flow__node.flow-node-added {
@@ -213,6 +214,12 @@
   outline-offset: 3px;
   border-radius: 0.85rem;
   opacity: 0.45;
+}
+
+.flow-canvas .react-flow__node.flow-node-changed {
+  outline: 2px solid rgb(var(--amber-500));
+  outline-offset: 3px;
+  border-radius: 0.85rem;
 }
 
 @keyframes flow-node-run-pulse {

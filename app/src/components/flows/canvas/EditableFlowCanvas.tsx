@@ -127,6 +127,11 @@ interface EditableFlowCanvasProps {
    */
   removedNodeIds?: ReadonlySet<string>;
   /**
+   * Node ids the copilot's pending proposal keeps but CHANGES (kind, name,
+   * config, ports) — ringed amber.
+   */
+  changedNodeIds?: ReadonlySet<string>;
+  /**
    * Force-disable Save (Phase 5c) — set while a copilot proposal is under
    * review so the ghosted preview graph can't be persisted; Accept/Reject in
    * the copilot panel is the gate instead.
@@ -216,6 +221,7 @@ function EditableFlowCanvas(
     onGraphChange,
     addedNodeIds = EMPTY_ID_SET,
     removedNodeIds = EMPTY_ID_SET,
+    changedNodeIds = EMPTY_ID_SET,
     saveDisabled = false,
     initialDirty = false,
     showPalette = true,
@@ -319,7 +325,11 @@ function EditableFlowCanvas(
   // First-run hint visibility: a near-empty canvas (≤1 node, no edges, and no
   // copilot diff preview in flight) is almost certainly a fresh scratch flow.
   const showOnboarding =
-    nodes.length <= 1 && edges.length === 0 && addedNodeIds.size === 0 && removedNodeIds.size === 0;
+    nodes.length <= 1 &&
+    edges.length === 0 &&
+    addedNodeIds.size === 0 &&
+    removedNodeIds.size === 0 &&
+    changedNodeIds.size === 0;
   const addCounter = useRef(0);
   // Id of the single selected node whose config the drawer edits (`null` when
   // zero or multiple nodes — or any edge — are selected).
@@ -391,7 +401,8 @@ function EditableFlowCanvas(
   // tag errored nodes with the `flow-node-error` class the canvas CSS rings, and
   // overlay each node's live run status (`flow-node-running`/`-success`/`-failed`).
   const hasRunOverlay = Object.keys(runProgress).length > 0;
-  const hasDiffOverlay = addedNodeIds.size > 0 || removedNodeIds.size > 0;
+  const hasDiffOverlay =
+    addedNodeIds.size > 0 || removedNodeIds.size > 0 || changedNodeIds.size > 0;
   const displayNodes = useMemo(() => {
     if (erroredIds.size === 0 && !hasRunOverlay && !hasDiffOverlay) return nodes;
     return nodes.map(n => {
@@ -399,15 +410,26 @@ function EditableFlowCanvas(
       if (erroredIds.has(n.id)) extra.push('flow-node-error');
       const runClass = FLOW_RUN_NODE_STATUS_CLASS[runProgress[n.id]];
       if (runClass) extra.push(runClass);
-      // Copilot diff overlay (Phase 5c): sage ring on added, ghost on removed.
+      // Copilot diff overlay (Phase 5c): sage ring on added, ghost on removed,
+      // amber ring on changed in place.
       if (addedNodeIds.has(n.id)) extra.push('flow-node-added');
       if (removedNodeIds.has(n.id)) extra.push('flow-node-removed');
+      if (changedNodeIds.has(n.id)) extra.push('flow-node-changed');
       if (extra.length === 0) return n;
       return { ...n, className: `${n.className ?? ''} ${extra.join(' ')}`.trim() };
     });
     // `runProgress` is a stable-enough dependency (new object only on a real
     // status change, see the hook's setState guard).
-  }, [nodes, erroredIds, runProgress, hasRunOverlay, hasDiffOverlay, addedNodeIds, removedNodeIds]);
+  }, [
+    nodes,
+    erroredIds,
+    runProgress,
+    hasRunOverlay,
+    hasDiffOverlay,
+    addedNodeIds,
+    removedNodeIds,
+    changedNodeIds,
+  ]);
 
   // Load the secret-free credential refs once for the node-config credential
   // picker (http_request / tool_call). Guarded: outside Tauri (or if the RPC
