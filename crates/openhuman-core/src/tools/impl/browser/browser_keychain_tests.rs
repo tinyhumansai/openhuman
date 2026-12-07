@@ -227,3 +227,24 @@ fn an_escaped_or_quoted_password_is_masked() {
         }
     }
 }
+
+#[test]
+fn a_percent_encoded_or_html_escaped_password_is_masked() {
+    let secret = "p&w <1>\"x'y z";
+    let forms = [
+        "p%26w%20%3C1%3E%22x%27y%20z",
+        "p%26w%20%3c1%3e%22x%27y%20z",
+        "p%26w+%3C1%3E%22x%27y+z",
+        "p&amp;w &lt;1&gt;&quot;x&#39;y z",
+        "p&amp;w &lt;1&gt;&quot;x&#x27;y z",
+        "p&amp;w &lt;1&gt;&quot;x&apos;y z",
+    ];
+    for form in forms {
+        let masked = redact(&format!("href=?pw={form}&next=1"), secret);
+        assert!(masked.contains(MASK), "{masked}");
+        assert!(!masked.contains(form), "{form} in {masked}");
+    }
+    let nested = serde_json::to_string(&forms[0]).unwrap();
+    assert!(!redact(&nested, secret).contains("%26"));
+    assert_eq!(redact("plain text", "pw"), "plain text");
+}

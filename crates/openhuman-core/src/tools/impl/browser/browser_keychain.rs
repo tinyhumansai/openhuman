@@ -171,11 +171,17 @@ pub(super) fn fill_host(
     Ok(host)
 }
 
-/// The ways `secret` can show in text: as typed, and escaped as a JSON
+/// The ways `secret` can show in text: as typed, percent-encoded (as in a
+/// URL or a form body) or HTML-escaped, and each of those escaped as a JSON
 /// string or a quoted Rust string, nested up to [`ESCAPE_DEPTH`] times;
 /// longest first, so a longer form is masked whole.
 fn shown_forms(secret: &str) -> Vec<Zeroizing<String>> {
-    let mut forms = vec![Zeroizing::new(secret.to_owned())];
+    let mut forms: Vec<Zeroizing<String>> = Vec::new();
+    for form in encoded_forms(secret) {
+        if !form.is_empty() && !forms.contains(&form) {
+            forms.push(form);
+        }
+    }
     let mut level = forms.clone();
     for _ in 0..ESCAPE_DEPTH {
         let mut next = Vec::new();
@@ -199,6 +205,29 @@ fn shown_forms(secret: &str) -> Vec<Zeroizing<String>> {
     }
     forms.sort_by_key(|form| std::cmp::Reverse(form.len()));
     forms
+}
+
+fn encoded_forms(secret: &str) -> Vec<Zeroizing<String>> {
+    let percent = urlencoding::encode(secret).into_owned();
+    let form_body: String = url::form_urlencoded::byte_serialize(secret.as_bytes()).collect();
+    let html = secret
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;");
+    let mut forms = vec![
+        secret.to_owned(),
+        percent.to_lowercase(),
+        percent,
+        form_body.to_lowercase(),
+        form_body,
+        html.replace('\'', "&#39;"),
+        html.replace('\'', "&#x27;"),
+        html.replace('\'', "&apos;"),
+        html,
+    ];
+    forms.retain(|form| !form.is_empty());
+    forms.into_iter().map(Zeroizing::new).collect()
 }
 
 fn unquoted(quoted: &str) -> &str {
