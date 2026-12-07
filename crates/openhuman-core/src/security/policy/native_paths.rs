@@ -3,7 +3,7 @@
 //! Only async I/O validators migrate here. Synchronous lexical helpers remain
 //! host preflights; they cannot grant I/O permission in place of native validation.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tinysecurity_bus::{
     PathAccess, PathErrorCategory, PathPolicy, PathReservation, PathReservedPrefix,
@@ -117,7 +117,32 @@ impl SecurityPolicy {
             let _ = (scope, parent);
             Err("TinySecurity is not built into this host".to_owned())
         };
-        project_native_result(path, result)
+        let resolved = project_native_result(path, result)?;
+        if self.is_account_config(&resolved).await {
+            log::debug!("[security][path] account config file refused");
+            return Err(policy_denied(path));
+        }
+        Ok(resolved)
+    }
+
+    /// Whether `resolved` is the account config file beside `workspace_dir`,
+    /// compared lexically and through both canonical forms.
+    async fn is_account_config(&self, resolved: &Path) -> bool {
+        let Some(account_dir) = self.workspace_dir.parent() else {
+            return false;
+        };
+        let config = account_dir.join(ACCOUNT_CONFIG_FILE);
+        if resolved == config {
+            return true;
+        }
+        let canonical_config = match tokio::fs::canonicalize(account_dir).await {
+            Ok(dir) => dir.join(ACCOUNT_CONFIG_FILE),
+            Err(_) => return false,
+        };
+        resolved == canonical_config
+            || tokio::fs::canonicalize(resolved)
+                .await
+                .is_ok_and(|target| target == canonical_config)
     }
 }
 
@@ -176,6 +201,13 @@ fn is_strict_descendant(path: &std::path::Path, root: &std::path::Path) -> bool 
     inside(root) || std::fs::canonicalize(root).is_ok_and(|canonical| inside(&canonical))
 }
 
+fn policy_denied(path: &str) -> String {
+    format!(
+        "{POLICY_BLOCKED_MARKER} Path not allowed by security policy: {path}. Do not retry this \
+         path; use an allowed location (the workspace or a granted folder)."
+    )
+}
+
 /// Project stable native categories into the existing host tool error contract.
 fn project_native_result(
     path: &str,
@@ -187,10 +219,9 @@ fn project_native_result(
             "{POLICY_BLOCKED_MARKER} TinySecurity returned an invalid resolved path"
         )),
         Ok(PathValidationResult::Denied { category }) => match category {
-            PathErrorCategory::Protected | PathErrorCategory::PolicyDenied => Err(format!(
-                "{POLICY_BLOCKED_MARKER} Path not allowed by security policy: {path}. Do not \
-                 retry this path; use an allowed location (the workspace or a granted folder)."
-            )),
+            PathErrorCategory::Protected | PathErrorCategory::PolicyDenied => {
+                Err(policy_denied(path))
+            }
             PathErrorCategory::Resolution => Err(format!("Failed to resolve path '{path}'")),
             PathErrorCategory::InvalidPath => Err(format!("Invalid path: {path}")),
         },
