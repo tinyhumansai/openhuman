@@ -43,10 +43,13 @@ impl OpenHumanSessionHost {
 }
 
 impl OpenHumanSessionHost {
-    /// The policy this session's tools were built with. A host built without
-    /// the definition registry has none recorded; it gets one from the same
-    /// settings, so the tier still binds.
+    /// The policy this session's tools were built with, so the gate's answers
+    /// reach the tools. A host with none recorded uses its hosted base's, or
+    /// one rebuilt from the same settings, so the tier still binds.
     fn live_security_policy(&self) -> Arc<crate::security::SecurityPolicy> {
+        if let Some(policy) = &self.tools_security_policy {
+            return Arc::clone(policy);
+        }
         match &self.hosted_base {
             Some(base) => Arc::clone(&base.security_policy),
             None => policy_from_settings(self.runtime_config.as_deref()),

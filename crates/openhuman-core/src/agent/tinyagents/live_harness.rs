@@ -135,8 +135,9 @@ pub(crate) fn assemble_live_tool_harness(
         .map(|enforcement| enforcement.session.clone());
     if let Some(enforcement) = tool_policy {
         harness.push_tool_middleware(Arc::new(
-            // The gate applies the session's ceiling already.
-            middleware::tool_policy::ToolPolicyMiddleware::new_without_session_ceiling(
+            // Beside the gate's tool-name check, this middleware checks each
+            // call's own permission level and the tool `use_skill` names.
+            middleware::tool_policy::ToolPolicyMiddleware::new(
                 enforcement.policy,
                 enforcement.session,
                 tool_sets.clone(),
