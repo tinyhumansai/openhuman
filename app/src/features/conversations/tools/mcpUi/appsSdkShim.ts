@@ -117,9 +117,10 @@ export const APPS_SDK_SHIM_SOURCE = `(function () {
   }, function () {});
 })();`;
 
-/** `html` with `markup` placed at its very start, after a leading doctype (past any leading whitespace or comments) if there is one. */
+/** `html` with `markup` placed at its very start, after a leading doctype (past any leading whitespace, comments or XML prolog) if there is one. */
 export function prependToDocument(html: string, markup: string): string {
-  const doctype = /^(?:\s|<!--[\s\S]*?-->)*<!doctype(?:"[^"]*"|'[^']*'|[^>"'])*>/i.exec(html);
+  const doctype =
+    /^(?:\s|<!--[\s\S]*?-->|<\?[\s\S]*?\?>)*<!doctype(?:"[^"]*"|'[^']*'|[^>"'])*>/i.exec(html);
   const at = doctype ? doctype[0].length : 0;
   return html.slice(0, at) + markup + html.slice(at);
 }

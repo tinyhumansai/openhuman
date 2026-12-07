@@ -17,6 +17,9 @@ describe('injectScript', () => {
     expect(injectScript('<!-- c -->\n<!doctype html><p>hi</p>', 'A')).toBe(
       '<!-- c -->\n<!doctype html><script>A</script><p>hi</p>'
     );
+    expect(injectScript('<?xml version="1.0"?>\n<!doctype html><p>hi</p>', 'A')).toBe(
+      '<?xml version="1.0"?>\n<!doctype html><script>A</script><p>hi</p>'
+    );
     expect(injectScript('<!-- c --><p>hi</p>', 'A')).toBe('<script>A</script><!-- c --><p>hi</p>');
   });
 
