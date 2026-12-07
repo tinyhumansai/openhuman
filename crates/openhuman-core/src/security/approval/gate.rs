@@ -53,6 +53,7 @@ use super::engine::{
     CallOrigin, CheckInput, Checked, Choice, Delivery, EngineError, Posture, PromptSurface,
     SharedEngine, Variant,
 };
+use super::gate_arguments::{fit_arguments, object_arguments};
 use super::types::{
     ApprovalDecision, ApprovalSourceContext, ExecutionOutcome, GateOutcome, PendingApproval,
 };
