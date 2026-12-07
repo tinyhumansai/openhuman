@@ -151,33 +151,21 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
     () => proposal.completedFlowId ?? null
   );
 
-  // A revision of a saved flow is reviewed against that flow: it is loaded
-  // once, and Save waits for it so the user confirms a comparison they saw.
   const revisedFlowId = !savedFlowId && !completedFlowId ? (proposal.flowId ?? null) : null;
-  const [revised, setRevised] = useState<{ status: 'loading' | 'ready' | 'error'; flow?: Flow }>({
-    status: 'loading',
-  });
-  const [revisedLoadAttempt, setRevisedLoadAttempt] = useState(0);
+  const [savedFlow, setSavedFlow] = useState<Flow | null>(null);
   useEffect(() => {
     if (!revisedFlowId) return;
     let cancelled = false;
     getFlow(revisedFlowId)
       .then(flow => {
-        if (!cancelled) setRevised({ status: 'ready', flow });
+        if (!cancelled) setSavedFlow(flow);
       })
-      .catch(e => {
-        log('revision review: could not load flow %s: %o', revisedFlowId, e);
-        if (!cancelled) setRevised({ status: 'error' });
-      });
+      .catch(e => log('could not load flow %s for comparison: %o', revisedFlowId, e));
     return () => {
       cancelled = true;
     };
-  }, [revisedFlowId, revisedLoadAttempt]);
-  const retryRevisedLoad = () => {
-    setRevised({ status: 'loading' });
-    setRevisedLoadAttempt(n => n + 1);
-  };
-  const awaitingRevisedFlow = revisedFlowId !== null && revised.status !== 'ready';
+  }, [revisedFlowId]);
+  const awaitingSavedFlow = revisedFlowId !== null && savedFlow === null;
 
   /**
    * When this proposal was rehydrated from a persisted thread message (the
@@ -515,31 +503,12 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
                 </p>
               )}
 
-              {revisedFlowId && (
+              {savedFlow && (
                 <div className="mt-2 max-h-80 overflow-y-auto">
-                  {revised.status === 'ready' && revised.flow ? (
-                    <WorkflowProposalDiff
-                      current={revised.flow.graph as WorkflowGraph}
-                      proposed={proposal.graph as WorkflowGraph}
-                      policyChange={{
-                        before: revised.flow.require_approval,
-                        after: proposal.requireApproval,
-                      }}
-                    />
-                  ) : revised.status === 'error' ? (
-                    <p className="flex flex-wrap items-center gap-2 text-xs text-coral-600 dark:text-coral-400">
-                      {t('flows.copilot.diff.loadError')}
-                      <Button
-                        variant="tertiary"
-                        size="sm"
-                        data-analytics-id="workflow-proposal-diff-retry"
-                        onClick={retryRevisedLoad}>
-                        {t('common.retry')}
-                      </Button>
-                    </p>
-                  ) : (
-                    <p className="text-xs text-content-faint">{t('flows.copilot.diff.loading')}</p>
-                  )}
+                  <WorkflowProposalDiff
+                    current={savedFlow.graph as WorkflowGraph}
+                    proposed={proposal.graph as WorkflowGraph}
+                  />
                 </div>
               )}
 
@@ -553,7 +522,7 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
                   size="sm"
                   data-analytics-id="workflow-proposal-save"
                   onClick={() => void save()}
-                  disabled={saving || awaitingRevisedFlow}>
+                  disabled={saving || awaitingSavedFlow}>
                   {saving ? t('chat.flowProposal.saving') : t('chat.flowProposal.save')}
                 </Button>
                 <Button
