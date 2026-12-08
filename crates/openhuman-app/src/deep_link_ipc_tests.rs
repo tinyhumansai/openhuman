@@ -223,14 +223,6 @@ fn listener_with_full_backlog(path: &Path) -> (std::os::fd::OwnedFd, Vec<UnixStr
     (listener, pending)
 }
 
-fn within_one_second<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
-    let (done, result) = std::sync::mpsc::channel();
-    std::thread::spawn(move || done.send(work()));
-    result
-        .recv_timeout(Duration::from_secs(1))
-        .expect("call did not return within one second")
-}
-
 #[test]
 fn forwarding_to_a_socket_that_is_not_accepting_returns_without_waiting() {
     let tmp = tempfile::TempDir::new().unwrap();
@@ -238,12 +230,31 @@ fn forwarding_to_a_socket_that_is_not_accepting_returns_without_waiting() {
     let _busy = listener_with_full_backlog(&sock_path);
     let urls = vec!["openhuman://auth?token=test".to_string()];
 
-    let result = within_one_second({
-        let sock_path = sock_path.clone();
-        move || try_forward_urls(&urls, &sock_path)
-    });
+    let result = try_forward_urls_with(&urls, &sock_path, nix::unistd::getuid().as_raw(), 3, || {});
 
-    assert!(matches!(result, ForwardResult::NoPrimary));
+    assert!(matches!(result, ForwardResult::PrimaryBusy));
+}
+
+#[test]
+fn forwarding_retries_until_the_primary_accepts() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let sock_path = tmp.path().join("recovering-deeplink.sock");
+    let (listener, _pending) = listener_with_full_backlog(&sock_path);
+    let listener = UnixListener::from(listener);
+    let urls = vec![
+        "openhuman://auth?token=one".to_string(),
+        "openhuman://auth?token=two".to_string(),
+    ];
+    let mut waits = 0;
+
+    let result =
+        try_forward_urls_with(&urls, &sock_path, nix::unistd::getuid().as_raw(), 3, || {
+            waits += 1;
+            listener.accept().unwrap();
+        });
+
+    assert!(matches!(result, ForwardResult::Forwarded));
+    assert_eq!(waits, 1);
 }
 
 #[test]
@@ -253,10 +264,7 @@ fn our_own_socket_that_is_not_accepting_is_left_in_place() {
     let _busy = listener_with_full_backlog(&sock_path);
     let me = nix::unistd::getuid().as_raw();
 
-    let guard = within_one_second({
-        let sock_path = sock_path.clone();
-        move || bind_and_listen_as(sock_path, me)
-    });
+    let guard = bind_and_listen_as(sock_path.clone(), me);
 
     assert!(guard.is_none());
     assert!(sock_path.exists());
