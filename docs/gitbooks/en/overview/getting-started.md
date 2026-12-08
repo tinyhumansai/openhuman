@@ -33,6 +33,8 @@ curl -fsSL https://raw.githubusercontent.com/tinyhumansai/openhuman/main/scripts
 irm https://raw.githubusercontent.com/tinyhumansai/openhuman/main/scripts/install.ps1 | iex
 ```
 
+On a shared network (a VPN, a campus network) GitHub's API may refuse the release lookup for a while. The installer then reads the release from its `latest.json`, which skips the SHA256 check the API provides. Set `GITHUB_TOKEN` first to keep using the API.
+
 A Homebrew cask also exists, but it can lag the latest release. Open the app once it is installed.
 
 ## 2. Sign in
