@@ -69,6 +69,9 @@ pub(crate) enum ForwardResult {
     Forwarded,
     /// Deep-link URL found in argv but no primary socket is listening.
     NoPrimary,
+    /// A primary owns the socket but its accept queue stayed full through
+    /// every connect attempt, so nothing was forwarded.
+    PrimaryBusy,
     /// The primary accepted the connection, but forwarding was not confirmed.
     /// The caller must not exit because the deep-link may have been lost.
     ForwardFailed,
@@ -145,14 +148,47 @@ fn connect_nonblocking(path: &Path) -> std::io::Result<UnixStream> {
     Ok(stream)
 }
 
+const CONNECT_ATTEMPTS: u32 = 10;
+const CONNECT_RETRY_DELAY: Duration = Duration::from_millis(100);
+
+fn connect_with_retry(
+    path: &Path,
+    attempts: u32,
+    mut wait: impl FnMut(),
+) -> std::io::Result<UnixStream> {
+    let mut result = connect_nonblocking(path);
+    for _ in 1..attempts {
+        match &result {
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                wait();
+                result = connect_nonblocking(path);
+            }
+            _ => break,
+        }
+    }
+    result
+}
+
 fn try_forward_urls_as(urls: &[String], path: &Path, uid: u32) -> ForwardResult {
+    try_forward_urls_with(urls, path, uid, CONNECT_ATTEMPTS, || {
+        std::thread::sleep(CONNECT_RETRY_DELAY)
+    })
+}
+
+fn try_forward_urls_with(
+    urls: &[String],
+    path: &Path,
+    uid: u32,
+    attempts: u32,
+    wait: impl FnMut(),
+) -> ForwardResult {
     log::info!(
         "[deep-link-ipc] secondary: found {} deep-link URL(s), trying socket at {}",
         urls.len(),
         path.display()
     );
 
-    match connect_nonblocking(path) {
+    match connect_with_retry(path, attempts, wait) {
         Ok(mut stream) => {
             // Only our own primary may receive `openhuman://auth?token=…`.
             if peer_uid(&stream) != Some(uid) {
@@ -172,6 +208,14 @@ fn try_forward_urls_as(urls: &[String], path: &Path, uid: u32) -> ForwardResult 
                 );
             }
             result
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            log::warn!(
+                "[deep-link-ipc] secondary: primary at {} is not accepting connections; \
+                 deep links not forwarded",
+                path.display()
+            );
+            ForwardResult::PrimaryBusy
         }
         Err(e) => {
             log::info!(
