@@ -361,6 +361,14 @@ pub(super) fn build_session_fingerprint(
     }
 }
 
+fn with_built_tool_scope(
+    mut fingerprint: SessionCacheFingerprint,
+    agent: &OpenHumanSessionHost,
+) -> SessionCacheFingerprint {
+    fingerprint.tool_scope_signature = agent.tool_scope_signature().to_owned();
+    fingerprint
+}
+
 /// How `checkout_session_agent` treats the thread's cached entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CheckoutPolicy {
@@ -483,22 +491,7 @@ pub(crate) async fn checkout_session_agent(
                 thread_id,
                 target_agent_id
             );
-            (
-                build_session_agent(
-                    ctx,
-                    config,
-                    client_id,
-                    thread_id,
-                    &target_agent_id,
-                    model_override,
-                    temperature,
-                )
-                .await?,
-                fingerprint,
-            )
-        }
-        None => (
-            build_session_agent(
+            let agent = build_session_agent(
                 ctx,
                 config,
                 client_id,
@@ -507,9 +500,24 @@ pub(crate) async fn checkout_session_agent(
                 model_override,
                 temperature,
             )
-            .await?,
-            fingerprint,
-        ),
+            .await?;
+            let fingerprint = with_built_tool_scope(fingerprint, &agent);
+            (agent, fingerprint)
+        }
+        None => {
+            let agent = build_session_agent(
+                ctx,
+                config,
+                client_id,
+                thread_id,
+                &target_agent_id,
+                model_override,
+                temperature,
+            )
+            .await?;
+            let fingerprint = with_built_tool_scope(fingerprint, &agent);
+            (agent, fingerprint)
+        }
     };
 
     // Every checkout re-arms the reply language from this turn's locale: a

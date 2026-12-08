@@ -425,6 +425,7 @@ impl OpenHumanSessionHost {
             builder = builder.tool_policy(policy);
         }
         let mut agent = builder.build()?;
+        agent.tool_scope_signature = tool_selection.signature();
         let connected_integrations_initialized = prewarmed_integrations.is_some();
         agent.connected_integrations = prewarmed_integrations.unwrap_or_default();
         agent.connected_integrations_initialized = connected_integrations_initialized;

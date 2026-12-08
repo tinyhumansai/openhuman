@@ -305,6 +305,8 @@ pub struct OpenHumanSessionHost {
     /// separate from event identity: CLI and worker event sessions are not
     /// necessarily user conversation threads.
     pub(super) thread_id: Option<String>,
+    /// Signature of the saved tool selection this session's tools were filtered by.
+    pub(super) tool_scope_signature: String,
     /// Human-readable agent definition name (e.g. `"main"`,
     /// `"task_manager_agent"`). Used as the `{agent}` component in session
     /// transcript paths: `sessions/DDMMYYYY/{agent}_{index}.md`.
