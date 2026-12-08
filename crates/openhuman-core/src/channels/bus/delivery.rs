@@ -265,20 +265,64 @@ impl Drop for NativeProgressiveReply {
         let handle = self.handle.clone();
         let hosted = self.hosted.take();
         runtime.spawn(async move {
-            let close = object.call_confidential::<ProgressiveResult>(
-                methods::EXECUTE_PROGRESSIVE,
-                (ProgressiveCommand::Close { handle },),
-            );
-            match tokio::time::timeout(std::time::Duration::from_secs(5), close).await {
-                Ok(Ok(ProgressiveResult::Closed)) => {}
-                Ok(Ok(_)) => crate::modules::report::malformed_reply("tinychannels"),
-                Ok(Err(_)) | Err(_) => {
-                    tracing::debug!("[channels] native progressive cleanup did not complete")
+            let closed = close_until_closed(CLOSE_ATTEMPTS, CLOSE_RETRY_DELAY, || {
+                let object = object.clone();
+                let handle = handle.clone();
+                async move {
+                    let close = object.call_confidential::<ProgressiveResult>(
+                        methods::EXECUTE_PROGRESSIVE,
+                        (ProgressiveCommand::Close { handle },),
+                    );
+                    match tokio::time::timeout(CLOSE_TIMEOUT, close).await {
+                        Ok(Ok(ProgressiveResult::Closed)) => CloseAttempt::Closed,
+                        Ok(Ok(_)) => {
+                            crate::modules::report::malformed_reply("tinychannels");
+                            CloseAttempt::Refused
+                        }
+                        Ok(Err(_)) | Err(_) => CloseAttempt::Pending,
+                    }
                 }
+            })
+            .await;
+            if !closed {
+                tracing::debug!("[channels] native progressive cleanup did not complete");
             }
             drop(hosted);
         });
     }
+}
+
+const CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+const CLOSE_RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(500);
+const CLOSE_ATTEMPTS: usize = 12;
+
+enum CloseAttempt {
+    Closed,
+    Pending,
+    Refused,
+}
+
+/// Repeat a close until the module reports the output closed, so the host
+/// slot it holds is released only once the module's cleanup has finished.
+/// Returns whether the module confirmed the close.
+async fn close_until_closed<F, Fut>(
+    attempts: usize,
+    delay: std::time::Duration,
+    mut close: F,
+) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = CloseAttempt>,
+{
+    for attempt in 0..attempts {
+        match close().await {
+            CloseAttempt::Closed => return true,
+            CloseAttempt::Refused => return false,
+            CloseAttempt::Pending if attempt + 1 < attempts => tokio::time::sleep(delay).await,
+            CloseAttempt::Pending => {}
+        }
+    }
+    false
 }
 
 impl ModuleProgressiveReply {
