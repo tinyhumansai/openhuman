@@ -108,6 +108,27 @@ describe('startLoopbackOauthListener', () => {
     );
   });
 
+  test('accepts a callback whose query carries a literal question mark', async () => {
+    mockInvoke.mockResolvedValueOnce({
+      redirectUri: 'http://127.0.0.1:53824/auth',
+      state: 'state-2',
+    });
+    let registered: ((event: { payload: { url: string } }) => void) | null = null;
+    mockListen.mockImplementation((_event, handler) => {
+      registered = handler;
+      return Promise.resolve(() => {});
+    });
+
+    const handle = await startLoopbackOauthListener();
+    const callbackPromise = handle!.awaitCallback();
+    await Promise.resolve();
+    registered!({ payload: { url: 'http://127.0.0.1:53824/auth?code=a?b&state=state-2' } });
+
+    await expect(callbackPromise).resolves.toBe(
+      'http://127.0.0.1:53824/auth?code=a?b&state=state-2'
+    );
+  });
+
   test('cancel calls stop_loopback_oauth_listener', async () => {
     mockInvoke
       .mockResolvedValueOnce({ redirectUri: 'http://127.0.0.1:53824/auth', state: 's' })
