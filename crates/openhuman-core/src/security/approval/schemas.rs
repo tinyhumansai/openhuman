@@ -12,6 +12,7 @@ use crate::core::all::{
 };
 use crate::core::{ControllerSchema, FieldSchema, TypeSchema};
 
+use super::gate::ApprovalGate;
 use super::rpc as approval_rpc;
 use super::types::ApprovalDecision;
 
@@ -394,6 +395,24 @@ fn run_preauthorize_flow(
         let outcome = approval_rpc::approval_preauthorize_flow(flow_id.trim(), tool_names)
             .await
             .map_err(|e| e.to_string())?;
+        if let Some(expected_version) = expected_version.as_deref() {
+            if let Err(conflict) =
+                approval_rpc::ensure_flow_at_version(&ctx, flow_id.trim(), expected_version).await
+            {
+                if let Some(gate) = ApprovalGate::try_global() {
+                    if let Err(error) =
+                        gate.delete_flow_trust(flow_id.trim(), Some(&outcome.value.granted))
+                    {
+                        tracing::warn!(
+                            flow_id = flow_id.trim(),
+                            %error,
+                            "[rpc:approval_preauthorize_flow] could not withdraw grants after a flow change"
+                        );
+                    }
+                }
+                return Err(conflict.to_string());
+            }
+        }
         to_json(outcome)
     })
 }
