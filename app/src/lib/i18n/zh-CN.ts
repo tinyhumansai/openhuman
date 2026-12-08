@@ -2186,6 +2186,8 @@ const messages: TranslationMap = {
     '该工作流在您审阅后已被修改，因此未批准或启用任何内容。请重新审阅。',
   'flows.enableApproval.changedAfterApproval':
     '该工作流在您的批准保存后已被修改，因此未启用。请重新审阅。',
+  'flows.enableApproval.changedAfterSave':
+    '你保存后，其他人更改了此工作流。请加载当前版本进行查看。',
   'flows.enableApproval.blockedHint': '已被您的代理访问设置阻止。',
   'flows.enableApproval.dynamicHint': '在工作流运行时决定；如有需要会再询问您。',
   'flows.enableApproval.agentHint': '此 AI 步骤可能会为其自身操作另行请求许可。',

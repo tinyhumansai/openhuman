@@ -2339,6 +2339,8 @@ const messages: TranslationMap = {
     'Alur kerja ini berubah setelah Anda meninjaunya, jadi tidak ada yang disetujui atau diaktifkan. Tinjau lagi.',
   'flows.enableApproval.changedAfterApproval':
     'Alur kerja ini berubah setelah persetujuan Anda disimpan, jadi tidak diaktifkan. Tinjau lagi.',
+  'flows.enableApproval.changedAfterSave':
+    'Orang lain mengubah alur kerja ini setelah Anda menyimpannya. Muat versi terbaru untuk meninjaunya.',
   'flows.enableApproval.blockedHint': 'Diblokir oleh pengaturan akses agen Anda.',
   'flows.enableApproval.dynamicHint':
     'Ditentukan saat alur kerja berjalan; akan bertanya jika diperlukan.',

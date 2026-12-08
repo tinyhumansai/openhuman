@@ -2350,6 +2350,8 @@ const messages: TranslationMap = {
     'Ten przepływ pracy zmienił się po Twoim przeglądzie, więc nic nie zostało zatwierdzone ani włączone. Przejrzyj go ponownie.',
   'flows.enableApproval.changedAfterApproval':
     'Ten przepływ pracy zmienił się po zapisaniu Twoich zatwierdzeń, więc nie został włączony. Przejrzyj go ponownie.',
+  'flows.enableApproval.changedAfterSave':
+    'Ktoś inny zmienił ten przepływ pracy po jego zapisaniu. Wczytaj bieżącą wersję, aby go sprawdzić.',
   'flows.enableApproval.blockedHint': 'Zablokowane przez ustawienia dostępu agenta.',
   'flows.enableApproval.dynamicHint':
     'Ustalane podczas działania przepływu; w razie potrzeby zapyta.',

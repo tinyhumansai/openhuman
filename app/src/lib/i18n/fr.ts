@@ -2370,6 +2370,8 @@ const messages: TranslationMap = {
     "Ce workflow a été modifié après votre vérification, donc rien n'a été approuvé ni activé. Vérifiez-le à nouveau.",
   'flows.enableApproval.changedAfterApproval':
     "Ce workflow a été modifié après l'enregistrement de vos approbations, donc il n'a pas été activé. Vérifiez-le à nouveau.",
+  'flows.enableApproval.changedAfterSave':
+    "Quelqu'un d'autre a modifié ce workflow après votre enregistrement. Chargez la version actuelle pour la vérifier.",
   'flows.enableApproval.blockedHint': 'Bloqué par vos paramètres d’accès de l’agent.',
   'flows.enableApproval.dynamicHint':
     'Déterminé pendant l’exécution ; il vous demandera si nécessaire.',

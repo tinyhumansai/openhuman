@@ -2430,6 +2430,8 @@ const messages: TranslationMap = {
     'Bu iş akışı siz inceledikten sonra değişti, bu yüzden hiçbir şey onaylanmadı veya açılmadı. Yeniden inceleyin.',
   'flows.enableApproval.changedAfterApproval':
     'Bu iş akışı onaylarınız kaydedildikten sonra değişti, bu yüzden açılmadı. Yeniden inceleyin.',
+  'flows.enableApproval.changedAfterSave':
+    'Siz kaydettikten sonra başka biri bu iş akışını değiştirdi. İncelemek için güncel sürümü yükleyin.',
   'flows.enableApproval.blockedHint': 'Ajan erişim ayarlarınız tarafından engellendi.',
   'flows.enableApproval.dynamicHint': 'İş akışı çalışırken seçilir; gerekirse size sorulur.',
   'flows.enableApproval.agentHint':
