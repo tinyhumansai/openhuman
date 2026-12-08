@@ -138,6 +138,14 @@ pub async fn sync_one(config: &Config, source: &MemorySourceConfig) -> Result<u6
 }
 
 async fn run(config: &Config, source: &MemorySourceConfig) -> std::result::Result<u64, SyncError> {
+    run_capped(config, source, None).await
+}
+
+async fn run_capped(
+    config: &Config,
+    source: &MemorySourceConfig,
+    remote_cap: Option<u32>,
+) -> std::result::Result<u64, SyncError> {
     let bound = engine::resolve(config)
         .await
         .engine()
@@ -149,12 +157,11 @@ async fn run(config: &Config, source: &MemorySourceConfig) -> std::result::Resul
         anchor = %anchor.display(),
         "[memory:sources] reading source"
     );
-    let collected = module::read_source(
-        &registered(source),
-        &anchor,
-        &crate::modules::memory_converter::converter(config),
-    )
-    .await?;
+    let converter = crate::modules::memory_converter::converter(config);
+    let collected = match remote_cap {
+        None => module::read_source(&registered(source), &anchor, &converter).await?,
+        Some(cap) => read_capped(source, &anchor, &converter, cap).await?,
+    };
     let layout = super::layout_of_source(config, source);
     place_and_store(
         config,
@@ -164,6 +171,22 @@ async fn run(config: &Config, source: &MemorySourceConfig) -> std::result::Resul
         &layout,
     )
     .await
+}
+
+/// Reads `source` with the issue and pull-request listings capped at `cap`.
+async fn read_capped(
+    source: &MemorySourceConfig,
+    anchor: &std::path::Path,
+    converter: &dyn tinymemory_integrations::documents::DocumentConverter,
+    cap: u32,
+) -> std::result::Result<tinymemory_integrations::sources::Collected, SyncError> {
+    let mut entry = module::entry_for(&registered(source))?;
+    entry.max_issues = Some(cap);
+    entry.max_prs = Some(cap);
+    let reader = tinymemory_integrations::sources::readers::reader_for_request(&entry.kind);
+    tinymemory_integrations::sources::collect_items(reader.as_ref(), &entry, anchor, converter)
+        .await
+        .map_err(|error| SyncError::Read(error.to_string()))
 }
 
 /// Where a reader keeps its files and resolves relative targets: the agent's

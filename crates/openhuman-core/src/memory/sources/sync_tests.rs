@@ -496,7 +496,7 @@ async fn github_sync_keeps_its_clone_in_the_memory_state_dir() {
         schedule_mins: None,
         namespace: None,
     };
-    run(&config, &source).await.unwrap();
+    run_capped(&config, &source, Some(0)).await.unwrap();
 
     let commits = stored(
         &engine,
