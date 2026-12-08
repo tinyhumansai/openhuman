@@ -200,6 +200,30 @@ Assert-Equal '1.2.3' $fromTaggedManifest.tag 'strips a leading v from the manife
 $fromBadManifest = Get-OpenHumanWindowsAssetFromManifest -Manifest ([pscustomobject]@{ version = '<html>' }) -Repo 'tinyhumansai/openhuman'
 Assert-True ($null -eq $fromBadManifest) 'null when the manifest has no usable version'
 
+Write-Host "`n== Get-OpenHumanInstalledExecutableCandidates (#8819) ==" -ForegroundColor Cyan
+$originalProgramFiles = $env:ProgramFiles
+$originalProgramW6432 = $env:ProgramW6432
+$originalLocalAppData = $env:LOCALAPPDATA
+try {
+  $env:LOCALAPPDATA = 'C:\Users\t\AppData\Local'
+  # 32-bit PowerShell on 64-bit Windows: ProgramFiles is the x86 folder.
+  $env:ProgramFiles = 'C:\Program Files (x86)'
+  $env:ProgramW6432 = 'C:\Program Files'
+  $candidates = @(Get-OpenHumanInstalledExecutableCandidates -AssetName 'OpenHuman_0.64.15_x64_en-US.msi')
+  Assert-Equal 'C:\Program Files\OpenHuman\OpenHuman.exe' $candidates[0] 'a WoW64 host looks for the x64 MSI in the native Program Files'
+  Assert-Equal 'C:\Users\t\AppData\Local\Programs\OpenHuman\OpenHuman.exe' $candidates[1] 'then the per-user folder'
+  $exeCandidates = @(Get-OpenHumanInstalledExecutableCandidates -AssetName 'OpenHuman_0.64.15_x64-setup.exe')
+  Assert-Equal 'C:\Users\t\AppData\Local\Programs\OpenHuman\OpenHuman.exe' $exeCandidates[0] 'the setup exe looks per-user first'
+  # 32-bit Windows has no ProgramW6432.
+  $env:ProgramW6432 = $null
+  $env:ProgramFiles = 'C:\Program Files'
+  Assert-Equal 'C:\Program Files\OpenHuman\OpenHuman.exe' (@(Get-OpenHumanInstalledExecutableCandidates -AssetName 'x.msi'))[0] 'falls back to ProgramFiles without ProgramW6432'
+} finally {
+  $env:ProgramFiles = $originalProgramFiles
+  $env:ProgramW6432 = $originalProgramW6432
+  $env:LOCALAPPDATA = $originalLocalAppData
+}
+
 Write-Host "`n== Get-OpenHumanGitHubApiHeaders (#8819) ==" -ForegroundColor Cyan
 $originalToken = $env:GITHUB_TOKEN
 $originalGhToken = $env:GH_TOKEN
@@ -221,9 +245,12 @@ Write-Host "`n== Release lookup falls back to latest.json (#8819) ==" -Foregroun
 $originalArch = $env:PROCESSOR_ARCHITECTURE
 $originalWow = $env:PROCESSOR_ARCHITEW6432
 $originalOs = $env:OS
+$originalTemp = $env:TEMP
 $originalElevated = ${function:Test-OpenHumanWindowsProcessElevated}
 try {
   $env:OS = 'Windows_NT'
+  # The dry run names its download under TEMP, which Linux runners do not set.
+  $env:TEMP = [IO.Path]::GetTempPath()
   $env:PROCESSOR_ARCHITECTURE = 'x86'
   $env:PROCESSOR_ARCHITEW6432 = 'AMD64'
   # The dry run asks for elevation; the CI runner is not Windows.
@@ -241,6 +268,7 @@ try {
 } finally {
   Remove-Item Function:\Invoke-RestMethod -ErrorAction SilentlyContinue
   ${function:Test-OpenHumanWindowsProcessElevated} = $originalElevated
+  $env:TEMP = $originalTemp
   $env:PROCESSOR_ARCHITECTURE = $originalArch
   $env:PROCESSOR_ARCHITEW6432 = $originalWow
   $env:OS = $originalOs

@@ -278,6 +278,29 @@ function Get-OpenHumanWindowsArchitecture {
   return "$arch".ToLowerInvariant()
 }
 
+function Get-OpenHumanInstalledExecutableCandidates {
+  <#
+  .SYNOPSIS
+    Where the installer looks for OpenHuman.exe once it is installed, most
+    likely first for the installer type.
+  .DESCRIPTION
+    The x64 MSI installs under the native Program Files. In 32-bit PowerShell
+    on 64-bit Windows, ProgramFiles points at "Program Files (x86)"; the native
+    folder is in ProgramW6432 there (and in 64-bit processes too).
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$AssetName
+  )
+  $programFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+  $perMachine = "$programFiles\OpenHuman\OpenHuman.exe"
+  $perUser = "$env:LOCALAPPDATA\Programs\OpenHuman\OpenHuman.exe"
+  if ($AssetName -like '*.msi') {
+    return @($perMachine, $perUser)
+  }
+  return @($perUser, $perMachine)
+}
+
 function Get-OpenHumanGitHubApiHeaders {
   <#
   .SYNOPSIS
@@ -487,11 +510,7 @@ Examples:
   # install keeps it, for the msiexec log command above.
   Remove-Item -LiteralPath $tmpFile -Force -ErrorAction SilentlyContinue
 
-  $expectedPaths = if ($assetName -like '*.msi') {
-    @("$env:ProgramFiles\OpenHuman\OpenHuman.exe", "$env:LOCALAPPDATA\Programs\OpenHuman\OpenHuman.exe")
-  } else {
-    @("$env:LOCALAPPDATA\Programs\OpenHuman\OpenHuman.exe", "$env:ProgramFiles\OpenHuman\OpenHuman.exe")
-  }
+  $expectedPaths = Get-OpenHumanInstalledExecutableCandidates -AssetName $assetName
   $launchPath = $expectedPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
 
   Write-Output ""
