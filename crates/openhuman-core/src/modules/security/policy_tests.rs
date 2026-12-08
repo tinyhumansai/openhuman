@@ -467,6 +467,30 @@ fn file_keyring_selections_use_an_encrypted_store_beside_the_host_keyring() {
     }
 }
 
+/// The module opens each folder of its store path without following
+/// symlinks, so it must be given the workspace's real path.
+#[cfg(unix)]
+#[test]
+fn file_keyring_directory_resolves_a_symlinked_workspace_to_its_real_path() {
+    let root = tempfile::tempdir().unwrap();
+    let real = root.path().canonicalize().unwrap().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let linked = root.path().join("linked");
+    std::os::unix::fs::symlink(&real, &linked).unwrap();
+
+    assert_eq!(
+        module_keyring_backend(Some("file"), &linked.join("workspace")),
+        Some(tinysecurity_bus::KeyringBackend2::EncryptedFile {
+            directory: real
+                .join("workspace")
+                .join("keyring")
+                .join("tinysecurity")
+                .display()
+                .to_string(),
+        })
+    );
+}
+
 #[test]
 fn os_unset_and_unknown_keyring_selections_stay_on_the_os_store() {
     let workspace = keyring_workspace();
