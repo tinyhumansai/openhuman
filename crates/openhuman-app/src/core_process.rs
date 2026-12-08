@@ -180,6 +180,7 @@ impl CoreProcessHandle {
         };
 
         let shutdown_token = self.fresh_shutdown_token().await;
+        let startup_cancelled = shutdown_token.clone();
         let (ready_tx, mut ready_rx) =
             tokio::sync::oneshot::channel::<openhuman_rpc::host::EmbeddedReadySignal>();
         std::env::set_var("OPENHUMAN_TAURI_VERSION", env!("CARGO_PKG_VERSION"));
@@ -235,6 +236,10 @@ impl CoreProcessHandle {
             if let Ok(ready_signal) = ready_rx.try_recv() {
                 self.apply_embedded_ready_signal(ready_signal);
                 return Ok(());
+            }
+            if startup_cancelled.is_cancelled() {
+                self.abort_task(" on shutdown during startup", true).await;
+                return Err("core start ended by a shutdown before the core became ready".into());
             }
             let mut guard = self.task.lock().await;
             let Some(task) = guard.as_ref() else {
