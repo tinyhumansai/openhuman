@@ -444,7 +444,7 @@ fn encrypted_store_beside_host_keyring(
     workspace: &std::path::Path,
 ) -> tinysecurity_bus::KeyringBackend2 {
     tinysecurity_bus::KeyringBackend2::EncryptedFile {
-        directory: workspace
+        directory: crate::config::ops::canonical_prefix(workspace)
             .join("keyring")
             .join("tinysecurity")
             .display()

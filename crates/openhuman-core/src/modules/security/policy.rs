@@ -142,7 +142,9 @@ pub(crate) fn module_keyring_backend(
                 );
                 return None;
             }
-            let directory = workspace_dir.join("keyring").join("tinysecurity");
+            let directory = crate::config::ops::canonical_prefix(workspace_dir)
+                .join("keyring")
+                .join("tinysecurity");
             log::debug!(
                 "[security] module keyring backend=encrypted_file dir={}",
                 directory.display()
