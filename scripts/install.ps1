@@ -507,8 +507,18 @@ Examples:
     throw "Unsupported Windows installer type: $assetName"
   }
   # Installed: the ~100 MB download is not needed in %TEMP% any more. A failed
-  # install keeps it, for the msiexec log command above.
-  Remove-Item -LiteralPath $tmpFile -Force -ErrorAction SilentlyContinue
+  # install keeps it, for the msiexec log command above. msiexec can hold the
+  # file for a moment after it exits, so retry briefly, then say where it stays.
+  $removed = $false
+  for ($try = 1; $try -le 3 -and -not $removed; $try++) {
+    try {
+      Remove-Item -LiteralPath $tmpFile -Force -ErrorAction Stop
+      $removed = $true
+    } catch {
+      if ($try -lt 3) { Start-Sleep -Seconds 1 }
+      else { Write-WarnMsg "[install] cleanup: could not remove the installer download, it stays at $tmpFile ($($_.Exception.Message))" }
+    }
+  }
 
   $expectedPaths = Get-OpenHumanInstalledExecutableCandidates -AssetName $assetName
   $launchPath = $expectedPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
