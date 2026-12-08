@@ -252,8 +252,22 @@ fn an_overlapping_start_waits_for_the_core_to_become_ready() {
             let handle = handle.clone();
             async move { handle.ensure_running().await }
         });
-        while handle.task.lock().await.is_none() {
-            tokio::task::yield_now().await;
+        let installed = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while handle.task.lock().await.is_none() {
+                if first.is_finished() {
+                    return;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+        assert!(installed.is_ok(), "no core task was installed within 10s");
+        if handle.task.lock().await.is_none() {
+            let error = first
+                .await
+                .expect("join")
+                .expect_err("a start that installs no task must fail");
+            panic!("the first start ended before installing a task: {error}");
         }
 
         handle.ensure_running().await.expect("overlapping start");
@@ -264,6 +278,43 @@ fn an_overlapping_start_waits_for_the_core_to_become_ready() {
         );
         first.await.expect("join").expect("first start");
         handle.shutdown().await;
+        handle.send_terminate_signal().await;
+    });
+}
+
+#[test]
+fn shutdown_during_startup_ends_the_start_without_waiting_for_readiness() {
+    let _env_lock = env_lock();
+    let _unset = EnvGuard::unset("OPENHUMAN_CORE_REUSE_EXISTING");
+    let _workspace = test_workspace();
+    let rt = core_test_runtime();
+    rt.block_on(async {
+        let probe = std::net::TcpListener::bind("127.0.0.1:0").expect("bind probe");
+        let port = probe.local_addr().expect("addr").port();
+        drop(probe);
+        let handle = CoreProcessHandle::new(port);
+        let first = tokio::spawn({
+            let handle = handle.clone();
+            async move { handle.ensure_running().await }
+        });
+        let installed = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            while handle.task.lock().await.is_none() && !first.is_finished() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+        assert!(installed.is_ok(), "no core task was installed within 10s");
+
+        handle.shutdown().await;
+
+        let started = first.await.expect("join");
+        if let Err(error) = started {
+            assert!(
+                error.contains("shutdown"),
+                "unexpected start error: {error}"
+            );
+        }
+        assert!(handle.task.lock().await.is_none());
         handle.send_terminate_signal().await;
     });
 }
