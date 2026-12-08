@@ -54,7 +54,7 @@ import {
   ToggleGroupItem,
   ToggleGroupRoot,
 } from '../components/ui';
-import { useFlowPreauthorization } from '../hooks/useFlowPreauthorization';
+import { FlowChangedError, useFlowPreauthorization } from '../hooks/useFlowPreauthorization';
 import { asFlowCanvasDraftState } from '../lib/flows/canvasDraft';
 import {
   normalizeWorkflowGraphForDirtyCheck,
@@ -67,6 +67,7 @@ import {
   createFlow,
   type Flow,
   getFlow,
+  parseFlowVersionConflict,
   runFlowDetached,
   updateFlow,
 } from '../services/api/flowsApi';
@@ -185,6 +186,13 @@ type LoadState =
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
+}
+
+function flowErrorReason(err: unknown): string {
+  if (err instanceof FlowChangedError || parseFlowVersionConflict(err) !== null) {
+    return 'flow_changed';
+  }
+  return err instanceof Error ? err.name : typeof err;
 }
 
 /**
@@ -337,6 +345,7 @@ function FlowEditor({
   initialPrefillSeed = null,
   onPrefillSeedConsumed,
   locationKey,
+  onReloadFlow,
 }: {
   editorFlow: EditorFlow;
   initialCopilotSeed?: CopilotRepairSeed | null;
@@ -358,6 +367,8 @@ function FlowEditor({
    * once-per-mount auto-fire guard (`repairSentRef`) to actually fire again.
    */
   locationKey: string;
+  /** Re-fetch the saved flow and rebuild the editor from it. */
+  onReloadFlow?: () => void;
 }) {
   const { t } = useT();
   const navigate = useNavigate();
@@ -396,6 +407,7 @@ function FlowEditor({
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
+  const [changedAfterSave, setChangedAfterSave] = useState(false);
 
   const { flowId, graph, requireApproval } = editorFlow;
   // Draft (unsaved) canvases have no persisted id yet; Save creates the flow
@@ -742,7 +754,11 @@ function FlowEditor({
           // navigate, or `isDraft` stays true and a Save retry would call
           // `createFlow` again, duplicating the flow (same guard as
           // `handleAcceptProposal`'s enable arm).
-          log('save: pre-authorization check failed id=%s err=%o', result.flowId, err);
+          log(
+            'save: pre-authorization check failed id=%s reason=%s',
+            result.flowId,
+            flowErrorReason(err)
+          );
         }
         if (cardShown) {
           log('save: preauth card shown id=%s — deferring draft navigation', result.flowId);
@@ -754,9 +770,14 @@ function FlowEditor({
       } else {
         preauth
           .checkAfterSave(result.flowId, result.flowEnabled, result.savedVersion)
-          .catch(err =>
-            log('save: pre-authorization check failed id=%s err=%o', result.flowId, err)
-          );
+          .catch(err => {
+            log(
+              'save: pre-authorization check failed id=%s reason=%s',
+              result.flowId,
+              flowErrorReason(err)
+            );
+            if (err instanceof FlowChangedError) setChangedAfterSave(true);
+          });
       }
     },
     [handleSave, preauth, navigate]
@@ -920,9 +941,9 @@ function FlowEditor({
             // for retry, preserving the pre-existing behavior.
             if (!wasDraft) throw enableErr;
             log(
-              'copilot proposal accepted: enable failed on draft; flow saved-but-disabled id=%s err=%o',
+              'copilot proposal accepted: enable failed on draft; flow saved-but-disabled id=%s reason=%s',
               savedFlowId,
-              enableErr
+              flowErrorReason(enableErr)
             );
           }
         }
@@ -940,7 +961,7 @@ function FlowEditor({
           }
         }
       } catch (err) {
-        log('copilot proposal accepted: save/enable failed err=%o', err);
+        log('copilot proposal accepted: save/enable failed reason=%s', flowErrorReason(err));
         // Rethrow: the draft above is already applied unconditionally, so no
         // data is lost by rethrowing. This lets the caller — the copilot
         // panel's own `accept`/`acceptAndEnable` handler — see the failure
@@ -1317,6 +1338,31 @@ function FlowEditor({
               onViewportChange={handleViewportChange}
             />
 
+            {changedAfterSave && (
+              <div className="pointer-events-none absolute left-3 right-3 top-14 z-20 flex justify-center">
+                <Alert
+                  variant="destructive"
+                  density="compact"
+                  data-testid="flow-canvas-changed-after-save"
+                  className="pointer-events-auto w-full max-w-md items-start gap-2">
+                  <AlertDescription className="flex-1">
+                    {t('flows.enableApproval.changedAfterSave')}
+                  </AlertDescription>
+                  {onReloadFlow && (
+                    <Button
+                      type="button"
+                      variant="tertiary"
+                      size="xs"
+                      onClick={onReloadFlow}
+                      data-testid="flow-canvas-changed-after-save-reload"
+                      className="shrink-0">
+                      {t('common.reload')}
+                    </Button>
+                  )}
+                </Alert>
+              </div>
+            )}
+
             {runError && (
               // top-14 (not top-3) so this never overlaps the canvas's own
               // top-right undo/redo controls, which sit at top-3; max-w-md
@@ -1634,6 +1680,7 @@ export default function FlowCanvasPage() {
         initialPrefillSeed={prefillSeed}
         onPrefillSeedConsumed={clearPrefillSeed}
         locationKey={location.key}
+        onReloadFlow={() => setLoadAttempt(n => n + 1)}
       />
     );
   }

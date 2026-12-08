@@ -28,6 +28,11 @@ const validateFlow = vi.hoisted(() => vi.fn());
 const listFlowConnections = vi.hoisted(() => vi.fn());
 const runFlowDetached = vi.hoisted(() => vi.fn());
 const setFlowEnabled = vi.hoisted(() => vi.fn());
+const getApprovalManifest = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(() =>
+    Promise.reject(new Error('manifest unavailable'))
+  )
+);
 // Backs the projected `FlowRunsSidebar` (real, not stubbed): now that the Back
 // button + run history live in the shell's sidebar region (`SidebarContent`),
 // every `renderEditor` mounts a `SidebarSlotProvider`/`SidebarSlotOutlet`, so
@@ -35,7 +40,8 @@ const setFlowEnabled = vi.hoisted(() => vi.fn());
 // block, not just the side-panel-switching tests. Default to an empty list so
 // `useFlowRunsQuery`/`useFlowRunsLiveRefresh` always see a real array.
 const listFlowRuns = vi.hoisted(() => vi.fn<(flowId: string) => Promise<FlowRun[]>>());
-vi.mock('../../services/api/flowsApi', () => ({
+vi.mock('../../services/api/flowsApi', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../services/api/flowsApi')>()),
   getFlow,
   updateFlow,
   createFlow,
@@ -43,6 +49,7 @@ vi.mock('../../services/api/flowsApi', () => ({
   listFlowConnections,
   runFlowDetached,
   setFlowEnabled,
+  getApprovalManifest,
   listFlowRuns,
 }));
 // Default to an empty list (see the doc comment above) — overridden per test
@@ -423,6 +430,31 @@ describe('FlowCanvasPage', () => {
       'agent',
       'trigger',
     ]);
+  });
+
+  it('tells the user when another save landed before the approval check, and reloads on request', async () => {
+    getFlow.mockResolvedValue(makeFlow());
+    updateFlow.mockResolvedValue(makeFlow({ updated_at: '2026-01-02T00:00:00Z' }));
+    getApprovalManifest.mockResolvedValueOnce({
+      version: '2026-01-03T00:00:00Z',
+      gate_installed: true,
+      entries: [],
+      missing: [],
+    });
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('flow-canvas-legend-toggle'));
+    fireEvent.click(screen.getByTestId('flow-palette-item-agent'));
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    fireEvent.click(screen.getByTestId('flow-action-confirm-accept'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('flow-canvas-changed-after-save')).toBeInTheDocument()
+    );
+    getFlow.mockClear();
+    fireEvent.click(screen.getByTestId('flow-canvas-changed-after-save-reload'));
+    await waitFor(() => expect(getFlow).toHaveBeenCalledTimes(1));
   });
 
   // Issue B21: `flows_update` re-validates/normalizes the graph server-side
