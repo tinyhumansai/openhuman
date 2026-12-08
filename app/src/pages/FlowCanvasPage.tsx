@@ -1426,6 +1426,8 @@ function FlowEditor({
                     key={initialCopilotSeed ? `copilot-repair-${locationKey}` : 'copilot'}
                     graph={preview?.base ?? draftGraph}
                     flowId={flowId}
+                    flowName={name}
+                    flowRequireApproval={requireApproval}
                     onProposal={handleProposal}
                     onAccept={handleAcceptProposal}
                     onReject={handleRejectProposal}

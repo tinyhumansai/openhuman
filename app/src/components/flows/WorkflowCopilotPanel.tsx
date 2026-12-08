@@ -82,6 +82,9 @@ interface Props {
    * revise turns so the agent can `run_workflow` it to test — with confirmation.
    */
   flowId?: string | null;
+  /** The saved flow's name and approval setting, compared against a proposal's. */
+  flowName?: string;
+  flowRequireApproval?: boolean;
   /**
    * Fires when the agent returns a fresh proposal, so the host can enter its
    * diff-preview overlay. The host computes/holds the preview; this panel only
@@ -167,6 +170,8 @@ interface Props {
 export default function WorkflowCopilotPanel({
   graph,
   flowId = null,
+  flowName,
+  flowRequireApproval,
   onProposal,
   onAccept,
   onReject,
@@ -537,7 +542,12 @@ export default function WorkflowCopilotPanel({
           <p className="mt-1 text-[11px] text-content-muted">{t('flows.copilot.previewHint')}</p>
 
           <div className="mt-2 max-h-80 overflow-y-auto">
-            <WorkflowProposalDiff current={graph} proposed={proposal.graph as WorkflowGraph} />
+            <WorkflowProposalDiff
+              current={graph}
+              proposed={proposal.graph as WorkflowGraph}
+              currentMeta={{ name: flowName, requireApproval: flowRequireApproval }}
+              proposedMeta={{ name: proposal.name, requireApproval: proposal.requireApproval }}
+            />
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
