@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+import debug from 'debug';
 
 import { E2E_RESTART_APP_AS_RELOAD } from './config';
 import { isTauri } from './tauriCommands/common';
@@ -26,6 +27,7 @@ import { isTauri } from './tauriCommands/common';
 // completed". 5 minutes comfortably covers an interactive sign-in.
 const DEFAULT_TIMEOUT_SECS = 300;
 const CALLBACK_EVENT = 'loopback-oauth-callback';
+const log = debug('loopback-oauth');
 
 export interface LoopbackHandle {
   /** Fully qualified redirect URI to give to the backend, state already appended. */
@@ -138,7 +140,10 @@ export const startLoopbackOauthListener = async (
 
       listen<CallbackPayload>(CALLBACK_EVENT, event => {
         if (done) return;
-        if (callbackState(event.payload.url) !== result.state) return;
+        if (callbackState(event.payload.url) !== result.state) {
+          log('callback discarded: state mismatch generation=%d', generation);
+          return;
+        }
         teardown();
         resolve(event.payload.url);
       })
