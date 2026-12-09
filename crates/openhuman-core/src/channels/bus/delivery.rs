@@ -119,13 +119,14 @@ impl NativeProgressiveReply {
     }
 
     pub(crate) async fn open_hosted(
+        ctx: &crate::core::runtime::DispatchCtx,
         hosted: crate::channels::providers::relay::hosted_runtime::HostedTurn,
         channel: tinychannels_bus::channel::ChannelRef,
         conversation: tinychannels_bus::channel::ConversationRef,
         turn_id: String,
         lifetime: std::time::Duration,
     ) -> anyhow::Result<Self> {
-        tokio::spawn(Self::open_hosted_output(
+        ctx.spawn(Self::open_hosted_output(
             hosted,
             channel,
             conversation,

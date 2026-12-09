@@ -102,6 +102,7 @@ impl NativeProgressiveTarget {
                     .ok_or_else(|| anyhow::anyhow!("hosted relay has no account scope"))?;
                 let hosted = runtimes.acquire(client.clone(), account, callback).await?;
                 NativeProgressiveReply::open_hosted(
+                    ctx,
                     hosted,
                     self.channel.clone(),
                     self.conversation.clone(),
