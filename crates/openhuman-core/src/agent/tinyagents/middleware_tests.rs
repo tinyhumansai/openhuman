@@ -5,7 +5,6 @@ use super::tool_output::{
 use crate::agent::tinyagents::middleware::repeated_failure::RepeatedToolFailureMiddleware;
 use crate::agent::tinyagents::middleware::tool_outcome_capture::ToolOutcomeCaptureMiddleware;
 use crate::agent::tinyagents::middleware::tool_output::ToolOutputMiddleware;
-use crate::security::approval::approval_tool_name;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;

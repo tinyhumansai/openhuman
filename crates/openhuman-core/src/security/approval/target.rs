@@ -40,7 +40,7 @@ pub(crate) fn is_grantable(identity: &str) -> bool {
 
 /// `composio_execute` and `mcp_registry_tool_call` each carry many actions
 /// under one tool name, so their identity names the action itself.
-pub(crate) fn approval_tool_name<'a>(tool_name: &'a str, args: &'a Value) -> Cow<'a, str> {
+fn approval_tool_name<'a>(tool_name: &'a str, args: &'a Value) -> Cow<'a, str> {
     match tool_name {
         COMPOSIO_EXECUTE_TOOL => match trimmed(args, "tool") {
             Some(slug) => Cow::Owned(format!("{COMPOSIO_EXECUTE_TOOL}:{slug}")),

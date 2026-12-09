@@ -420,9 +420,9 @@ impl OpenHumanSecurityGate {
             call_id = ?call.call_id.as_ref().map(|c| c.as_str()),
             "[tinyagents::host::security] parking tool call on the approval gate"
         );
-        // The audited entry point returns the id that lets the executor close
-        // the audit row later *without* raising a second approval card. See
-        // mismatch (2).
+        // `intercept_audited`, not `intercept`: the returned id is what lets the
+        // executor close the audit row later *without* raising a second
+        // approval card. See mismatch (2).
         let (outcome, request_id) = gate
             .intercept_audited_for_call(
                 &self.approval,

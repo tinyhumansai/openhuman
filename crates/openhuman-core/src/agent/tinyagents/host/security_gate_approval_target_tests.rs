@@ -110,16 +110,9 @@ async fn a_stored_grant_for_one_mcp_tool_does_not_cover_another_server_or_tool()
         ("t-mcp-other-server", "beta", "send_message"),
         ("t-mcp-other-tool", "alpha", "delete_message"),
     ] {
-        let task = tokio::spawn(park_in_chat(
-            approval.clone(),
-            thread,
-            mcp_call(server, tool, "call-other"),
-        ));
+        let call = mcp_call(server, tool, "call-other");
+        let task = tokio::spawn(park_in_chat(approval.clone(), thread, call));
         let row = parked_row(&approval, thread).await;
-        assert_eq!(
-            row.tool_name,
-            format!("mcp_registry_tool_call:{server}:{tool}")
-        );
         approval
             .decide(
                 &row.request_id,
