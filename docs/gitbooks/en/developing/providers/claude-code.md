@@ -83,12 +83,7 @@ The default, `acceptEdits`, limits Claude Code to file reads and edits under `pr
 
 ### Read-only turns
 
-The CLI runs its own tools, outside the harness tool gate, so the provider is built for the limits of the turn that asked for it. A channel turn whose channel resolves below `write` in `agent.channel_permissions` (the cap a host agent applies to an outside sender, or an operator's own `readonly` / `none` entry) is read-only. For such a turn:
-
-- the provider is not built and the turn fails with `this provider cannot serve a read-only turn`;
-- the MCP endpoint handed to a subprocess route for a read-only turn carries the read-only bearer, which calls only tools declared `readOnlyHint: true` (see [Tool surface](#tool-surface-exposed-to-the-cli)).
-
-A profile that grants the channel `write` or above, and every desktop, CLI and automation turn, keeps the posture described above.
+The CLI runs its own tools, outside the harness tool gate. A channel turn whose channel resolves below `write` in `agent.channel_permissions` (the cap a host agent applies to an outside sender, or an operator's own `readonly` / `none` entry) is read-only, and the provider is not built for it: the turn fails with `this provider cannot serve a read-only turn`. A profile that grants the channel `write` or above, and every desktop, CLI and automation turn, keeps the posture described above.
 
 ## Auth resolution order
 
@@ -106,8 +101,6 @@ The CLI sees these tools as `mcp__openhuman__<name>`, served over the loopback H
 - `memory.recall`, `memory.fetch`, `memory.list`, `memory.learn`, `memory.forget`
 - `agent.list_subagents`, `agent.run_subagent` (write, flagged `destructiveHint` as the MCP spec requires)
 - `searxng_search`
-
-The loopback endpoint accepts two bearers. The full one reaches every tool above. The read-only one reaches only the tools declared `readOnlyHint: true`: `agent.run_subagent`, `memory.learn` and `memory.forget` are not callable with it.
 
 The MCP server enforces `SecurityPolicy::ToolOperation` checks. `agent.run_subagent`, `memory.learn` and `memory.forget` write. The rest are read-only. The CLI's own `tool_use` blocks (its internal Read, Bash and similar calls) never reach OpenHuman as harness tool calls, because the CLI has already run them by the time they appear in the stream. `event_mapper.rs` only strips their argument JSON from the visible text.
 
