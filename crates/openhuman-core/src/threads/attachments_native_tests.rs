@@ -83,7 +83,7 @@ async fn staged_native_image_is_readable_only_with_a_current_grant() {
         &source(MediaKind::Image),
         "pic.png",
         "image/png",
-        b"png-bytes",
+        b"\x89PNG\r\n\x1a\npng-bytes",
     )
     .await;
     let id = opaque(&part);
@@ -91,7 +91,7 @@ async fn staged_native_image_is_readable_only_with_a_current_grant() {
     let (bytes, mime, path) = read(&f, &id, std::slice::from_ref(&part), false)
         .await
         .unwrap();
-    assert_eq!(bytes, b"png-bytes");
+    assert_eq!(bytes, b"\x89PNG\r\n\x1a\npng-bytes");
     assert_eq!(mime, "image/png");
     assert!(!path.is_empty());
 
@@ -131,7 +131,7 @@ async fn committed_native_attachment_stays_readable_for_history_only_when_allowe
         &source(MediaKind::Image),
         "pic.png",
         "image/png",
-        b"history-bytes",
+        b"\x89PNG\r\n\x1a\nhistory-bytes",
     )
     .await;
     let id = opaque(&part);
@@ -161,7 +161,7 @@ async fn committed_native_attachment_stays_readable_for_history_only_when_allowe
         "{denied}"
     );
     let (bytes, _, _) = read(&f, &id, &[], true).await.unwrap();
-    assert_eq!(bytes, b"history-bytes");
+    assert_eq!(bytes, b"\x89PNG\r\n\x1a\nhistory-bytes");
 }
 
 #[tokio::test]

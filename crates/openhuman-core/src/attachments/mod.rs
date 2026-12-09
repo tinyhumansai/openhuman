@@ -293,6 +293,31 @@ fn filename(name: &str) -> String {
     }
 }
 
+/// The MIME type an upload is recorded with. An image type is kept only when
+/// the bytes carry a supported image signature.
+pub(crate) fn stored_mime(mime: &str, bytes: &[u8]) -> String {
+    if !mime.starts_with("image/") {
+        return mime.into();
+    }
+    tinyagents_harness::multimodal::mime::image_mime_from_magic(bytes)
+        .unwrap_or("application/octet-stream")
+        .into()
+}
+
+/// Refuse a turn's attachments when a configured limit is zero or exceeded.
+pub(crate) fn check_counts(config: &Config, images: usize, files: usize) -> anyhow::Result<()> {
+    let (max_images, _) = config.multimodal.effective_limits();
+    let (max_files, _, _) = config.multimodal_files.effective_limits();
+    if images > max_images
+        || files > max_files
+        || (images > 0 && config.multimodal.max_images == 0)
+        || (images + files > 0 && config.multimodal_files.max_files == 0)
+    {
+        anyhow::bail!("attachment count exceeds configured limit");
+    }
+    Ok(())
+}
+
 async fn save(
     config: &Config,
     thread: &str,
@@ -301,6 +326,7 @@ async fn save(
     bytes: &[u8],
     scope: &AttachmentAccessScope,
 ) -> anyhow::Result<Attachment> {
+    let mime = stored_mime(mime, bytes);
     let root = action_root(config, scope);
     // Validate the complete prospective destination before creating even the
     // workspace root. This checks existing symlink ancestors as well as the
@@ -373,7 +399,7 @@ async fn save(
         } else {
             name.into()
         },
-        mime: mime.into(),
+        mime,
         size_bytes: bytes.len(),
     })
 }
@@ -414,14 +440,9 @@ pub(crate) async fn stage(
     if scope.external_channel && (!images.is_empty() || !files.is_empty()) {
         anyhow::bail!("local attachment reads are disabled for external channel input");
     }
-    let (max_images, image_mb) = config.multimodal.effective_limits();
+    check_counts(config, images.len(), files.len())?;
+    let (_, image_mb) = config.multimodal.effective_limits();
     let (max_files, file_mb, max_text) = config.multimodal_files.effective_limits();
-    if images.len() > max_images
-        || files.len() > max_files
-        || (config.multimodal_files.max_files == 0 && (!files.is_empty() || !images.is_empty()))
-    {
-        anyhow::bail!("attachment count exceeds configured limit");
-    }
     let client = fetch_client();
     let mut out = String::new();
     let mut rest = message;
@@ -478,7 +499,7 @@ pub(crate) async fn stage(
             UnknownMimePolicy::Accept,
         )
         .await?;
-        if image && !resolved.mime.starts_with("image/") {
+        if image && !stored_mime(&resolved.mime, &resolved.bytes).starts_with("image/") {
             anyhow::bail!("image attachment does not contain a supported image type");
         }
         let attachment = save(
