@@ -163,6 +163,27 @@ pub(crate) async fn prepare_native_transfer(
     Ok(quote)
 }
 
+/// The prepared quote an approval prompt describes, when the running service
+/// still holds it. Never starts the service.
+pub(crate) async fn prepared_quote(
+    quote_id: &str,
+) -> Option<tinywallet_bus::wire::PreparedTransaction> {
+    live_quote(&native_wallet_service().lock().await, quote_id, now_ms())
+}
+
+fn live_quote(
+    active: &Option<NativeWalletService>,
+    quote_id: &str,
+    now: u64,
+) -> Option<tinywallet_bus::wire::PreparedTransaction> {
+    active
+        .as_ref()?
+        .prepared_quotes
+        .get(quote_id)
+        .filter(|quote| quote.expires_at_ms > now)
+        .cloned()
+}
+
 /// Execute one explicitly confirmed native quote. The host retrieves only the
 /// matching account secret and delivers it over the attested confidential bus
 /// call; the module owns quote validation, approval facts, signing and broadcast.
