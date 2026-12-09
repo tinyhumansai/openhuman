@@ -295,11 +295,10 @@ impl OpenHumanTurnPrelude {
     /// Called before the tool-surface lock is taken to keep lock order stable.
     #[cfg(feature = "mcp")]
     pub(super) fn collect_mcp_search_tools(&self) -> Vec<Box<dyn tinytools::Tool>> {
-        if !self
-            .definition
-            .as_ref()
-            .is_some_and(|definition| definition.extensions.searches_connected_mcp)
-        {
+        if !self.definition.as_ref().is_some_and(|definition| {
+            definition.extensions.searches_connected_mcp
+                && definition.sandbox_mode != tinyagents_definition::SandboxMode::ReadOnly
+        }) {
             tracing::trace!(
                 agent = %self.agent_definition_id,
                 "[mcp] agent does not search connected MCP tools"
@@ -332,13 +331,29 @@ impl OpenHumanTurnPrelude {
         let Some(config) = self.runtime_config.as_deref() else {
             return Vec::new();
         };
-        let presentations = self
+        let mut presentations = self
             .mutable
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .mcp_tools
             .configured
             .clone();
+        // A session without a target definition keeps every configured tool;
+        // a definition takes only what its belt admits.
+        if let Some(definition) = self.definition.as_ref() {
+            presentations.retain(|presentation| {
+                crate::agent_registry::host_definition::admits_configured_mcp_tool(
+                    definition,
+                    &presentation.name,
+                    presentation.deferred,
+                )
+            });
+        }
+        tracing::trace!(
+            agent = %self.agent_definition_id,
+            admitted = presentations.len(),
+            "[mcp] configured MCP tools admitted by the agent's belt"
+        );
         crate::mcp::server_tools::configured_server_tools_from_presentations(config, presentations)
     }
 

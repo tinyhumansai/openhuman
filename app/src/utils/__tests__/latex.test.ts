@@ -67,6 +67,11 @@ describe('normalizeLatexDelimiters', () => {
     expect(out).toContain('$b_3$');
     expect(out).not.toContain('undefined');
   });
+
+  it('keeps private-use placeholder characters already in the text as literal text', () => {
+    const input = 'before \uE0000\uE001 after `code` and \\(a\\)';
+    expect(normalizeLatexDelimiters(input)).toBe('before \uE0000\uE001 after `code` and $a$');
+  });
 });
 
 describe('hasLatexContent', () => {

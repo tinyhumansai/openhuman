@@ -178,3 +178,122 @@ fn users_still_cannot_mint_channel_threads() {
     assert!(relayed.starts_with("channel:"), "{relayed}");
     assert!(validate_user_thread_id(&relayed).is_err());
 }
+
+/// Every alias the local-runtime source accepts for `kind`. The match has no
+/// wildcard: a runtime kind added upstream stops this test compiling until
+/// its aliases are listed here.
+fn local_runtime_aliases(
+    kind: tinyinference_local::profile::LocalProviderKind,
+) -> &'static [&'static str] {
+    use tinyinference_local::profile::LocalProviderKind::*;
+    match kind {
+        Ollama => &["ollama"],
+        LmStudio => &["lmstudio", "lm-studio", "lm_studio"],
+        Mlx => &["mlx", "mlx-server", "mlx_lm"],
+        Omlx => &["omlx", "omlx-server"],
+        LocalOpenai => &[
+            "local-openai",
+            "local_openai",
+            "custom-openai",
+            "custom_openai",
+            "llamacpp",
+            "llama.cpp",
+            "vllm",
+        ],
+    }
+}
+
+/// Whether a parsed route runs on this host. No wildcard: a route kind added
+/// upstream must be placed on one side before this test compiles.
+fn route_runs_on_host(kind: &tinyinference_providers::route::RouteKind) -> bool {
+    use tinyinference_providers::route::RouteKind;
+    match kind {
+        RouteKind::Local(_) | RouteKind::ClaudeCode | RouteKind::ClaudeAgentSdk => true,
+        RouteKind::Managed | RouteKind::Cloud { .. } | RouteKind::Sentinel => false,
+    }
+}
+
+#[test]
+fn a_profile_chat_model_stays_on_the_operator_providers() {
+    use tinyinference_local::profile::LocalProviderKind;
+    let other_scopes = [
+        (false, Scope::None),
+        (false, Scope::Operator),
+        (false, Scope::User),
+        (true, Scope::None),
+        (true, Scope::Operator),
+    ];
+    let mut host_run = vec![
+        crate::inference::provider::factory::CLAUDE_AGENT_SDK_PROVIDER.to_string(),
+        // Bare `openai` names the generic local runtime; `openai:<model>` is a
+        // cloud slug and stays open below.
+        "openai".to_string(),
+    ];
+    for kind in [
+        LocalProviderKind::Ollama,
+        LocalProviderKind::LmStudio,
+        LocalProviderKind::Mlx,
+        LocalProviderKind::Omlx,
+        LocalProviderKind::LocalOpenai,
+    ] {
+        assert!(
+            local_runtime_aliases(kind).contains(&kind.as_str()),
+            "{kind:?}"
+        );
+        for alias in local_runtime_aliases(kind) {
+            assert_eq!(
+                LocalProviderKind::from_str_loose(alias),
+                Some(kind),
+                "{alias}"
+            );
+            host_run.push((*alias).to_string());
+            host_run.push(format!("{alias}:some-model"));
+            host_run.push(format!(" {}:some-model ", alias.to_ascii_uppercase()));
+        }
+    }
+    let routes = [
+        "openhuman:some-model",
+        "cloud:some-model",
+        "claude-code:sonnet",
+        "claude_agent_sdk:sonnet",
+        "claude-agent-sdk:sonnet",
+        "openai:gpt-4o",
+        "openrouter:some-model",
+        "ollama:llama3",
+    ];
+    let mut open = vec![
+        "gpt-4o".to_string(),
+        "openrouter/anthropic/claude-sonnet-4".to_string(),
+        "openrouter/meta-llama/llama-3:free".to_string(),
+        "hint:coding".to_string(),
+    ];
+    for route in routes {
+        let kind = tinyinference_providers::route::ProviderRoute::parse(route)
+            .unwrap()
+            .kind();
+        if route_runs_on_host(&kind) {
+            host_run.push(route.to_string());
+        } else {
+            open.push(route.to_string());
+        }
+    }
+
+    for model in &host_run {
+        assert!(
+            !model_choice_allowed_in(true, Scope::User, model),
+            "a user's chat must not pick {model:?}"
+        );
+        for (saas, scope) in other_scopes {
+            assert!(
+                model_choice_allowed_in(saas, scope, model),
+                "{model:?} stays open for saas={saas} scope={scope:?}"
+            );
+        }
+    }
+    for model in &open {
+        assert!(
+            model_choice_allowed_in(true, Scope::User, model),
+            "a user's chat keeps {model:?}"
+        );
+    }
+}

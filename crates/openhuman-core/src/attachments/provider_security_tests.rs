@@ -224,3 +224,44 @@ async fn oversized_local_file_marker_fails_before_primary_or_materialization() {
     assert_eq!(primary.0.load(Ordering::SeqCst), 0);
     assert!(!uploads.join("legacy-media").exists());
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stored_upload_is_read_only_at_its_own_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("acting");
+    let upload = root.join("uploads/thread/id/note.txt");
+    tokio::fs::create_dir_all(upload.parent().unwrap())
+        .await
+        .unwrap();
+    tokio::fs::write(&upload, b"stored").await.unwrap();
+    let other = temp.path().join("other.txt");
+    tokio::fs::write(&other, b"other").await.unwrap();
+    let mut config = Config::default();
+    config.action_dir = root.clone();
+    config.workspace_dir = temp.path().join("internal");
+    let model = AttachmentModel {
+        config: Arc::new(config),
+        core: None,
+        fallback_cache: std::sync::Mutex::new(Default::default()),
+        controls: None,
+    };
+    let scope = AttachmentAccessScope::default();
+    let reference = "uploads/thread/id/note.txt";
+    assert_eq!(
+        model
+            .read(reference, InputModality::Document, &scope)
+            .await
+            .unwrap(),
+        b"stored"
+    );
+
+    tokio::fs::remove_file(&upload).await.unwrap();
+    std::os::unix::fs::symlink(&other, &upload).unwrap();
+    let read = model.read(reference, InputModality::Document, &scope).await;
+    assert!(
+        read.as_deref().map_or(true, |bytes| bytes != b"other"),
+        "the read returned bytes from another file"
+    );
+    assert!(read.is_err());
+}

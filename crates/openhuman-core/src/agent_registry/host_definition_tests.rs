@@ -519,3 +519,111 @@ named = ["browser"]
         toml::from_str(&toml::to_string(&opted).expect("serialises")).expect("parses again");
     assert!(round_trip.extensions.browser_view_only);
 }
+
+// ── Configured MCP tools a definition admits ─────────────────────────
+
+/// A definition with `tools`, `sandbox_mode` and the connected-MCP opt-in set.
+fn mcp_belt(
+    tools: tinyagents_definition::ToolScope,
+    sandbox_mode: tinyagents_definition::SandboxMode,
+    searches_connected_mcp: bool,
+) -> AgentDefinition {
+    let mut def: AgentDefinition =
+        toml::from_str("id = \"belt\"\nwhen_to_use = \"Use belt for testing.\"\n")
+            .expect("a minimal definition parses");
+    def.tools = tools;
+    def.sandbox_mode = sandbox_mode;
+    def.extensions.searches_connected_mcp = searches_connected_mcp;
+    def
+}
+
+#[test]
+fn a_definition_takes_only_the_configured_mcp_tools_its_belt_admits() {
+    use tinyagents_definition::{SandboxMode, ToolScope};
+    let tool = "mcp_weather_forecast_abc123";
+    let listing = |names: &[&str]| ToolScope::Named(names.iter().map(|n| n.to_string()).collect());
+    // (case, definition, the tool is deferred, admitted)
+    for (case, def, deferred, admitted) in [
+        (
+            "no tools",
+            mcp_belt(listing(&[]), SandboxMode::None, false),
+            true,
+            false,
+        ),
+        (
+            "a named belt without it or tool_search, deferred tool",
+            mcp_belt(listing(&["file_read"]), SandboxMode::None, false),
+            true,
+            false,
+        ),
+        (
+            "a named belt that lists it",
+            mcp_belt(listing(&["file_read", tool]), SandboxMode::None, false),
+            false,
+            true,
+        ),
+        (
+            "a named belt with tool_search, deferred tool",
+            mcp_belt(
+                listing(&["file_read", "tool_search"]),
+                SandboxMode::None,
+                false,
+            ),
+            true,
+            true,
+        ),
+        (
+            "a named belt with tool_search, direct tool",
+            mcp_belt(
+                listing(&["file_read", "tool_search"]),
+                SandboxMode::None,
+                false,
+            ),
+            false,
+            false,
+        ),
+        (
+            "a wildcard belt",
+            mcp_belt(ToolScope::Wildcard, SandboxMode::None, false),
+            false,
+            true,
+        ),
+        (
+            "a named belt with the connected-MCP opt-in",
+            mcp_belt(listing(&["file_read"]), SandboxMode::Sandboxed, true),
+            false,
+            true,
+        ),
+        (
+            "a read-only wildcard belt",
+            mcp_belt(ToolScope::Wildcard, SandboxMode::ReadOnly, false),
+            true,
+            false,
+        ),
+        (
+            "a read-only belt that lists it, with the opt-in",
+            mcp_belt(listing(&[tool, "tool_search"]), SandboxMode::ReadOnly, true),
+            true,
+            false,
+        ),
+    ] {
+        assert_eq!(
+            admits_configured_mcp_tool(&def, tool, deferred),
+            admitted,
+            "{case}"
+        );
+    }
+
+    // A named belt's `extra_tools` ("also include these") are part of its
+    // allow-list too, so a tool named only there is admitted.
+    let mut def = mcp_belt(listing(&["file_read"]), SandboxMode::None, false);
+    def.extra_tools = vec![tool.to_string()];
+    assert!(
+        admits_configured_mcp_tool(&def, tool, false),
+        "named in extra_tools"
+    );
+    assert!(
+        !admits_configured_mcp_tool(&def, "mcp_weather_alerts", false),
+        "not named"
+    );
+}
