@@ -267,10 +267,11 @@ URL="https://github.com/tinyhumansai/openhuman/releases/download/v${VERSION}/ope
   tar --no-same-owner -xzf "$STAGE/core.tar.gz" -C "$STAGE/out"
   [ -x "$STAGE/out/openhuman-core" ] || { echo "archive has no openhuman-core" >&2; exit 1; }
   # Copy everything beside the live files first, then swap each entry in.
-  for f in "$STAGE"/out/*; do cp -R "$f" "$BIN/.${f##*/}.new"; done
+  # `set -e` is off in a subshell followed by `&&`, so each step checks itself.
+  for f in "$STAGE"/out/*; do cp -R "$f" "$BIN/.${f##*/}.new" || exit 1; done
   # Modules left by an older release are dropped; newer ones come from the archive.
-  rm -rf "$BIN/bundled-modules"
-  for f in "$STAGE"/out/*; do n="${f##*/}"; [ ! -d "$f" ] || rm -rf "$BIN/$n"; mv "$BIN/.$n.new" "$BIN/$n"; done
+  rm -rf "$BIN/bundled-modules" || exit 1
+  for f in "$STAGE"/out/*; do n="${f##*/}"; [ ! -d "$f" ] || rm -rf "$BIN/$n" || exit 1; mv "$BIN/.$n.new" "$BIN/$n" || exit 1; done
 ) && openhuman-core --version
 ```
 
