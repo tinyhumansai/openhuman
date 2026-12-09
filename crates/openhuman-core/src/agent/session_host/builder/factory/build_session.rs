@@ -337,6 +337,20 @@ impl OpenHumanSessionHost {
             super::super::ensure_tinyjuice_tools_visible(&mut visible, agent_id, config);
         }
 
+        // A wildcard scope that synthesised delegation tools reaches the
+        // builder as a non-empty set, which it reads as a named belt: every
+        // other tool would drop out. For an agent with `disallowed_tools`,
+        // spell the wildcard out as the whole registry plus those tools; the
+        // rule layer then removes only the disallowed names.
+        if let Some(def) = target_def {
+            if matches!(def.tools, ToolScope::Wildcard)
+                && !def.disallowed_tools.is_empty()
+                && !visible.is_empty()
+            {
+                visible.extend(tools.iter().map(|t| t.name().to_string()));
+            }
+        }
+
         // The delegation tools stay beside the durable registry rather than
         // inside it: the builder holds them in `OpenHumanSessionHost::synthesized_tools`,
         // drops any name a durable tool already owns, and
