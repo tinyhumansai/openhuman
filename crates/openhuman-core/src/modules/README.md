@@ -113,8 +113,8 @@ The resolution itself (`ops::resolve`) tries the cheapest source first:
   configured source?                      [modules] source, per-module override
         | release (default)               or OPENHUMAN_MODULE_SOURCE[_<ID>];
         v                                 `path` override -> local file
-  module search path?                     OPENHUMAN_MODULE_PATH, then
-        | no                              platform data dirs (tinybus)
+  staged on the module path?              OPENHUMAN_MODULE_PATH directories only,
+        | no                              files named for a registered module
         v
   release cache (load_cached)
      host_candidates()  -> artifact keys this host can run, best first
@@ -270,9 +270,13 @@ unopened. See [components](../../../../docs/gitbooks/en/developing/components.md
 
 `boot::load_declared_modules` runs as a background bootstrap job
 (`core/runtime/services.rs`, gated on `ServiceSet::integrations`). It does two
-things. It loads every artifact on the module search path through
-`ModuleHost::load_search_paths`, so an operator-placed artifact wins over a
-download. Then it calls `ensure_loaded` for each `LoadPolicy::Eager` record.
+things. It loads the artifacts staged on the module search path
+(`search_path::load_enabled`), so an operator-placed artifact wins over a
+download. The search path is the directories named in `OPENHUMAN_MODULE_PATH`
+and nothing else, and within them only a file named for a registered module is
+opened. A module requested without boot resolves the same staged file as a
+local artifact (`search_path::staged_artifact`). Then it calls `ensure_loaded`
+for each `LoadPolicy::Eager` record.
 Every record in the registry is currently `LoadPolicy::Lazy`, so the second
 step does nothing today. Boot never fails because of a module, and it never
 downloads lazy modules: a user who never touches a feature never pays for its
