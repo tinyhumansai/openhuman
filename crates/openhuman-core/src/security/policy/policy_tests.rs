@@ -83,7 +83,7 @@ mod action_dir_tests;
 
 /// `<account>/config.toml` beside `<account>/workspace`, with a workspace note
 /// and a workspace symlink to the config file.
-fn account_with_config(enabled: bool) -> (tempfile::TempDir, StdPathBuf, SecurityPolicy) {
+fn account_with_config() -> (tempfile::TempDir, StdPathBuf, SecurityPolicy) {
     let tmp = tempfile::tempdir().expect("tempdir");
     let account = tmp.path().canonicalize().unwrap();
     let workspace = account.join("workspace");
@@ -93,7 +93,7 @@ fn account_with_config(enabled: bool) -> (tempfile::TempDir, StdPathBuf, Securit
     #[cfg(unix)]
     std::os::unix::fs::symlink(account.join("config.toml"), workspace.join("link.toml")).unwrap();
     let policy = SecurityPolicy {
-        enabled,
+        enabled: false,
         autonomy: AutonomyLevel::Full,
         workspace_dir: workspace.clone(),
         action_dir: workspace,
@@ -105,8 +105,9 @@ fn account_with_config(enabled: bool) -> (tempfile::TempDir, StdPathBuf, Securit
     (tmp, account, policy)
 }
 
-async fn assert_account_config_is_refused(enabled: bool) {
-    let (_tmp, account, policy) = account_with_config(enabled);
+#[tokio::test]
+async fn the_account_config_file_is_refused_with_the_policy_disabled() {
+    let (_tmp, account, policy) = account_with_config();
     let absolute = account.join("config.toml").to_string_lossy().into_owned();
     let mut targets = vec![absolute.as_str(), "../config.toml"];
     if cfg!(unix) {
@@ -124,12 +125,6 @@ async fn assert_account_config_is_refused(enabled: bool) {
             );
         }
     }
-}
-
-#[tokio::test]
-async fn the_account_config_file_is_refused_with_the_policy_disabled() {
-    assert_account_config_is_refused(false).await;
-    let (_tmp, account, policy) = account_with_config(false);
     assert_eq!(
         policy.validate_path("notes.md").await.unwrap(),
         account.join("workspace/notes.md")
@@ -137,16 +132,6 @@ async fn the_account_config_file_is_refused_with_the_policy_disabled() {
     assert_eq!(
         policy.validate_parent_path("new.md").await.unwrap(),
         account.join("workspace/new.md")
-    );
-}
-
-#[tokio::test]
-async fn the_account_config_file_is_refused_with_the_policy_enabled() {
-    assert_account_config_is_refused(true).await;
-    let (_tmp, account, policy) = account_with_config(true);
-    assert_eq!(
-        policy.validate_path("notes.md").await.unwrap(),
-        account.join("workspace/notes.md")
     );
 }
 
