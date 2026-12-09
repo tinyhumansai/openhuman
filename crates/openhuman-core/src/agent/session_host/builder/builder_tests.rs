@@ -80,6 +80,8 @@ mod host_only_tests;
 mod host_tools_tests;
 #[path = "builder_tests_model_source_tests.rs"]
 mod model_source_tests;
+#[path = "builder_tests_privacy_mode_tests.rs"]
+mod privacy_mode_tests;
 #[path = "builder_tests_saved_override_tests.rs"]
 mod saved_override_tests;
 #[path = "builder_tests_session_definition_tests.rs"]

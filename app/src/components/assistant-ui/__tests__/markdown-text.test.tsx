@@ -95,6 +95,13 @@ describe('MarkdownText — syntax highlighting', () => {
 });
 
 describe('MarkdownText — LaTeX', () => {
+  it('clips rendered content to the message box', async () => {
+    const container = await renderMarkdown('$$\\frac{a}{b}$$');
+    const root = container.querySelector('.aui-md');
+    expect(root?.classList.contains('overflow-y-hidden')).toBe(true);
+    expect(root?.classList.contains('[contain:paint]')).toBe(true);
+  });
+
   it('renders display math written with $$', async () => {
     const container = await renderMarkdown('$$\\frac{a}{b}$$');
 

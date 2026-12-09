@@ -1,13 +1,16 @@
 import { type ReactNode, useMemo } from 'react';
 import Markdown from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
-import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 
 import { createCodeBlockPre } from '../../../components/markdown/CodeBlock';
 import { MarkdownImage } from '../../../components/markdown/MarkdownImage';
-import { hasLatexContent, normalizeLatexDelimiters } from '../../../utils/latex';
+import {
+  hasLatexContent,
+  KATEX_REHYPE_PLUGIN,
+  normalizeLatexDelimiters,
+} from '../../../utils/latex';
 import { openUrl } from '../../../utils/openUrl';
 import { openWorkspacePath } from '../../../utils/tauriCommands/workspacePaths';
 import { parseWorkspaceHref } from '../../../utils/workspaceLinks';
@@ -19,7 +22,7 @@ const MATH_REMARK_PLUGINS = [remarkGfm, remarkMath];
 // rehype-highlight must come before rehypeKatex so code blocks inside math
 // environments are not double-processed.
 const HIGHLIGHT_REHYPE_PLUGINS = [rehypeHighlight];
-const MATH_REHYPE_PLUGINS = [rehypeHighlight, rehypeKatex];
+const MATH_REHYPE_PLUGINS = [rehypeHighlight, KATEX_REHYPE_PLUGIN];
 
 function MarkdownAnchor({ href, children }: { href?: string; children?: ReactNode }) {
   if (href && classifyHref(href) === 'handoff') {
@@ -77,7 +80,7 @@ export function BubbleMarkdown({
     // prose-pre:bg-* classes are intentionally removed: CodeBlock owns the
     // background colours on both the header bar and the code body.
     <div
-      className={`text-sm prose prose-sm max-w-none prose-p:my-1 prose-pre:my-0 prose-code:text-xs prose-headings:font-semibold prose-ul:my-0 prose-ol:my-0 prose-li:my-0 ${proseTone} [&_ul]:my-0 [&_ol]:my-0 [&_ul]:pl-0 [&_ol]:pl-0 [&_ul]:list-inside [&_ol]:list-inside [&_li]:my-0 [&_li]:pl-0 [&_li_p]:inline [&_li_p]:m-0`}>
+      className={`text-sm prose prose-sm max-w-none overflow-x-auto overflow-y-hidden [contain:paint] prose-p:my-1 prose-pre:my-0 prose-code:text-xs prose-headings:font-semibold prose-ul:my-0 prose-ol:my-0 prose-li:my-0 ${proseTone} [&_ul]:my-0 [&_ol]:my-0 [&_ul]:pl-0 [&_ol]:pl-0 [&_ul]:list-inside [&_ol]:list-inside [&_li]:my-0 [&_li]:pl-0 [&_li_p]:inline [&_li_p]:m-0`}>
       <Markdown
         urlTransform={transformChatUrl}
         components={markdownComponents}

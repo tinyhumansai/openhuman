@@ -153,6 +153,10 @@ pub(super) fn rebind_after_credential_change(
         Some(&config.config_path),
     )
     .map_err(|error| error.to_string())?;
+    // The process policy follows the profile too: its Privacy Mode and
+    // autonomy settings, not the ones the previous profile booted with.
+    crate::security::live_policy::install_from_config(config);
+    logs.push("security policy loaded from the active profile".to_string());
     if let Err(error) = crate::cron::system_jobs::ensure_memory_jobs(config) {
         logs.push(format!("memory cron jobs not seeded: {error}"));
     }
