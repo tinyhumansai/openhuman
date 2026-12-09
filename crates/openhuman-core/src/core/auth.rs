@@ -155,14 +155,13 @@ pub fn init_rpc_token_with_value(token: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The value the DigitalOcean deploy specs used to ship for the token.
-const FORMERLY_COMMITTED_TOKEN: &str = "CHANGE_ME_BEFORE_DEPLOY";
+const PLACEHOLDER_TOKEN: &str = "CHANGE_ME_BEFORE_DEPLOY";
 
-/// Whether `token` is a secret an operator chose: non-blank and not the value
-/// the deploy specs used to ship.
+/// Whether `token` is a secret an operator chose: non-blank and not the
+/// placeholder.
 pub fn is_operator_supplied(token: &str) -> bool {
     let token = token.trim();
-    !token.is_empty() && token != FORMERLY_COMMITTED_TOKEN
+    !token.is_empty() && token != PLACEHOLDER_TOKEN
 }
 
 /// Returns the active RPC token, if initialized.
