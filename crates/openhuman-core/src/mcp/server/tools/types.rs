@@ -74,13 +74,3 @@ pub struct McpToolSpec {
     /// only when `readOnlyHint == false`, so read-only tools omit them.
     pub annotations: Value,
 }
-
-impl McpToolSpec {
-    /// Whether the spec declares `readOnlyHint: true`.
-    pub fn is_read_only(&self) -> bool {
-        self.annotations
-            .get("readOnlyHint")
-            .and_then(Value::as_bool)
-            == Some(true)
-    }
-}

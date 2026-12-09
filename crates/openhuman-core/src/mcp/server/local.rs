@@ -28,13 +28,11 @@ use uuid::Uuid;
 use super::http::{run_http_reporting, HttpServerConfig};
 
 /// Endpoint of the running in-process MCP server: its loopback address and the
-/// bearer tokens a client may present. `read_only_token` reaches read-only
-/// tools alone.
+/// bearer token a client must present.
 #[derive(Debug, Clone)]
 pub struct LocalMcpEndpoint {
     pub addr: SocketAddr,
     pub token: String,
-    pub read_only_token: String,
 }
 
 #[cfg(feature = "http-server")]
@@ -72,12 +70,10 @@ pub async fn ensure_local_http() -> anyhow::Result<LocalMcpEndpoint> {
     }
 
     let token = mint_token();
-    let read_only_token = mint_token();
     let (tx, rx) = tokio::sync::oneshot::channel();
     let config = HttpServerConfig {
         bind_addr: "127.0.0.1:0".parse().expect("valid loopback addr"),
         auth_token: Some(token.clone()),
-        read_only_token: Some(read_only_token.clone()),
     };
     let handle = tokio::spawn(async move {
         if let Err(e) = run_http_reporting(config, Some(tx)).await {
@@ -90,11 +86,7 @@ pub async fn ensure_local_http() -> anyhow::Result<LocalMcpEndpoint> {
         .map_err(|_| anyhow::anyhow!("MCP HTTP server never reported its bind address"))?;
     log::info!("[mcp_server] in-process HTTP MCP server ready on {addr} (authenticated)");
 
-    let endpoint = LocalMcpEndpoint {
-        addr,
-        token,
-        read_only_token,
-    };
+    let endpoint = LocalMcpEndpoint { addr, token };
     *guard = Some(RunningServer {
         endpoint: endpoint.clone(),
         handle,

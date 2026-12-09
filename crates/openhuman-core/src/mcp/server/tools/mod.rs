@@ -30,7 +30,7 @@ mod types;
 
 // Public API consumed by the rest of `mcp::server`
 #[cfg(feature = "mcp")]
-pub use dispatch::{call_tool, list_tool_specs, tool_error, tool_success, McpCaller};
+pub use dispatch::{call_tool, list_tool_specs, tool_error, tool_success};
 #[cfg(feature = "mcp")]
 pub use specs::{server_tool_spec, tool_specs};
 #[cfg(feature = "mcp")]

@@ -86,9 +86,7 @@ pub(super) fn try_create_claude_code_chat_model_for_inspection(
 }
 
 #[derive(Debug)]
-pub(super) struct OpenHumanMcpEndpoint {
-    pub(super) read_only: bool,
-}
+pub(super) struct OpenHumanMcpEndpoint;
 
 #[async_trait::async_trait]
 impl tinyagents_harness::providers::claude_code::driver::McpEndpointProvider
@@ -103,11 +101,7 @@ impl tinyagents_harness::providers::claude_code::driver::McpEndpointProvider
         Ok(
             tinyagents_harness::providers::claude_code::driver::McpEndpoint {
                 addr: endpoint.addr,
-                token: if self.read_only {
-                    endpoint.read_only_token
-                } else {
-                    endpoint.token
-                },
+                token: endpoint.token,
             },
         )
     }

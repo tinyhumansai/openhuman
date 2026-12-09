@@ -11,11 +11,6 @@ use crate::core::runtime::DispatchCtx;
 
 use super::{resources, subagent_depth, tools};
 
-/// Request header the HTTP transport sets from the bearer it authenticated.
-pub(super) const HEADER_CALLER: &str = "x-openhuman-mcp-caller";
-/// [`HEADER_CALLER`] value for a caller limited to read-only tools.
-pub(super) const CALLER_READ_ONLY: &str = "read-only";
-
 const INSTRUCTIONS: &str = "OpenHuman MCP exposes first-level core integration: inspect the live tool catalog with core.list_tools or core.tool_instructions, inspect subagents with agent.list_subagents, run a standalone subagent with agent.run_subagent, use web_search or web_answer for live web lookups (and searxng_search when self-hosted search is enabled), and use memory.recall (answer with citations), memory.fetch or memory.list to read memory, and memory.learn or memory.forget to change it.";
 
 /// Apply the host-owned part of a validated TinyMCP server callback.
@@ -44,17 +39,12 @@ pub(super) async fn dispatch(ctx: DispatchCtx, call: ServerHostCall) -> ServerHo
                 &headers,
                 subagent_depth::HEADER_SUBAGENT_DEPTH,
             ));
-            let caller = tools::McpCaller {
-                client_info: &source_type,
-                read_only: header_string(&headers, HEADER_CALLER) == Some(CALLER_READ_ONLY),
-            };
             log::trace!(
-                "[mcp_server] tools/call tool={name} client_source_type={source_type} chain_depth={depth:?} read_only={}",
-                caller.read_only
+                "[mcp_server] tools/call tool={name} client_source_type={source_type} chain_depth={depth:?}"
             );
             let result = subagent_depth::scope(
                 depth,
-                tools::call_tool(&ctx, &name, Value::Object(arguments), caller),
+                tools::call_tool(&ctx, &name, Value::Object(arguments), &source_type),
             )
             .await;
             result.map_or_else(reply_error, |value| ServerHostReply::Success { value })

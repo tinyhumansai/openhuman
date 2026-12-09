@@ -13,7 +13,6 @@ TinyMCP owns MCP framing, protocol state, callbacks, and HTTP admission through 
 - Run write tools (`memory.learn`, `memory.forget`) through a dedicated write-dispatch + audit pipeline that records every attempt (success and rejection) to the MCP write-audit log.
 - Serve bundled prompt assets and TinyFlows' two bus-owned agent archetypes as MCP resources under the `openhuman://prompts/...` URI scheme. Static markdown is embedded; flow prompts are fetched with the request's scoped config.
 - Provide two transports: newline-delimited JSON-RPC over stdio, and Axum-based Streamable HTTP + SSE with session-id and protocol-version handshakes and optional bearer auth.
-- Scope a caller by the bearer it presents over HTTP: the read-only bearer (`read_only_token`) may call only tools declared `readOnlyHint: true`. `http.rs` sets the `x-openhuman-mcp-caller` request header from the matched bearer and drops any inbound copy; `handler.rs` reads it and `tools/dispatch.rs` refuses every other tool for that caller, so a tool added later is refused unless it is declared read-only.
 - Capture client provenance from `initialize` `clientInfo.name` into a per-session `source_type` (e.g. `mcp:claude-desktop`) used for audit attribution.
 
 ## Session lifetime and cleanup
@@ -40,7 +39,7 @@ Process shutdown closes the module sessions and drains their callbacks.
 | [`crates/openhuman-core/src/mcp/server/write_dispatch.rs`](./write_dispatch.rs) | Write/audit pipeline for `memory.learn`/`memory.forget`: config load, act-policy enforcement, RPC dispatch to `openhuman.memory_learn` / `openhuman.memory_forget`, audit-record write (success/rejection) via `crate::mcp::audit::record_write`, PII-redacting arg summaries. |
 | [`crates/openhuman-core/src/mcp/server/resources.rs`](./resources.rs) | Static prompt markdown catalog plus request-scoped TinyFlows Copilot `GetPrompt` and `GetResource` bus reads for the flow builtins. Tests cross-check exposed agent resources against `agent_registry::agents::BUILTINS`. |
 | [`crates/openhuman-core/src/mcp/server/http.rs`](./http.rs) | Thin Axum transport adapter; passes raw request bodies and headers to module operations and uses module-selected response metadata. Gated on `all(feature = "mcp", feature = "http-server")`. |
-| [`crates/openhuman-core/src/mcp/server/local.rs`](./local.rs) | Lazily-started, process-wide in-process loopback HTTP MCP server (`ensure_local_http`, `LocalMcpEndpoint`). Lets the sandboxed `claude` subprocess (Claude Code provider) reach OpenHuman's memory/tools over loopback without the MCP server inheriting Claude Code's OS jail; a per-process random bearer token stops any other local process from talking to it, and a second one is handed to read-only turns. |
+| [`crates/openhuman-core/src/mcp/server/local.rs`](./local.rs) | Lazily-started, process-wide in-process loopback HTTP MCP server (`ensure_local_http`, `LocalMcpEndpoint`). Lets the sandboxed `claude` subprocess (Claude Code provider) reach OpenHuman's memory/tools over loopback without the MCP server inheriting Claude Code's OS jail; a per-process random bearer token stops any other local process from talking to it. |
 | [`crates/openhuman-core/src/mcp/server/subagent_depth.rs`](./subagent_depth.rs) | Per-delegation-chain depth tracking for `agent.run_subagent`, propagated across the loopback MCP HTTP hop via the `X-OpenHuman-Subagent-Depth` header (read by `handler.rs` from `tinymcp`'s `RequestContext`) so nested Claude Code subagent calls are bounded without penalizing unrelated parallel callers. |
 | [`crates/openhuman-core/src/mcp/server/stdio.rs`](./stdio.rs) | CLI entry and newline framing adapter; submits lines to TinyMCP and writes completed protocol replies. |
 | [`crates/openhuman-core/src/mcp/server/stub.rs`](./stub.rs) | The `mcp`-less mirror of `run_stdio_from_cli`, `ensure_local_http`/`LocalMcpEndpoint`, and `tool_specs`: disabled-error / empty-catalog bodies so always-on callers (`core/cli.rs`, the Claude Code driver, [`tools/registry/ops.rs`](../../tools/registry/ops.rs)) keep a stable surface. |
@@ -52,8 +51,8 @@ Process shutdown closes the module sessions and drains their callbacks.
 Re-exported from `mod.rs`:
 
 - `run_stdio_from_cli(args: &[String]) -> Result<()>`: CLI entry point; builds its own tokio runtime and selects stdio vs HTTP transport.
-- `run_http(config: HttpServerConfig) -> Result<()>`, `run_http_reporting` (the same, plus a oneshot that reports the bound address; `local.rs` uses it), and OpenHuman's `HttpServerConfig { bind_addr, auth_token, read_only_token }`: HTTP/SSE adapter (`mcp` + `http-server`).
-- `ensure_local_http() -> Result<LocalMcpEndpoint>` and `LocalMcpEndpoint { addr, token, read_only_token }`: the loopback in-process server for the Claude Code driver.
+- `run_http(config: HttpServerConfig) -> Result<()>`, `run_http_reporting` (the same, plus a oneshot that reports the bound address; `local.rs` uses it), and OpenHuman's `HttpServerConfig { bind_addr, auth_token }`: HTTP/SSE adapter (`mcp` + `http-server`).
+- `ensure_local_http() -> Result<LocalMcpEndpoint>` and `LocalMcpEndpoint { addr, token }`: the loopback in-process server for the Claude Code driver.
 - `current_subagent_depth()` / `HEADER_SUBAGENT_DEPTH`: the delegation-depth hop for `agent.run_subagent`.
 - `tool_specs() -> Vec<McpToolSpec>` and `McpToolSpec { name, title, description, rpc_method, input_schema, annotations }`: the advertised tool catalog.
 

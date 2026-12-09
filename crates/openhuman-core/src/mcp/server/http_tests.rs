@@ -16,7 +16,6 @@ use tinymcp_bus::{
 #[derive(Default)]
 struct HttpFixtureState {
     input: Option<ServerInput>,
-    headers: Option<Map<String, Value>>,
     callback_mode: bool,
 }
 
@@ -35,12 +34,10 @@ impl ServerPort for HttpFixturePort {
     async fn submit(
         &self,
         _session: &str,
-        headers: Map<String, Value>,
+        _headers: Map<String, Value>,
         input: ServerInput,
     ) -> Result<(), ModuleCallError> {
-        let mut state = self.0.lock().unwrap();
-        state.headers = Some(headers);
-        state.input = Some(input);
+        self.0.lock().unwrap().input = Some(input);
         Ok(())
     }
 
@@ -158,7 +155,6 @@ async fn rejected_http_delete_keeps_session_usable() {
     let state = HttpState {
         port: port.clone(),
         auth_token: None,
-        read_only_token: None,
         sessions: Arc::default(),
     };
     http_test_session(port, &state, |call| {
@@ -209,7 +205,6 @@ async fn successful_http_delete_joins_blocked_callback_before_removing_session()
     let state = HttpState {
         port: port.clone(),
         auth_token: None,
-        read_only_token: None,
         sessions: Arc::default(),
     };
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
@@ -336,7 +331,7 @@ fn module_protocol_headers_exclude_host_authentication_secrets() {
         HeaderValue::from_static("2025-11-25"),
     );
     headers.insert("accept", HeaderValue::from_static("application/json"));
-    let forwarded = request_headers(&headers, CallerScope::Full);
+    let forwarded = request_headers(&headers);
     assert!(!forwarded.contains_key("authorization"));
     assert!(!forwarded.contains_key("proxy-authorization"));
     assert!(!forwarded.contains_key("cookie"));
@@ -346,65 +341,4 @@ fn module_protocol_headers_exclude_host_authentication_secrets() {
     );
     assert_eq!(forwarded["mcp-protocol-version"], "2025-11-25");
     assert_eq!(forwarded["accept"], "application/json");
-}
-
-async fn post_with_bearer(
-    bearer: &str,
-    inbound_caller_header: bool,
-) -> (StatusCode, Option<Map<String, Value>>) {
-    let port = Arc::new(HttpFixturePort(Mutex::new(HttpFixtureState::default())));
-    let state = HttpState {
-        port: port.clone(),
-        auth_token: Some("full-bearer".to_owned()),
-        read_only_token: Some("read-only-bearer".to_owned()),
-        sessions: Arc::default(),
-    };
-    http_test_session(port.clone(), &state, |_call| {
-        Box::pin(async move {
-            ServerHostReply::Internal {
-                message: "unused fixture callback".to_owned(),
-            }
-        })
-    })
-    .await;
-    let mut headers = http_test_headers("wire-session", "2025-11-25");
-    headers.insert(
-        AUTHORIZATION,
-        HeaderValue::from_str(&format!("Bearer {bearer}")).unwrap(),
-    );
-    if inbound_caller_header {
-        headers.insert(HEADER_CALLER, HeaderValue::from_static(CALLER_READ_ONLY));
-    }
-    let response = handle_post(
-        State(state),
-        headers,
-        Bytes::from_static(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#),
-    )
-    .await;
-    let forwarded = port.0.lock().unwrap().headers.clone();
-    (response.status(), forwarded)
-}
-
-#[tokio::test]
-async fn read_only_bearer_marks_the_request_for_the_module() {
-    let (status, forwarded) = post_with_bearer("read-only-bearer", false).await;
-    assert_eq!(status, StatusCode::OK);
-    let forwarded = forwarded.expect("request reached the port");
-    assert_eq!(forwarded[HEADER_CALLER], CALLER_READ_ONLY);
-    assert!(!forwarded.contains_key("authorization"));
-}
-
-#[tokio::test]
-async fn caller_header_is_set_by_the_host_alone() {
-    let (status, forwarded) = post_with_bearer("full-bearer", true).await;
-    assert_eq!(status, StatusCode::OK);
-    let forwarded = forwarded.expect("request reached the port");
-    assert!(!forwarded.contains_key(HEADER_CALLER));
-}
-
-#[tokio::test]
-async fn unknown_bearer_is_unauthorized() {
-    let (status, forwarded) = post_with_bearer("other-bearer", false).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert!(forwarded.is_none());
 }

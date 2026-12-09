@@ -32,39 +32,17 @@ pub async fn list_tool_specs(ctx: &DispatchCtx) -> Vec<McpToolSpec> {
     available_tool_specs(ctx, "tools/list").await
 }
 
-/// Who is calling a tool: the client label and whether the transport
-/// authenticated it for read-only tools alone.
-#[derive(Debug, Clone, Copy)]
-pub struct McpCaller<'a> {
-    pub client_info: &'a str,
-    pub read_only: bool,
-}
-
 pub async fn call_tool(
     ctx: &DispatchCtx,
     name: &str,
     arguments: Value,
-    caller: McpCaller<'_>,
+    client_info: &str,
 ) -> Result<Value, ToolCallError> {
-    let client_info = caller.client_info;
     let specs = available_tool_specs(ctx, "tools/call").await;
     let spec = specs
         .into_iter()
         .find(|tool| tool.name == name)
         .ok_or_else(|| ToolCallError::InvalidParams(format!("unknown MCP tool `{name}`")))?;
-    if caller.read_only && !spec.is_read_only() {
-        let message = format!("tool `{name}` is not available to this caller");
-        if write_dispatch::is_write_tool(spec.name) {
-            write_dispatch::audit_write_rejection_without_config(
-                ctx,
-                spec.name,
-                &arguments,
-                client_info,
-                &message,
-            );
-        }
-        return Err(ToolCallError::InvalidParams(message));
-    }
 
     let audit_arguments = arguments.clone();
     let params = match build_rpc_params(ctx, spec.name, arguments).await {
