@@ -113,3 +113,41 @@ fn approval_identity_scopes_composio_dispatcher_grants_to_one_action() {
         "send_email"
     );
 }
+
+#[test]
+fn approval_identity_scopes_mcp_dispatcher_grants_to_one_server_and_tool() {
+    let identity = |server: &str, tool: &str| {
+        approval_tool_name(
+            "mcp_registry_tool_call",
+            &json!({ "server_id": server, "tool_name": tool, "arguments": {} }),
+        )
+        .into_owned()
+    };
+    assert_eq!(
+        identity(" alpha ", " send_message "),
+        "mcp_registry_tool_call:alpha:send_message"
+    );
+    assert_eq!(
+        identity("alpha", "send_message"),
+        identity("alpha", "send_message")
+    );
+    assert_ne!(
+        identity("alpha", "send_message"),
+        identity("beta", "send_message")
+    );
+    assert_ne!(
+        identity("alpha", "send_message"),
+        identity("alpha", "delete_message")
+    );
+    for args in [
+        json!({}),
+        json!({ "server_id": "alpha" }),
+        json!({ "server_id": "  ", "tool_name": "send_message" }),
+        json!({ "server_id": "alpha", "tool_name": 7 }),
+    ] {
+        assert_eq!(
+            approval_tool_name("mcp_registry_tool_call", &args),
+            "mcp_registry_tool_call:<invalid-target>"
+        );
+    }
+}

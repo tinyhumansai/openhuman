@@ -1,4 +1,3 @@
-use super::approval::approval_tool_name;
 use super::repeated_failure::is_body_level_failure;
 use super::tool_output::{
     is_compaction_exempt, is_truncation_exempt, COMPACTION_EXEMPT_TOOLS, SAMPLING_TOOLS,
@@ -6,6 +5,7 @@ use super::tool_output::{
 use crate::agent::tinyagents::middleware::repeated_failure::RepeatedToolFailureMiddleware;
 use crate::agent::tinyagents::middleware::tool_outcome_capture::ToolOutcomeCaptureMiddleware;
 use crate::agent::tinyagents::middleware::tool_output::ToolOutputMiddleware;
+use crate::security::approval::approval_tool_name;
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
