@@ -164,7 +164,46 @@ pub async fn load_and_apply_autonomy_settings(
     update: AutonomySettingsPatch,
 ) -> Result<Outcome<serde_json::Value>, String> {
     let mut config = ctx.load_config().await?;
-    apply_autonomy_settings(&mut config, update).await
+    let gate = crate::security::approval::ApprovalGate::try_global();
+    apply_autonomy_with_tool_grants(gate.as_deref(), ctx, &mut config, update).await
+}
+
+/// [`apply_autonomy_settings`], keeping the gate's whole-tool grants in step
+/// with the `auto_approve` list: a tool leaving the list loses its grant before
+/// the list is saved, and a tool joining it is granted after.
+pub(super) async fn apply_autonomy_with_tool_grants(
+    gate: Option<&crate::security::approval::ApprovalGate>,
+    ctx: &DispatchCtx,
+    config: &mut Config,
+    update: AutonomySettingsPatch,
+) -> Result<Outcome<serde_json::Value>, String> {
+    let before = &config.autonomy.auto_approve;
+    let (removed, added): (Vec<String>, Vec<String>) = match &update.auto_approve {
+        Some(next) => (
+            before
+                .iter()
+                .filter(|tool| !next.contains(tool))
+                .cloned()
+                .collect(),
+            next.iter()
+                .filter(|tool| !before.contains(tool))
+                .cloned()
+                .collect(),
+        ),
+        None => Default::default(),
+    };
+    if let Some(gate) = gate.filter(|_| !removed.is_empty()) {
+        gate.revoke_tool_grants_by_name(ctx, &removed)
+            .map_err(|error| {
+                log::warn!("[config][autonomy] tool grants not revoked, list unchanged: {error}");
+                format!("autonomy settings not saved: {error}")
+            })?;
+    }
+    let outcome = apply_autonomy_settings(config, update).await?;
+    if let Some(gate) = gate.filter(|_| !added.is_empty() && !crate::core::runtime::is_saas()) {
+        gate.grant_tool_grants(ctx, &added);
+    }
+    Ok(outcome)
 }
 
 /// Returns the current `[autonomy]` settings block as JSON (no secrets).
@@ -200,7 +239,8 @@ pub async fn add_auto_approve_tool(ctx: &DispatchCtx, tool_name: &str) -> Result
         auto_approve: Some(next),
         ..AutonomySettingsPatch::default()
     };
-    apply_autonomy_settings(&mut config, patch)
+    let gate = crate::security::approval::ApprovalGate::try_global();
+    apply_autonomy_with_tool_grants(gate.as_deref(), ctx, &mut config, patch)
         .await
         .map(|_| ())
 }

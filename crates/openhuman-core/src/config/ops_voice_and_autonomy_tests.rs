@@ -588,3 +588,131 @@ async fn apply_autonomy_settings_rejects_a_relative_or_empty_trusted_root() {
         assert_eq!(cfg.autonomy.enabled, enabled_before, "patch half-applied");
     }
 }
+
+// ── auto_approve list and the gate's whole-tool grants ──────────────────────
+
+fn auto_approve_patch(tools: &[&str]) -> AutonomySettingsPatch {
+    AutonomySettingsPatch {
+        auto_approve: Some(tools.iter().map(|tool| (*tool).to_owned()).collect()),
+        ..Default::default()
+    }
+}
+
+fn granted_tools(gate: &crate::security::approval::ApprovalGate, ctx: &DispatchCtx) -> Vec<String> {
+    let mut tools: Vec<String> = gate
+        .list_tool_trust(ctx)
+        .expect("list grants")
+        .into_iter()
+        .map(|entry| entry.tool)
+        .collect();
+    tools.sort();
+    tools
+}
+
+#[tokio::test]
+async fn removing_a_tool_from_auto_approve_revokes_its_grant() {
+    let _g = ENV_LOCK.lock().await;
+    let tmp = tempdir().unwrap();
+    let mut cfg = tmp_config(&tmp);
+    let gate = crate::security::approval::ApprovalGate::for_test(tmp.path());
+    let ctx = DispatchCtx::process_default();
+
+    apply_autonomy_settings(&mut cfg, auto_approve_patch(&["shell", "curl"]))
+        .await
+        .expect("list both");
+    gate.grant_tool_grants(&ctx, &["shell".to_owned(), "curl".to_owned()]);
+    assert_eq!(granted_tools(&gate, &ctx), ["curl", "shell"]);
+
+    agent::apply_autonomy_with_tool_grants(
+        Some(&gate),
+        &ctx,
+        &mut cfg,
+        auto_approve_patch(&["curl"]),
+    )
+    .await
+    .expect("remove shell");
+
+    assert_eq!(cfg.autonomy.auto_approve, vec!["curl"]);
+    assert_eq!(granted_tools(&gate, &ctx), ["curl"]);
+}
+
+#[tokio::test]
+async fn a_tool_added_back_to_auto_approve_is_granted_again() {
+    let _g = ENV_LOCK.lock().await;
+    let tmp = tempdir().unwrap();
+    let mut cfg = tmp_config(&tmp);
+    let gate = crate::security::approval::ApprovalGate::for_test(tmp.path());
+    let ctx = DispatchCtx::process_default();
+
+    for tools in [&["shell"][..], &[], &["shell"]] {
+        agent::apply_autonomy_with_tool_grants(
+            Some(&gate),
+            &ctx,
+            &mut cfg,
+            auto_approve_patch(tools),
+        )
+        .await
+        .expect("apply");
+    }
+
+    assert_eq!(cfg.autonomy.auto_approve, vec!["shell"]);
+    assert_eq!(granted_tools(&gate, &ctx), ["shell"]);
+}
+
+#[tokio::test]
+async fn a_failed_revocation_leaves_the_auto_approve_list_unchanged() {
+    let _g = ENV_LOCK.lock().await;
+    let tmp = tempdir().unwrap();
+    let mut cfg = tmp_config(&tmp);
+    let stub = crate::security::approval::engine_stub::StubEngine::new();
+    let gate = crate::security::approval::ApprovalGate::with_engine(
+        Config {
+            workspace_dir: tmp.path().to_path_buf(),
+            ..Config::default()
+        },
+        format!("session-{}", uuid::Uuid::new_v4()),
+        None,
+        stub.clone(),
+    );
+    let ctx = DispatchCtx::process_default();
+    agent::apply_autonomy_with_tool_grants(
+        Some(&gate),
+        &ctx,
+        &mut cfg,
+        auto_approve_patch(&["shell"]),
+    )
+    .await
+    .expect("add");
+    stub.refuse_checks(true);
+
+    let result = agent::apply_autonomy_with_tool_grants(
+        Some(&gate),
+        &ctx,
+        &mut cfg,
+        auto_approve_patch(&[]),
+    )
+    .await;
+
+    assert!(result.is_err());
+    assert_eq!(cfg.autonomy.auto_approve, vec!["shell"]);
+    let on_disk = tokio::fs::read_to_string(&cfg.config_path).await.unwrap();
+    assert!(on_disk.contains("shell"), "saved list changed:\n{on_disk}");
+    stub.refuse_checks(false);
+    assert_eq!(granted_tools(&gate, &ctx), ["shell"]);
+}
+
+#[tokio::test]
+async fn auto_approve_edits_save_without_an_installed_gate() {
+    let _g = ENV_LOCK.lock().await;
+    let tmp = tempdir().unwrap();
+    let mut cfg = tmp_config(&tmp);
+    let ctx = DispatchCtx::process_default();
+
+    for tools in [&["shell"][..], &[]] {
+        agent::apply_autonomy_with_tool_grants(None, &ctx, &mut cfg, auto_approve_patch(tools))
+            .await
+            .expect("apply");
+    }
+
+    assert!(cfg.autonomy.auto_approve.is_empty());
+}

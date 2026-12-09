@@ -84,7 +84,10 @@ After saving, a loaded TinySearch module is refreshed privately.
   `add_auto_approve_tool` (backing the `ApproveAlwaysForTool` approval
   decision) appends to `config.autonomy.auto_approve` under a process-wide
   lock and delegates to `apply_autonomy_settings`, so the same reload
-  happens. `apply_agent_paths_settings` calls
+  happens. Both it and `load_and_apply_autonomy_settings` go through
+  `apply_autonomy_with_tool_grants`, which revokes the approval gate's
+  whole-tool grant for each tool leaving `auto_approve` before saving and
+  grants each tool joining it. `apply_agent_paths_settings` calls
   `crate::security::live_policy::set_action_dir` when `action_dir` changes.
   Do not weaken these settings mutators; they gate the same autonomy
   invariants AGENTS.md requires of `security/`.
