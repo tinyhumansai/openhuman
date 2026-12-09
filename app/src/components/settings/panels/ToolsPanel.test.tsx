@@ -62,11 +62,10 @@ describe('<ToolsPanel />', () => {
     expect(shellToggle).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
-    await waitFor(() =>
-      expect(mocks.setOnboardingTasks).toHaveBeenCalledWith(
-        expect.objectContaining({ enabledTools: [] })
-      )
-    );
+    await waitFor(() => expect(mocks.setOnboardingTasks).toHaveBeenCalledTimes(1));
+    const saved = mocks.setOnboardingTasks.mock.calls[0][0];
+    expect(saved.enabledTools).not.toContain('shell');
+    expect(saved.disabledTools).toContain('shell');
   });
 
   it('saves switched-off tools so a default-on tool stays off', async () => {
@@ -80,7 +79,28 @@ describe('<ToolsPanel />', () => {
     await waitFor(() => expect(mocks.setOnboardingTasks).toHaveBeenCalledTimes(1));
     const saved = mocks.setOnboardingTasks.mock.calls[0][0];
     expect(saved.disabledTools).toEqual(expect.arrayContaining(['shell']));
-    expect(saved.disabledTools).toEqual(expect.arrayContaining(['cron_add']));
+    // A default-on family the older saved list does not mention stays on.
+    expect(saved.enabledTools).toEqual(expect.arrayContaining(['cron_add']));
+    expect(saved.disabledTools).not.toContain('cron_add');
+    // A default-off tool left off is not written as switched off, so the
+    // Browser setting can still enable it.
+    expect(saved.disabledTools).not.toContain('browser');
+    expect(saved.disabledTools).not.toContain('browser_open');
+  });
+
+  it('switching Web Search off switches off every web search tool', async () => {
+    render(<ToolsPanel />);
+
+    const webSearch = screen.getByRole('switch', { name: /Web Search/ });
+    await waitFor(() => expect(webSearch).toHaveAttribute('aria-checked', 'true'));
+    fireEvent.click(webSearch);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(mocks.setOnboardingTasks).toHaveBeenCalledTimes(1));
+    const saved = mocks.setOnboardingTasks.mock.calls[0][0];
+    expect(saved.disabledTools).toEqual(
+      expect.arrayContaining(['web_search_tool', 'web_answer_tool', 'web_contents_tool'])
+    );
   });
 
   it('shows a saved empty selection as everything off, not as defaults', async () => {
@@ -195,6 +215,7 @@ describe('<ToolsPanel /> — saving tools preserves the onboarding flags it does
 
     // And the thing it does own still changed, so the assertions above are not
     // passing because the save never happened.
-    expect(saved.enabledTools).toEqual([]);
+    expect(saved.enabledTools).not.toContain('shell');
+    expect(saved.disabledTools).toContain('shell');
   });
 });

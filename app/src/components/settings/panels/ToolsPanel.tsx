@@ -88,10 +88,10 @@ const ToolsPanel = ({ embedded = false, bare = false }: ToolsPanelProps = {}) =>
     const map: Record<string, boolean> = {};
     for (const cat of TOOL_CATEGORIES) {
       for (const tool of toolsByCategory[cat]) {
+        // A family the saved lists do not mention keeps its default, as the
+        // session builder does.
         map[tool.id] =
-          persistedOff.length > 0
-            ? !offList.includes(tool.id) && (onList.includes(tool.id) || tool.defaultEnabled)
-            : onList.includes(tool.id);
+          !offList.includes(tool.id) && (onList.includes(tool.id) || tool.defaultEnabled);
       }
     }
     setEnabled(map);
@@ -113,7 +113,12 @@ const ToolsPanel = ({ embedded = false, bare = false }: ToolsPanelProps = {}) =>
 
       // Expand UI toggle IDs to the Rust tool names the session builder filters on.
       const enabledTools = getEnabledRustToolNames(idsWhere(true));
-      const disabledTools = getEnabledRustToolNames(idsWhere(false));
+      // Only a default-on tool needs an explicit switch-off; a default-off
+      // tool stays off unless enabled (and the Browser setting can enable it).
+      const defaultOn = new Set(getDefaultEnabledTools());
+      const disabledTools = getEnabledRustToolNames(
+        idsWhere(false).filter(id => defaultOn.has(id))
+      );
 
       await setOnboardingTasks({
         accessibilityPermissionGranted: onboardingTasks?.accessibilityPermissionGranted ?? false,
