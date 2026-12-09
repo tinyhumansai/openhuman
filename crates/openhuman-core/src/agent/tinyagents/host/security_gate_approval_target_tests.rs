@@ -82,8 +82,13 @@ async fn a_dispatched_mcp_call_parks_under_its_server_and_tool_with_its_call_id(
 
     let row = parked_row(&approval, "t-mcp-row").await;
     assert_eq!(row.tool_name, "mcp_registry_tool_call:alpha:send_message");
-    assert!(row.action_summary.contains("server=alpha"));
-    assert!(row.action_summary.contains("tool=send_message"));
+    assert_eq!(
+        row.action_summary,
+        crate::security::approval::summarize_action(
+            MCP_DISPATCHER,
+            &json!({ "server_id": "alpha", "tool_name": "send_message", "arguments": {} })
+        )
+    );
     assert_eq!(row.tool_call_id.as_deref(), Some("call-7"));
 
     approval
