@@ -272,13 +272,41 @@ pub(crate) fn import_legacy_into(
 pub struct ConversationStore {
     pub(super) ctx: DispatchCtx,
     pub(super) workspace_dir: PathBuf,
+    pinned_backend: Option<Arc<dyn storage::StorageBackend>>,
 }
 
 impl ConversationStore {
     /// A store for `workspace_dir`, acting for the tenant `ctx` serves.
     /// Nothing is opened until the first call.
     pub fn new(ctx: DispatchCtx, workspace_dir: PathBuf) -> Self {
-        Self { ctx, workspace_dir }
+        Self {
+            ctx,
+            workspace_dir,
+            pinned_backend: None,
+        }
+    }
+
+    /// A store on `workspace_dir`'s own default backend, whatever backend is
+    /// installed.
+    pub(crate) fn on_workspace_default(
+        ctx: DispatchCtx,
+        workspace_dir: PathBuf,
+    ) -> Result<Self, String> {
+        let backend = storage::local::workspace_default(&workspace_dir)
+            .map_err(|e| format!("{LOG_PREFIX} open the workspace default backend: {e:#}"))?;
+        Ok(Self {
+            ctx,
+            workspace_dir,
+            pinned_backend: Some(backend),
+        })
+    }
+
+    pub(super) fn backend(&self) -> Result<Arc<dyn storage::StorageBackend>, String> {
+        match &self.pinned_backend {
+            Some(backend) => Ok(Arc::clone(backend)),
+            None => storage::local::backend_for(&self.workspace_dir)
+                .map_err(|e| format!("{LOG_PREFIX} open the storage backend: {e:#}")),
+        }
     }
 
     pub(super) fn conversation_scope(&self) -> Result<Scope, String> {
@@ -289,8 +317,7 @@ impl ConversationStore {
     /// and scope, and the legacy JSONL conversations imported once.
     fn open(&self) -> Result<DriverConversationStore, String> {
         let scope = conversation_scope(&self.ctx)?;
-        let backend = storage::local::backend_for(&self.workspace_dir)
-            .map_err(|e| format!("{LOG_PREFIX} open the storage backend: {e:#}"))?;
+        let backend = self.backend()?;
         let scoped = backend
             .for_scope(&scope)
             .map_err(|e| format!("{LOG_PREFIX} open the storage scope: {e}"))?;
@@ -633,6 +660,15 @@ pub fn purge_threads(
     workspace_dir: PathBuf,
 ) -> Result<ConversationPurgeStats, String> {
     store(ctx, workspace_dir).purge_threads()
+}
+
+/// [`purge_threads`] on `workspace_dir`'s own default backend, whatever
+/// backend is installed.
+pub(crate) fn purge_workspace_default_threads(
+    ctx: &DispatchCtx,
+    workspace_dir: PathBuf,
+) -> Result<ConversationPurgeStats, String> {
+    ConversationStore::on_workspace_default(ctx.clone(), workspace_dir)?.purge_threads()
 }
 
 /// Free-function shim around [`ConversationStore::delete_thread`].

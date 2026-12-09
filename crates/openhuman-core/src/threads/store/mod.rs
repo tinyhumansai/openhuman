@@ -77,6 +77,7 @@ pub(crate) use bus::claim_channel_turn;
 #[cfg(test)]
 pub(crate) use bus::persist_channel_message;
 pub use bus::register_conversation_persistence_subscriber;
+pub(crate) use store::purge_workspace_default_threads;
 pub use store::{
     append_message, delete_messages_from, delete_thread, ensure_thread, list_threads,
     purge_threads, update_message, update_thread_labels, update_thread_title,
