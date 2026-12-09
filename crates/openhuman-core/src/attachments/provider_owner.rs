@@ -25,27 +25,7 @@ pub(super) fn wrap(
         fallback_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
         controls: controls.cloned(),
     });
-    let (max_images, image_mb) = config.multimodal.effective_limits();
-    let (max_files, file_mb, text_limit) = config.multimodal_files.effective_limits();
-    let request_config = MediaRequestConfig {
-        images: ImageLimits {
-            max_images,
-            max_image_size_mb: image_mb,
-            allow_remote_fetch: config.multimodal.allow_remote_fetch,
-        },
-        files: FileLimits {
-            max_files: if config.multimodal_files.max_files == 0 {
-                0
-            } else {
-                max_files
-            },
-            max_file_size_mb: file_mb,
-            max_extracted_text_chars: text_limit,
-            allow_remote_fetch: config.multimodal_files.allow_remote_fetch,
-            allowed_mime_types: config.multimodal_files.allowed_mime_types.clone(),
-        },
-        max_historical_media_items: MAX_HISTORICAL_MEDIA_BLOCKS,
-    };
+    let request_config = media_request_config(&config);
     let extractor = Arc::new(OwnedDocumentsExtractor {
         ctx: ctx.downgrade(),
     });
@@ -66,6 +46,34 @@ pub(super) fn wrap(
         .with_fallback_cache(host.clone())
         .with_history_fallback(host.clone());
     Arc::new(model)
+}
+
+/// The decorator's limits for one config. They live as long as the model, so
+/// remote fetch here follows only the saved privacy mode; the live mode is read
+/// on each request by `AttachmentModel::resolve_block`.
+pub(super) fn media_request_config(config: &Config) -> MediaRequestConfig {
+    let saved_local_only = config.privacy.mode == crate::config::PrivacyMode::LocalOnly;
+    let (max_images, image_mb) = config.multimodal.effective_limits();
+    let (max_files, file_mb, text_limit) = config.multimodal_files.effective_limits();
+    MediaRequestConfig {
+        images: ImageLimits {
+            max_images,
+            max_image_size_mb: image_mb,
+            allow_remote_fetch: config.multimodal.allow_remote_fetch && !saved_local_only,
+        },
+        files: FileLimits {
+            max_files: if config.multimodal_files.max_files == 0 {
+                0
+            } else {
+                max_files
+            },
+            max_file_size_mb: file_mb,
+            max_extracted_text_chars: text_limit,
+            allow_remote_fetch: config.multimodal_files.allow_remote_fetch && !saved_local_only,
+            allowed_mime_types: config.multimodal_files.allowed_mime_types.clone(),
+        },
+        max_historical_media_items: MAX_HISTORICAL_MEDIA_BLOCKS,
+    }
 }
 
 #[async_trait]
