@@ -417,20 +417,41 @@ fn is_openhuman_root_body(body: &str) -> bool {
 }
 
 /// Names the listening socket a supervising process hands to the core.
-pub(crate) const LISTEN_FD_ENV_VAR: &str = "OPENHUMAN_CORE_LISTEN_FD";
+pub const LISTEN_FD_ENV_VAR: &str = "OPENHUMAN_CORE_LISTEN_FD";
 
-/// Takes the listening socket named by [`LISTEN_FD_ENV_VAR`], if any. The
-/// variable is removed and the returned socket is close-on-exec, so no child
-/// process sees either.
+type HandedListener = Option<std::io::Result<std::net::TcpListener>>;
+
+static HANDED_LISTENER: std::sync::Mutex<HandedListener> = std::sync::Mutex::new(None);
+
+/// Adopts the listening socket named by [`LISTEN_FD_ENV_VAR`], if any, and
+/// removes the variable so no child process sees it. Call from `main` before
+/// any other thread starts.
+pub fn adopt_handed_listener_from_env() {
+    let Some(raw) = std::env::var_os(LISTEN_FD_ENV_VAR) else {
+        return;
+    };
+    // SAFETY: called from `main` before any other thread exists.
+    unsafe { std::env::remove_var(LISTEN_FD_ENV_VAR) };
+    *HANDED_LISTENER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(adopt_listener(&raw));
+}
+
+/// The socket adopted by [`adopt_handed_listener_from_env`], handed out once.
+pub(crate) fn take_handed_listener() -> std::io::Result<Option<std::net::TcpListener>> {
+    HANDED_LISTENER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+        .transpose()
+}
+
+/// Takes ownership of the descriptor named by `raw` and returns a
+/// close-on-exec, non-blocking duplicate of it.
 #[cfg(unix)]
-pub(crate) fn inherited_listener() -> std::io::Result<Option<std::net::TcpListener>> {
+fn adopt_listener(raw: &std::ffi::OsStr) -> std::io::Result<std::net::TcpListener> {
     use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 
-    let Some(raw) = std::env::var_os(LISTEN_FD_ENV_VAR) else {
-        return Ok(None);
-    };
-    // SAFETY: runs once during bind, before the server spawns anything.
-    unsafe { std::env::remove_var(LISTEN_FD_ENV_VAR) };
     let fd: RawFd = raw
         .to_str()
         .and_then(|s| s.trim().parse().ok())
@@ -448,13 +469,16 @@ pub(crate) fn inherited_listener() -> std::io::Result<Option<std::net::TcpListen
     drop(handed);
     listener.local_addr()?;
     listener.set_nonblocking(true)?;
-    debug!("[core] serving on the listening socket handed in by the supervisor");
-    Ok(Some(listener))
+    debug!("[core] adopted the listening socket handed in by the supervisor");
+    Ok(listener)
 }
 
 #[cfg(not(unix))]
-pub(crate) fn inherited_listener() -> std::io::Result<Option<std::net::TcpListener>> {
-    Ok(None)
+fn adopt_listener(_raw: &std::ffi::OsStr) -> std::io::Result<std::net::TcpListener> {
+    Err(std::io::Error::new(
+        ErrorKind::Unsupported,
+        format!("{LISTEN_FD_ENV_VAR} needs a Unix host"),
+    ))
 }
 
 #[cfg(test)]

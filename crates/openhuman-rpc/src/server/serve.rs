@@ -92,17 +92,21 @@ pub async fn serve(
         ),
     };
 
+    let inherited = super::listen_port::take_handed_listener()?
+        .map(tokio::net::TcpListener::from_std)
+        .transpose()?;
+    let (resolved_host, host_source, resolved_port, port_source) = match &inherited {
+        Some(listener) => {
+            let addr = listener.local_addr()?;
+            let source = "handed-in socket";
+            (addr.ip().to_string(), source, addr.port(), source)
+        }
+        None => (resolved_host, host_source, resolved_port, port_source),
+    };
+
     log::debug!(
             "[core] Bind resolution: host={resolved_host} (from {host_source}), port={resolved_port} (from {port_source})"
         );
-
-    let inherited = super::listen_port::inherited_listener()?
-        .map(tokio::net::TcpListener::from_std)
-        .transpose()?;
-    let resolved_host = match &inherited {
-        Some(listener) => listener.local_addr()?.ip().to_string(),
-        None => resolved_host,
-    };
 
     // Safety check: refuse to bind on a non-loopback address without an
     // explicit operator-supplied RPC token. Without this, the entire RPC
@@ -144,10 +148,7 @@ pub async fn serve(
         super::listen_port::OccupiedByCore::Fallback
     };
     let (listener, listen_port, fallback_from) = match inherited {
-        Some(listener) => {
-            let port = listener.local_addr()?.port();
-            (listener, port, None)
-        }
+        Some(listener) => (listener, preferred_port, None),
         None => {
             let pick = super::listen_port::pick_listen_port_for_host_with(
                 host.as_str(),
