@@ -648,7 +648,9 @@ function FlowEditor({
       persistedGraphRef.current = persisted;
       persistedNameRef.current = updated.name;
       if (requireApprovalChanged) {
-        setRequireApproval(effectiveRequireApproval);
+        // The core may keep approval on (an outbound step requires it), so
+        // track the policy it saved, not the one we asked for.
+        setRequireApproval(updated.require_approval);
       }
       setDraftGraph(persisted);
       if (updated.name !== name) {

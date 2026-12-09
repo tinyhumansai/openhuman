@@ -1201,6 +1201,24 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
     await waitFor(() => expect(copilotPanelProps.current?.flowRequireApproval).toBe(true));
   });
 
+  it('tracks the approval policy the core saved, not the one the proposal asked for', async () => {
+    getFlow.mockResolvedValue(makeFlow({ require_approval: true }));
+    // The core keeps approval on for a flow with an outbound step.
+    updateFlow.mockResolvedValue(makeFlow({ require_approval: true }));
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+
+    await acceptProposal(makeProposal({ requireApproval: false }));
+
+    await waitFor(() =>
+      expect(updateFlow).toHaveBeenCalledWith(
+        'test-id',
+        expect.objectContaining({ requireApproval: false })
+      )
+    );
+    await waitFor(() => expect(copilotPanelProps.current?.flowRequireApproval).toBe(true));
+  });
+
   it('tells the copilot panel whether Accept will adopt the proposed name', async () => {
     getFlow.mockResolvedValue(makeFlow({ name: 'My flow' }));
     renderEditor();
