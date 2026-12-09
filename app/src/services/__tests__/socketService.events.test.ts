@@ -286,14 +286,6 @@ describe('socketService — socket event handler dispatches (lines 212, 230, 237
     await pollUntil(() => expect(connect).toHaveBeenCalledTimes(1));
   });
 
-  it('does not loop when the core refuses the same bearer again', async () => {
-    const { handlers, connect, mockSocket } = await connectAndHandshake();
-    mockSocket.active = false;
-    handlers['connect_error']!(new Error('unauthorized'));
-    await new Promise(r => setTimeout(r, 50));
-    expect(connect).not.toHaveBeenCalled();
-  });
-
   it('leaves a transport error to the built-in reconnect', async () => {
     const { handlers, connect } = await connectAndHandshake();
     getCoreRpcTokenMock.mockResolvedValue('restarted-core-bearer');

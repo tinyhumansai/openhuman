@@ -395,12 +395,7 @@ class SocketService {
   /**
    * Disconnect from the socket server
    */
-  /**
-   * The core refuses a stale bearer with a connect error (an older core
-   * disconnects the namespace instead, `io server disconnect`); socket.io
-   * retries neither on its own. Re-read the bearer and reconnect — only when
-   * it changed, so a bearer the core genuinely rejects does not loop.
-   */
+  /** Reconnect with a re-read bearer after the core refused this one, only if it changed. */
   private async retryRejectedHandshake(socket: Socket, backendUrl: string): Promise<void> {
     const used = lastHandshakeToken(socket);
     clearCoreRpcTokenCache();
