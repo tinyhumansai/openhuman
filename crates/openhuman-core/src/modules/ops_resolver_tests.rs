@@ -32,10 +32,10 @@ async fn a_faulted_module_is_not_retried_in_process() {
             .env(ISOLATED, "1")
             .output()
             .expect("run the resolver test in a fresh process");
+        let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
-            output.status.success(),
-            "isolated resolver test failed\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
+            output.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "isolated resolver test did not run and pass once\nstdout:\n{stdout}\nstderr:\n{}",
             String::from_utf8_lossy(&output.stderr)
         );
         return;
@@ -104,10 +104,10 @@ async fn a_staged_registered_artifact_is_the_modules_source() {
             .env_remove("OPENHUMAN_MODULE_SOURCE_DIR")
             .output()
             .expect("run the resolver test in a fresh process");
+        let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
-            output.status.success(),
-            "isolated resolver test failed\nstdout:\n{}\nstderr:\n{}",
-            String::from_utf8_lossy(&output.stdout),
+            output.status.success() && stdout.contains("test result: ok. 1 passed"),
+            "isolated resolver test did not run and pass once\nstdout:\n{stdout}\nstderr:\n{}",
             String::from_utf8_lossy(&output.stderr)
         );
         return;
