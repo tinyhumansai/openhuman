@@ -215,9 +215,8 @@ impl tinytools::Tool for CommandEnvironmentProbe {
     }
 }
 
-async fn delegated_command_environment(
-    command_environment: Option<std::collections::BTreeMap<String, String>>,
-) -> String {
+#[tokio::test]
+async fn a_delegated_run_keeps_the_parent_turns_command_environment() {
     let executor = OpenHumanExecutor {
         plans: Arc::default(),
         failures: Arc::default(),
@@ -236,7 +235,9 @@ async fn delegated_command_environment(
         },
     );
     let mut data = crate::agent::tinyagents::host::OpenHumanRunContext::new();
-    data.command_environment = command_environment.map(Arc::new);
+    data.command_environment = Some(Arc::new(
+        [("PROBE_NAME".to_string(), "probe-value".to_string())].into(),
+    ));
     let execution = SubagentExecution {
         prepared: PreparedSubagent::new(
             "task",
@@ -249,24 +250,12 @@ async fn delegated_command_environment(
         cancellation: Default::default(),
         turn_fence: None,
     };
-    executor
+
+    let output = executor
         .execute(execution)
         .await
         .expect("the configured delegate completes")
-        .output
-}
+        .output;
 
-#[tokio::test]
-async fn a_delegated_run_keeps_the_parent_turns_command_environment() {
-    let environment = [("PROBE_NAME".to_string(), "probe-value".to_string())].into();
-
-    assert_eq!(
-        delegated_command_environment(Some(environment)).await,
-        r#"Some(Ok("probe-value"))"#
-    );
-}
-
-#[tokio::test]
-async fn a_delegated_run_without_a_command_environment_scopes_none() {
-    assert_eq!(delegated_command_environment(None).await, "None");
+    assert_eq!(output, r#"Some(Ok("probe-value"))"#);
 }

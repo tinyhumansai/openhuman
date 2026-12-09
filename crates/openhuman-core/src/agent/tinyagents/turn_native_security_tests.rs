@@ -11,13 +11,13 @@ const RAW_OUTPUT: &str = "raw page text";
 
 struct ScriptedGate {
     parks: bool,
-    screen: ScreenOutcome,
+    screen: Option<ScreenOutcome>,
     parked: Arc<tokio::sync::Notify>,
     withdrawn: Arc<AtomicBool>,
 }
 
 impl ScriptedGate {
-    fn screening(screen: ScreenOutcome) -> Self {
+    fn screening(screen: Option<ScreenOutcome>) -> Self {
         Self {
             parks: false,
             screen,
@@ -54,7 +54,9 @@ impl SecurityGate for ScriptedGate {
         _text: &str,
         _origin: ContentOrigin,
     ) -> tinyagents_harness::error::Result<ScreenOutcome> {
-        Ok(self.screen.clone())
+        self.screen
+            .clone()
+            .ok_or_else(|| TinyAgentsError::Middleware("screen unavailable".into()))
     }
 }
 
@@ -130,7 +132,7 @@ async fn cancelling_the_run_ends_a_pending_authorization_without_running_the_too
     let runs = Arc::new(AtomicUsize::new(0));
     let stack = stack(ScriptedGate {
         parks: true,
-        screen: ScreenOutcome::Pass,
+        screen: Some(ScreenOutcome::Pass),
         parked: parked.clone(),
         withdrawn: withdrawn.clone(),
     });
@@ -161,35 +163,29 @@ async fn cancelling_the_run_ends_a_pending_authorization_without_running_the_too
 }
 
 #[tokio::test]
-async fn a_rejected_tool_output_reaches_the_model_as_the_rejection_only() {
-    let result = screened_result(
-        ScriptedGate::screening(ScreenOutcome::block("rejected by the screen")),
-        RAW_OUTPUT,
-    )
-    .await;
-
-    assert!(result.is_error);
-    assert_eq!(result.output(), "rejected by the screen");
-}
-
-#[tokio::test]
-async fn a_rewritten_tool_output_replaces_the_original() {
-    let result = screened_result(
-        ScriptedGate::screening(ScreenOutcome::Redacted("rewritten text".to_string())),
-        RAW_OUTPUT,
-    )
-    .await;
-
-    assert!(!result.is_error);
-    assert_eq!(result.output(), "rewritten text");
-}
-
-#[tokio::test]
-async fn an_admitted_tool_output_is_unchanged() {
-    let result = screened_result(ScriptedGate::screening(ScreenOutcome::Pass), RAW_OUTPUT).await;
-
-    assert!(!result.is_error);
-    assert_eq!(result.output(), RAW_OUTPUT);
+async fn the_screen_outcome_decides_what_reaches_the_model() {
+    for (screen, is_error, output) in [
+        (
+            Some(ScreenOutcome::block("rejected by the screen")),
+            true,
+            "rejected by the screen",
+        ),
+        (
+            Some(ScreenOutcome::Redacted("rewritten text".to_string())),
+            false,
+            "rewritten text",
+        ),
+        (Some(ScreenOutcome::Pass), false, RAW_OUTPUT),
+        (
+            None,
+            true,
+            "Tool output was withheld because the security check could not complete.",
+        ),
+    ] {
+        let result = screened_result(ScriptedGate::screening(screen), RAW_OUTPUT).await;
+        assert_eq!(result.is_error, is_error, "{output}");
+        assert_eq!(result.output(), output);
+    }
 }
 
 #[cfg(feature = "security-module")]
