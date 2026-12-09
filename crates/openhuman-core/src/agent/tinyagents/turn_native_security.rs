@@ -31,7 +31,20 @@ impl<G: NativeSecurityGate> NativeSubagentSecurityMiddleware<G> {
         let rendered = result.output_for_llm(false);
         let screening = self.gate.screen_input(&rendered, ContentOrigin::Tool);
         match until_cancelled(ctx, screening).await? {
-            Ok(ScreenOutcome::Pass) => {}
+            Ok(ScreenOutcome::Pass) => {
+                // A tool that prefers markdown gives the model its markdown
+                // rendering, so that rendering is screened as well. When only
+                // the markdown fails, the model gets the screened canonical text.
+                let markdown = result.output_for_llm(true);
+                if markdown != rendered {
+                    let screening = self.gate.screen_input(&markdown, ContentOrigin::Tool);
+                    match until_cancelled(ctx, screening).await? {
+                        Ok(ScreenOutcome::Pass) => {}
+                        Ok(_) => result.markdown_formatted = None,
+                        Err(error) => result = withheld(&error),
+                    }
+                }
+            }
             Ok(ScreenOutcome::Redacted(text)) => {
                 result.content = vec![tinytools::ToolContent::Text { text }];
                 result.markdown_formatted = None;
@@ -39,15 +52,17 @@ impl<G: NativeSecurityGate> NativeSubagentSecurityMiddleware<G> {
             Ok(ScreenOutcome::Block { reason }) => {
                 result = tinytools::ToolResult::error(reason);
             }
-            Err(error) => {
-                tracing::error!(%error, "native child tool output screening failed closed");
-                result = tinytools::ToolResult::error(
-                    "Tool output was withheld because the security check could not complete.",
-                );
-            }
+            Err(error) => result = withheld(&error),
         }
         Ok(result)
     }
+}
+
+fn withheld(error: &tinyagents_harness::error::TinyAgentsError) -> tinytools::ToolResult {
+    tracing::error!(%error, "native child tool output screening failed closed");
+    tinytools::ToolResult::error(
+        "Tool output was withheld because the security check could not complete.",
+    )
 }
 
 async fn until_cancelled<T>(

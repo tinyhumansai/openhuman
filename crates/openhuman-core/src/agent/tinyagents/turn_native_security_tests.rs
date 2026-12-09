@@ -188,6 +188,79 @@ async fn the_screen_outcome_decides_what_reaches_the_model() {
     }
 }
 
+/// Flags any text that contains its marker; passes everything else.
+struct FlagsText(&'static str);
+
+#[async_trait]
+impl SecurityGate for FlagsText {
+    async fn authorize_tool(
+        &self,
+        _call: &ToolCallRequest,
+    ) -> tinyagents_harness::error::Result<GateDecision> {
+        Ok(GateDecision::Allow)
+    }
+
+    async fn screen_input(
+        &self,
+        text: &str,
+        _origin: ContentOrigin,
+    ) -> tinyagents_harness::error::Result<ScreenOutcome> {
+        Ok(if text.contains(self.0) {
+            ScreenOutcome::block("flagged")
+        } else {
+            ScreenOutcome::Pass
+        })
+    }
+}
+
+impl NativeSecurityGate for FlagsText {
+    fn take_audit_request_id(&self, _call_id: &str) -> Option<String> {
+        None
+    }
+}
+
+struct MarkdownReader;
+
+impl ToolBaseCall<(), OpenHumanRunContext> for MarkdownReader {
+    fn call<'a>(
+        &'a self,
+        _ctx: &'a RunContext<OpenHumanRunContext>,
+        _state: &'a (),
+        _call: ToolCall,
+    ) -> BoxToolFuture<'a> {
+        Box::pin(async move {
+            let mut result = ToolResult::success(RAW_OUTPUT);
+            result.markdown_formatted = Some("**rendered** markdown".to_string());
+            Ok(result)
+        })
+    }
+}
+
+#[tokio::test]
+async fn the_markdown_rendering_is_screened_as_well() {
+    for (marker, markdown_kept) in [("rendered", false), ("absent", true)] {
+        let result = stack(FlagsText(marker))
+            .run_wrapped_tool(
+                &run_context("native-markdown"),
+                &(),
+                call(),
+                &MarkdownReader,
+            )
+            .await
+            .expect("the tool call completes")
+            .into_result();
+        assert!(!result.is_error, "{marker}");
+        assert_eq!(
+            result.markdown_formatted.is_some(),
+            markdown_kept,
+            "{marker}"
+        );
+        if !markdown_kept {
+            assert_eq!(result.output_for_llm(true), RAW_OUTPUT);
+        }
+    }
+}
+
 #[cfg(feature = "security-module")]
 struct ReadFile;
 
