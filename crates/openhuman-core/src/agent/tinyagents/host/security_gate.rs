@@ -411,7 +411,7 @@ impl OpenHumanSecurityGate {
         gate: &ApprovalGate,
         call: &ToolCallRequest,
     ) -> GateDecision {
-        let target = approval_target(&call.tool_name, &call.arguments).await;
+        let target = approval_target(&call.tool_name, &call.arguments);
         tracing::debug!(
             target: "tinyagents",
             tool = %call.tool_name,

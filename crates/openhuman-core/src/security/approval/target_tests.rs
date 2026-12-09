@@ -5,34 +5,32 @@ fn mcp(server: &str, tool: &str) -> Value {
     json!({ "server_id": server, "tool_name": tool, "arguments": { "body": "hello" } })
 }
 
-#[tokio::test]
-async fn an_mcp_call_is_identified_and_summarized_by_its_server_and_tool() {
-    let target = approval_target("mcp_registry_tool_call", &mcp(" alpha ", " send_message ")).await;
+#[test]
+fn an_mcp_call_is_identified_and_summarized_by_its_server_and_tool() {
+    let target = approval_target("mcp_registry_tool_call", &mcp(" alpha ", " send_message "));
     assert_eq!(target.identity, "mcp_registry_tool_call:alpha:send_message");
-    assert!(target
-        .summary
-        .starts_with("mcp_registry_tool_call(server=alpha, tool=send_message, "));
-    assert!(!target.summary.contains("hello"));
+    assert_eq!(
+        target.summary,
+        summarize_action("mcp_registry_tool_call", &mcp(" alpha ", " send_message "))
+    );
 
-    let same = approval_target("mcp_registry_tool_call", &mcp("alpha", "send_message")).await;
-    let other_server =
-        approval_target("mcp_registry_tool_call", &mcp("beta", "send_message")).await;
-    let other_tool =
-        approval_target("mcp_registry_tool_call", &mcp("alpha", "delete_message")).await;
+    let same = approval_target("mcp_registry_tool_call", &mcp("alpha", "send_message"));
+    let other_server = approval_target("mcp_registry_tool_call", &mcp("beta", "send_message"));
+    let other_tool = approval_target("mcp_registry_tool_call", &mcp("alpha", "delete_message"));
     assert_eq!(target.identity, same.identity);
     assert_ne!(target.identity, other_server.identity);
     assert_ne!(target.identity, other_tool.identity);
 }
 
-#[tokio::test]
-async fn an_mcp_call_without_a_server_or_tool_shares_no_identity_with_a_real_target() {
+#[test]
+fn an_mcp_call_without_a_server_or_tool_shares_no_identity_with_a_real_target() {
     for args in [
         json!({}),
         json!({ "server_id": "alpha" }),
         json!({ "server_id": " ", "tool_name": "send_message" }),
         json!({ "server_id": "alpha", "tool_name": 7 }),
     ] {
-        let target = approval_target("mcp_registry_tool_call", &args).await;
+        let target = approval_target("mcp_registry_tool_call", &args);
         assert_eq!(target.identity, "mcp_registry_tool_call:<invalid-target>");
         assert_eq!(
             target.summary,
@@ -41,24 +39,26 @@ async fn an_mcp_call_without_a_server_or_tool_shares_no_identity_with_a_real_tar
     }
 }
 
-#[tokio::test]
-async fn composio_and_plain_tools_keep_their_identity_and_summary() {
+#[test]
+fn composio_and_plain_tools_keep_their_identity_and_summary() {
     let args = json!({ "tool": " GMAIL_SEND_EMAIL " });
-    let composio = approval_target("composio_execute", &args).await;
+    let composio = approval_target("composio_execute", &args);
     assert_eq!(composio.identity, "composio_execute:GMAIL_SEND_EMAIL");
     assert_eq!(
         composio.summary,
         summarize_action("composio_execute", &args)
     );
+    assert_ne!(
+        composio.identity,
+        approval_target("composio_execute", &json!({ "tool": "GMAIL_DELETE_EMAIL" })).identity
+    );
     assert_eq!(
-        approval_target("composio_execute", &json!({}))
-            .await
-            .identity,
+        approval_target("composio_execute", &json!({})).identity,
         "composio_execute:<invalid-action>"
     );
 
     let args = json!({ "channel": "general", "server_id": "alpha", "tool_name": "x" });
-    let plain = approval_target("slack_post", &args).await;
+    let plain = approval_target("slack_post", &args);
     assert_eq!(plain.identity, "slack_post");
     assert_eq!(plain.summary, summarize_action("slack_post", &args));
 }
@@ -122,14 +122,15 @@ mod wallet {
         );
         assert_eq!(
             target.identity,
-            format!("wallet_execute_prepared:{network}:0xbob:ETH:1500000000000000000")
+            format!("wallet_execute_prepared:{network}:0xalice:0xbob:ETH:1500000000000000000")
         );
     }
 
     #[test]
     fn each_field_of_the_transfer_changes_the_identity() {
         let base = wallet_target(TOOL, &args(), Some(&quote())).identity;
-        let changed: [fn(&mut PreparedTransaction); 5] = [
+        let changed: [fn(&mut PreparedTransaction); 6] = [
+            |quote| quote.from_address = "0xdave".into(),
             |quote| quote.to_address = "0xcarol".into(),
             |quote| quote.amount_raw = "2500000000000000000".into(),
             |quote| quote.evm_network = Some(EvmNetwork::EthereumMainnet),
@@ -155,12 +156,13 @@ mod wallet {
             .starts_with("wallet_execute_prepared:solana:"));
     }
 
-    #[tokio::test]
-    async fn a_quote_the_wallet_does_not_hold_has_an_identity_no_transfer_shares() {
+    #[test]
+    fn a_quote_the_wallet_does_not_hold_gets_the_placeholder_identity() {
         let args = json!({ "quoteId": "target-tests-unknown-quote", "confirmed": true });
         for args in [args, json!({ "confirmed": true })] {
-            let target = approval_target(TOOL, &args).await;
+            let target = approval_target(TOOL, &args);
             assert_eq!(target.identity, "wallet_execute_prepared:<unavailable>");
+            assert!(!is_grantable(&target.identity));
             assert_eq!(target.summary, summarize_action(TOOL, &args));
         }
     }

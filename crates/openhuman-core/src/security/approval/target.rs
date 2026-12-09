@@ -38,8 +38,6 @@ pub(crate) fn is_grantable(identity: &str) -> bool {
     .contains(&identity)
 }
 
-/// Stable identity used by persistent approval grants.
-///
 /// `composio_execute` and `mcp_registry_tool_call` each carry many actions
 /// under one tool name, so their identity names the action itself.
 pub(crate) fn approval_tool_name<'a>(tool_name: &'a str, args: &'a Value) -> Cow<'a, str> {
@@ -58,19 +56,9 @@ pub(crate) fn approval_tool_name<'a>(tool_name: &'a str, args: &'a Value) -> Cow
     }
 }
 
-fn call_summary(tool_name: &str, args: &Value) -> String {
-    if tool_name == MCP_TOOL_CALL_TOOL {
-        if let (Some(server), Some(tool)) = (trimmed(args, "server_id"), trimmed(args, "tool_name"))
-        {
-            let bytes = serde_json::to_vec(args).map(|b| b.len()).unwrap_or(0);
-            return format!("{tool_name}(server={server}, tool={tool}, {bytes} bytes)");
-        }
-    }
-    summarize_action(tool_name, args)
-}
-
-/// The target of a prepared wallet transfer: the exact transfer when the quote
-/// is known, otherwise an identity no stored grant can name.
+/// The target of a prepared wallet transfer: the exact transfer from the
+/// sending account when the quote is known, otherwise a placeholder identity
+/// that is never granted.
 #[cfg(feature = "web3")]
 fn wallet_target(
     tool_name: &str,
@@ -92,8 +80,8 @@ fn wallet_target(
         .unwrap_or(&quote.asset_symbol);
     ApprovalTarget {
         identity: format!(
-            "{tool_name}:{network}:{}:{asset}:{}",
-            quote.to_address, quote.amount_raw
+            "{tool_name}:{network}:{}:{}:{asset}:{}",
+            quote.from_address, quote.to_address, quote.amount_raw
         ),
         summary: format!(
             "Send {} {} to {} on {network}",
@@ -103,18 +91,18 @@ fn wallet_target(
 }
 
 /// Resolve what approving this call covers.
-pub(crate) async fn approval_target(tool_name: &str, args: &Value) -> ApprovalTarget {
+pub(crate) fn approval_target(tool_name: &str, args: &Value) -> ApprovalTarget {
     #[cfg(feature = "web3")]
     if tool_name == crate::web3::wallet::automation_tools::WALLET_EXECUTE_PREPARED_TOOL {
         let quote = match trimmed(args, "quoteId") {
-            Some(quote_id) => crate::modules::wallet_service::prepared_quote(quote_id).await,
+            Some(quote_id) => crate::modules::wallet_service::prepared_quote(quote_id),
             None => None,
         };
         return wallet_target(tool_name, args, quote.as_ref());
     }
     ApprovalTarget {
         identity: approval_tool_name(tool_name, args).into_owned(),
-        summary: call_summary(tool_name, args),
+        summary: summarize_action(tool_name, args),
     }
 }
 

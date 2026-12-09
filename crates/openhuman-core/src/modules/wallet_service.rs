@@ -164,11 +164,14 @@ pub(crate) async fn prepare_native_transfer(
 }
 
 /// The prepared quote an approval prompt describes, when the running service
-/// still holds it. Never starts the service.
-pub(crate) async fn prepared_quote(
-    quote_id: &str,
-) -> Option<tinywallet_bus::wire::PreparedTransaction> {
-    live_quote(&native_wallet_service().lock().await, quote_id, now_ms())
+/// holds it and no wallet operation is in flight. Never starts or waits on
+/// the service.
+pub(crate) fn prepared_quote(quote_id: &str) -> Option<tinywallet_bus::wire::PreparedTransaction> {
+    live_quote(
+        &*native_wallet_service().try_lock().ok()?,
+        quote_id,
+        now_ms(),
+    )
 }
 
 fn live_quote(

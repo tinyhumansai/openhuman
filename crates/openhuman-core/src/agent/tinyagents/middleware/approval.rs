@@ -94,7 +94,7 @@ impl ApprovalSecurityMiddleware {
         ctx: &RunContext<crate::agent::tinyagents::host::OpenHumanRunContext>,
         call: &TaToolCall,
     ) -> ApprovalResolution {
-        let target = approval_target(&call.name, &call.arguments).await;
+        let target = approval_target(&call.name, &call.arguments);
         tracing::debug!(
             tool = %call.name,
             approval_name = %target.identity,
