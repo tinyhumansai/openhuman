@@ -224,3 +224,120 @@ async fn oversized_local_file_marker_fails_before_primary_or_materialization() {
     assert_eq!(primary.0.load(Ordering::SeqCst), 0);
     assert!(!uploads.join("legacy-media").exists());
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stored_upload_is_read_only_at_its_own_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("acting");
+    let upload = root.join("uploads/thread/id/note.txt");
+    tokio::fs::create_dir_all(upload.parent().unwrap())
+        .await
+        .unwrap();
+    tokio::fs::write(&upload, b"stored").await.unwrap();
+    let other = temp.path().join("other.txt");
+    tokio::fs::write(&other, b"other").await.unwrap();
+    let mut config = Config::default();
+    config.action_dir = root.clone();
+    config.workspace_dir = temp.path().join("internal");
+    let model = AttachmentModel {
+        config: Arc::new(config),
+        core: None,
+        fallback_cache: std::sync::Mutex::new(Default::default()),
+        controls: None,
+    };
+    let scope = AttachmentAccessScope::default();
+    let reference = "uploads/thread/id/note.txt";
+    assert_eq!(
+        model
+            .read(reference, InputModality::Document, &scope)
+            .await
+            .unwrap(),
+        b"stored"
+    );
+
+    tokio::fs::remove_file(&upload).await.unwrap();
+    std::os::unix::fs::symlink(&other, &upload).unwrap();
+    let read = model.read(reference, InputModality::Document, &scope).await;
+    assert!(
+        read.as_deref().map_or(true, |bytes| bytes != b"other"),
+        "the read returned bytes from another file"
+    );
+    assert!(read.is_err());
+}
+
+#[tokio::test]
+async fn a_model_call_fetches_no_url_under_local_only() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = Config::default();
+    config.action_dir = temp.path().join("acting");
+    config.workspace_dir = temp.path().join("internal");
+    config.multimodal.allow_remote_fetch = true;
+    config.privacy.mode = crate::config::PrivacyMode::LocalOnly;
+    let model = AttachmentModel {
+        config: Arc::new(config),
+        core: None,
+        fallback_cache: std::sync::Mutex::new(Default::default()),
+        controls: None,
+    };
+    let block = ContentBlock::Image(ImageRef {
+        url: "http://127.0.0.1:9/picture.png".into(),
+        mime_type: Some("image/png".into()),
+    });
+    let error = model
+        .resolve_block(&block, &AttachmentAccessScope::default(), false)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("remote attachment fetch is disabled"),
+        "the model call went to the fetcher: {error}"
+    );
+}
+
+#[tokio::test]
+async fn a_model_call_reads_the_live_mode_on_each_request() {
+    use crate::config::PrivacyMode;
+    use crate::security::live_policy::test_privacy_scope;
+    let _standard = test_privacy_scope(PrivacyMode::Standard);
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = Config::default();
+    config.action_dir = temp.path().join("acting");
+    config.workspace_dir = temp.path().join("internal");
+    config.multimodal.allow_remote_fetch = true;
+    let model = AttachmentModel {
+        config: Arc::new(config),
+        core: None,
+        fallback_cache: std::sync::Mutex::new(Default::default()),
+        controls: None,
+    };
+    let block = ContentBlock::Image(ImageRef {
+        url: "http://127.0.0.1:9/picture.png".into(),
+        mime_type: Some("image/png".into()),
+    });
+
+    {
+        let _live = test_privacy_scope(PrivacyMode::LocalOnly);
+        let limits = super::owner::media_request_config(&model.config);
+        assert!(limits.images.allow_remote_fetch);
+        let error = remote_read_error(&model, &block).await;
+        assert!(
+            error.contains("remote attachment fetch is disabled"),
+            "the model call went to the fetcher: {error}"
+        );
+    }
+
+    let error = remote_read_error(&model, &block).await;
+    assert!(
+        !error.contains("remote attachment fetch is disabled"),
+        "the live mode was kept after it changed: {error}"
+    );
+}
+
+async fn remote_read_error(model: &AttachmentModel, block: &ContentBlock) -> String {
+    model
+        .resolve_block(block, &AttachmentAccessScope::default(), false)
+        .await
+        .unwrap_err()
+        .to_string()
+}

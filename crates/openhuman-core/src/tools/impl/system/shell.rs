@@ -308,8 +308,12 @@ impl ShellTool {
         // A run whose sandbox mode is `Sandboxed` always takes the sandbox
         // path below (`should_plan_command`), so its command is jailed unless
         // the plan resolves it to the host; `run_in_policy` refuses that case.
+        // Both decisions read this one mode, which includes a jail kept from a
+        // parent run.
+        let sandbox_mode =
+            crate::agent::tinyagents::host::run_context::shell_sandbox_mode_for_tool(context);
         let jailed = matches!(
-            crate::agent::tinyagents::host::run_context::sandbox_mode_for_tool(context),
+            sandbox_mode,
             Some(tinyagents_definition::SandboxMode::Sandboxed)
         );
         let floor_waived = match self.check_for_execution(command, jailed).await {
@@ -358,20 +362,16 @@ impl ShellTool {
 
         // A sandboxed agent or an explicit operator backend uses the sandbox
         // execution path. Security checks above still apply.
-        let sandbox_required = match crate::sandbox::policy::should_plan_command(
-            ctx,
-            crate::agent::tinyagents::host::run_context::sandbox_mode_for_tool(context),
-        )
-        .await
-        {
-            Ok(required) => required,
-            Err(err) => {
-                return (
-                    false,
-                    ToolResult::error(format!("Cannot read sandbox configuration: {err}")),
-                );
-            }
-        };
+        let sandbox_required =
+            match crate::sandbox::policy::should_plan_command(ctx, sandbox_mode).await {
+                Ok(required) => required,
+                Err(err) => {
+                    return (
+                        false,
+                        ToolResult::error(format!("Cannot read sandbox configuration: {err}")),
+                    );
+                }
+            };
         if sandbox_required {
             let action_dir = self.effective_action_dir_for_context(context);
             let timeout = requested_timeout;

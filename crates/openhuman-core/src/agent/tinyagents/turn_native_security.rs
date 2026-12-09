@@ -1,7 +1,7 @@
 use super::*;
 use tinyagents_harness::host::security_gate::{ContentOrigin, ScreenOutcome};
 
-pub(super) trait NativeSecurityGate: SecurityGate {
+pub(crate) trait NativeSecurityGate: SecurityGate {
     fn take_audit_request_id(&self, call_id: &str) -> Option<String>;
 }
 
@@ -11,13 +11,13 @@ impl NativeSecurityGate for OpenHumanSecurityGate {
     }
 }
 
-pub(super) struct NativeSubagentSecurityMiddleware<G = OpenHumanSecurityGate> {
+pub(crate) struct NativeSubagentSecurityMiddleware<G = OpenHumanSecurityGate> {
     gate: Arc<G>,
     agent_id: String,
 }
 
 impl<G> NativeSubagentSecurityMiddleware<G> {
-    pub(super) fn new(gate: Arc<G>, agent_id: String) -> Self {
+    pub(crate) fn new(gate: Arc<G>, agent_id: String) -> Self {
         Self { gate, agent_id }
     }
 }

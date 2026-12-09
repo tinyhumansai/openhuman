@@ -40,6 +40,19 @@ pub(crate) fn fetch_client() -> reqwest::Client {
     crate::config::build_runtime_proxy_client_with_timeouts(FETCH_PROXY_SERVICE, 30, 10)
 }
 
+/// Whether an attachment URL may be fetched. Under Local-only privacy mode,
+/// read from the saved config or the live policy, no URL is fetched, loopback
+/// included.
+pub(crate) fn remote_fetch_allowed(config: &Config, enabled: bool) -> bool {
+    use crate::config::PrivacyMode;
+    let local_only = config.privacy.mode == PrivacyMode::LocalOnly
+        || crate::security::live_policy::current_privacy_mode() == PrivacyMode::LocalOnly;
+    if enabled && local_only {
+        tracing::debug!("[attachments] remote fetch is off under local-only privacy mode");
+    }
+    enabled && !local_only
+}
+
 pub(crate) fn attach_request_scope(
     request: &mut tinyinference_llm::model::ModelRequest,
     context: &crate::agent::tinyagents::host::OpenHumanRunContext,
@@ -244,10 +257,43 @@ pub(crate) async fn resolve_path(
     } else {
         root.join(reference)
     };
-    policy
+    let resolved = policy
         .validate_path(&path.to_string_lossy())
         .await
-        .map_err(anyhow::Error::msg)
+        .map_err(anyhow::Error::msg)?;
+    stored_upload_in_place(&root, &path, &resolved).await?;
+    Ok(resolved)
+}
+
+/// A stored upload is a regular file the host wrote under `<root>/uploads`.
+/// A path there must resolve to exactly itself under the canonical root: the
+/// file is read only at its own path, through its own folders.
+async fn stored_upload_in_place(root: &Path, path: &Path, resolved: &Path) -> anyhow::Result<()> {
+    let Ok(canonical_root) = tokio::fs::canonicalize(root).await else {
+        return Ok(());
+    };
+    let Some(relative) = path
+        .strip_prefix(root)
+        .or_else(|_| path.strip_prefix(&canonical_root))
+        .ok()
+        .map(|relative| {
+            relative
+                .components()
+                .filter(|component| !matches!(component, Component::CurDir))
+                .collect::<PathBuf>()
+        })
+        .filter(|relative| relative.starts_with("uploads"))
+    else {
+        return Ok(());
+    };
+    let resolved = tokio::fs::canonicalize(resolved)
+        .await
+        .unwrap_or_else(|_| resolved.to_path_buf());
+    if resolved != canonical_root.join(relative) {
+        tracing::debug!("[attachments] stored upload does not resolve to its own path; refused");
+        anyhow::bail!("attachment path is not permitted");
+    }
+    Ok(())
 }
 
 pub(super) async fn is_missing_local_reference(
@@ -444,11 +490,14 @@ pub(crate) async fn stage(
             anyhow::bail!("empty attachment reference");
         }
         let max_bytes = if image { image_mb } else { file_mb } * 1024 * 1024;
-        let remote = if image {
-            config.multimodal.allow_remote_fetch
-        } else {
-            config.multimodal_files.allow_remote_fetch
-        };
+        let remote = remote_fetch_allowed(
+            config,
+            if image {
+                config.multimodal.allow_remote_fetch
+            } else {
+                config.multimodal_files.allow_remote_fetch
+            },
+        );
         let limits = FileLimits {
             max_files: max_files.max(1),
             max_file_size_mb: max_bytes / 1024 / 1024,
@@ -684,3 +733,7 @@ mod tests;
 #[cfg(test)]
 #[path = "mod_access_tests.rs"]
 mod access_tests;
+
+#[cfg(test)]
+#[path = "remote_fetch_tests.rs"]
+mod remote_fetch_tests;
