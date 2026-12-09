@@ -298,8 +298,12 @@ async fn serve_bound(
                 .await
         });
         let preflight_runtime = Arc::clone(&runtime);
-        let mut preflight =
-            tokio::spawn(async move { preflight_runtime.complete_secret_preflight().await });
+        // Aborting this serving future must stop preflight and service start
+        // too: a dropped plain `JoinHandle` detaches its task, which would keep
+        // the runtime alive and working after the caller stopped the server.
+        let mut preflight = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+            preflight_runtime.complete_secret_preflight().await
+        }));
         // Enter the shutdown select before the preflight task can run. A
         // preflight may do synchronous work before its first await, and must
         // not monopolize a runtime worker before cancellation is observed.
@@ -320,8 +324,9 @@ async fn serve_bound(
                 Ok(Ok(())) => {
                     log::debug!("[core] secret preflight complete; starting services");
                     let startup_runtime = Arc::clone(&runtime);
-                    let mut service_start =
-                        tokio::spawn(async move { startup_runtime.start_services().await });
+                    let mut service_start = tokio_util::task::AbortOnDropHandle::new(
+                        tokio::spawn(async move { startup_runtime.start_services().await }),
+                    );
                     tokio::select! {
                         result = await_http_server(&mut server, server_shutdown.as_ref()) => {
                             service_start.abort();
