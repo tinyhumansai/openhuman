@@ -397,7 +397,8 @@ function FlowEditor({
   const [running, setRunning] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
 
-  const { flowId, graph, requireApproval } = editorFlow;
+  const { flowId, graph, requireApproval: loadedRequireApproval } = editorFlow;
+  const [requireApproval, setRequireApproval] = useState(loadedRequireApproval);
   // Draft (unsaved) canvases have no persisted id yet; Save creates the flow
   // rather than updating one, and there is nothing runnable to run.
   const isDraft = flowId === null;
@@ -646,6 +647,9 @@ function FlowEditor({
       // baseline, so it stays correct either way. Only the remount is gated.
       persistedGraphRef.current = persisted;
       persistedNameRef.current = updated.name;
+      if (requireApprovalChanged) {
+        setRequireApproval(effectiveRequireApproval);
+      }
       setDraftGraph(persisted);
       if (updated.name !== name) {
         // Re-sync BOTH title states from the response — leaving `titleDraft`
@@ -1428,6 +1432,9 @@ function FlowEditor({
                     flowId={flowId}
                     flowName={name}
                     flowRequireApproval={requireApproval}
+                    proposalAdoptsName={
+                      !renaming && isPlaceholderTitle(titleDraft, t('flows.page.newWorkflow'))
+                    }
                     onProposal={handleProposal}
                     onAccept={handleAcceptProposal}
                     onReject={handleRejectProposal}

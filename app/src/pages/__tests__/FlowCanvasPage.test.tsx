@@ -1189,6 +1189,32 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
     );
   });
 
+  it('tracks the last saved approval policy so a later proposal back to the loaded value shows as a change', async () => {
+    getFlow.mockResolvedValue(makeFlow({ require_approval: false }));
+    updateFlow.mockResolvedValue(makeFlow({ require_approval: true }));
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+    expect(copilotPanelProps.current?.flowRequireApproval).toBe(false);
+
+    await acceptProposal(makeProposal({ requireApproval: true }));
+
+    await waitFor(() => expect(copilotPanelProps.current?.flowRequireApproval).toBe(true));
+  });
+
+  it('tells the copilot panel whether Accept will adopt the proposed name', async () => {
+    getFlow.mockResolvedValue(makeFlow({ name: 'My flow' }));
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+    expect(copilotPanelProps.current?.proposalAdoptsName).toBe(false);
+  });
+
+  it('tells the copilot panel Accept will adopt the proposed name for a placeholder title', async () => {
+    getFlow.mockResolvedValue(makeFlow({ name: 'New workflow' }));
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+    expect(copilotPanelProps.current?.proposalAdoptsName).toBe(true);
+  });
+
   // Regression test for the review finding (F1, HIGH): `handleAcceptProposal`
   // used to swallow a failed accept-triggered save (log + no rethrow), so
   // `onAccept` always resolved — the copilot panel's `clearProposal()` always
