@@ -491,6 +491,20 @@ fn file_keyring_directory_resolves_a_symlinked_workspace_to_its_real_path() {
     );
 }
 
+/// The module takes its store directory as a string, so a real path that is
+/// not valid UTF-8 gets no keyring rather than a lossily converted one.
+#[cfg(unix)]
+#[test]
+fn file_keyring_needs_a_utf8_workspace_path() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"workspace-\xff"));
+
+    assert_eq!(module_keyring_backend(Some("file"), &workspace), None);
+}
+
 #[test]
 fn os_unset_and_unknown_keyring_selections_stay_on_the_os_store() {
     let workspace = keyring_workspace();
