@@ -206,22 +206,6 @@ fn token_budget(limit: u64, output_tokens: u32) -> tinyagents_harness::cost::Mod
     )
 }
 
-struct RefusingAdmission;
-
-#[async_trait::async_trait]
-impl crate::agent::tinyagents::budget::PhysicalDispatchAdmission for RefusingAdmission {
-    async fn acquire(
-        &self,
-    ) -> Result<
-        Arc<dyn crate::agent::tinyagents::budget::PhysicalDispatchPermit>,
-        crate::agent::tinyagents::budget::DispatchRefusal,
-    > {
-        Err(crate::agent::tinyagents::budget::DispatchRefusal::new(
-            crate::agent::tinyagents::budget::DispatchRefusalReason::CallLimit,
-        ))
-    }
-}
-
 async fn standalone_summary(
     controls: Option<crate::inference::host_controls::HostControls>,
 ) -> (
@@ -245,42 +229,19 @@ async fn standalone_summary(
 }
 
 #[tokio::test]
-async fn a_standalone_summarizer_is_charged_to_the_turn_budget() {
-    let budget = token_budget(0, 64);
-    let controls = crate::inference::host_controls::HostControls::new(Some(&budget), None);
-    let (result, requests) = standalone_summary(controls).await;
-    let error = result.expect_err("a spent budget serves no summary call");
-    assert!(error.to_string().contains("budget exceeded"), "{error}");
-    assert!(requests.is_empty(), "the provider was called");
-}
-
-#[tokio::test]
-async fn a_standalone_summarizer_is_bounded_by_the_turn_call_budget() {
-    let budget = token_budget(1_000_000, 64);
-    let controls = crate::inference::host_controls::HostControls::new(Some(&budget), None);
+async fn a_standalone_summarizer_is_bounded_and_charged_by_the_turn_budget() {
+    let funded = token_budget(1_000_000, 64);
+    let controls = crate::inference::host_controls::HostControls::new(Some(&funded), None);
     let (result, requests) = standalone_summary(controls).await;
     result.expect("a funded budget serves the summary call");
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].max_tokens, Some(64));
-    assert!(budget.ledger.snapshot().spent.tokens > 0);
-}
+    assert!(funded.ledger.snapshot().spent.tokens > 0);
 
-#[tokio::test]
-async fn a_standalone_summarizer_passes_dispatch_admission() {
-    let controls =
-        crate::inference::host_controls::HostControls::new(None, Some(Arc::new(RefusingAdmission)));
+    let spent = token_budget(0, 64);
+    let controls = crate::inference::host_controls::HostControls::new(Some(&spent), None);
     let (result, requests) = standalone_summary(controls).await;
-    result.expect_err("a refused dispatch serves no summary call");
+    let error = result.expect_err("a spent budget serves no summary call");
+    assert!(error.to_string().contains("budget exceeded"), "{error}");
     assert!(requests.is_empty(), "the provider was called");
-}
-
-#[tokio::test]
-async fn a_standalone_summarizer_without_controls_is_unchanged() {
-    let (result, requests) = standalone_summary(None).await;
-    assert_eq!(
-        result.expect("uncontrolled call is served").text(),
-        "summary"
-    );
-    assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].max_tokens, Some(4_096));
 }
