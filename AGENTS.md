@@ -532,7 +532,10 @@ seed history by hand, or pick a transcript by recency.
 and `TokenSource`. It controls background services with `ServiceSet`, runtime
 domains with `DomainSet`, and tool visibility with `ToolGroups`, then hands
 them to the core's doc-hidden `CoreBuilder` seam. These controls only narrow
-capabilities.
+capabilities. The seam stays `pub` because `openhuman-embed` and the root e2e
+tests construct it and Rust has no visibility limited to chosen crates;
+`#[doc(hidden)]` hides it from the docs, not from callers. It is not an
+embedding API: build through `RuntimeBuilder`.
 
 Cargo default features define the contributor build;
 `scripts/ci/product-features.txt` defines the shipped product. The Tauri shell
