@@ -94,10 +94,8 @@ fn wallet_target(
 pub(crate) fn approval_target(tool_name: &str, args: &Value) -> ApprovalTarget {
     #[cfg(feature = "web3")]
     if tool_name == crate::web3::wallet::automation_tools::WALLET_EXECUTE_PREPARED_TOOL {
-        let quote = match trimmed(args, "quoteId") {
-            Some(quote_id) => crate::modules::wallet_service::prepared_quote(quote_id),
-            None => None,
-        };
+        let quote =
+            trimmed(args, "quoteId").and_then(crate::modules::wallet_service::prepared_quote);
         return wallet_target(tool_name, args, quote.as_ref());
     }
     ApprovalTarget {

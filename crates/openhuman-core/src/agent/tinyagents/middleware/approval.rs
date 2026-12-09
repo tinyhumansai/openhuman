@@ -28,18 +28,6 @@ pub(super) fn approval_resolution_without_gate(
     }
 }
 
-/// `wrap_tool`: route OpenHuman's human-in-the-loop **approval gate** through a
-/// named tinyagents tool middleware (issue #4249, Phase 1). A tool with an
-/// external effect intercepts through the global [`ApprovalGate`]; a denial
-/// short-circuits with the reason as a model-consumable [`TaToolResult`]
-/// (`next` is never called), and an allowed call records a terminal audit row
-/// once the tool resolves.
-///
-/// This replaces the inline approval block that used to live in
-/// canonical tool dispatch, giving approval a stable middleware name and
-/// letting it short-circuit cleanly. Tool-*internal* security (path/command
-/// policy via `live_policy`) stays inside each tool — it needs tool-specific
-/// operation semantics the harness boundary can't reconstruct generically.
 pub(crate) struct ApprovalSecurityMiddleware {
     /// The same `Arc`-shared tool sets the runner registers, used to resolve a
     /// call's OpenHuman `Tool` by name so `external_effect_with_args` can gate.
