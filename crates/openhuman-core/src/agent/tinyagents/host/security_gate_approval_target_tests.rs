@@ -141,3 +141,24 @@ async fn a_stored_grant_for_one_mcp_tool_does_not_cover_another_server_or_tool()
     .expect("the granted server and tool does not wait for a decision");
     assert!(matches!(granted, GateDecision::Prompted { approved: true }));
 }
+
+#[tokio::test]
+async fn a_saved_placeholder_identity_never_allows_an_unreadable_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let approval = Arc::new(approval_gate_allowing(
+        dir.path(),
+        &["mcp_registry_tool_call:<invalid-target>"],
+    ));
+    let call = req(MCP_DISPATCHER, json!({ "arguments": {} })).with_call_id("call-unreadable");
+    let task = tokio::spawn(park_in_chat(approval.clone(), "t-mcp-unreadable", call));
+
+    let row = parked_row(&approval, "t-mcp-unreadable").await;
+    assert_eq!(row.tool_name, "mcp_registry_tool_call:<invalid-target>");
+    approval
+        .decide(
+            &row.request_id,
+            crate::security::approval::ApprovalDecision::Deny,
+        )
+        .unwrap();
+    assert!(matches!(task.await.unwrap(), GateDecision::Deny { .. }));
+}

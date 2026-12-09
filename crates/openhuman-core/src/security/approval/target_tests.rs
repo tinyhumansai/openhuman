@@ -63,6 +63,19 @@ async fn composio_and_plain_tools_keep_their_identity_and_summary() {
     assert_eq!(plain.summary, summarize_action("slack_post", &args));
 }
 
+#[test]
+fn placeholder_identities_are_never_grantable() {
+    for identity in [
+        "composio_execute:<invalid-action>",
+        "mcp_registry_tool_call:<invalid-target>",
+        "wallet_execute_prepared:<unavailable>",
+    ] {
+        assert!(!is_grantable(identity), "{identity}");
+    }
+    assert!(is_grantable("mcp_registry_tool_call:alpha:send_message"));
+    assert!(is_grantable("slack_post"));
+}
+
 #[cfg(feature = "web3")]
 mod wallet {
     use super::*;

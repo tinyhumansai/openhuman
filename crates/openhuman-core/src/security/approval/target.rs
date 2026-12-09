@@ -11,7 +11,6 @@ const COMPOSIO_EXECUTE_TOOL: &str = "composio_execute";
 const INVALID_COMPOSIO_APPROVAL_NAME: &str = "composio_execute:<invalid-action>";
 const MCP_TOOL_CALL_TOOL: &str = "mcp_registry_tool_call";
 const INVALID_MCP_APPROVAL_NAME: &str = "mcp_registry_tool_call:<invalid-target>";
-#[cfg(feature = "web3")]
 const UNAVAILABLE_WALLET_APPROVAL_NAME: &str = "wallet_execute_prepared:<unavailable>";
 
 /// The identity and card summary of one approval-bound tool call.
@@ -26,6 +25,17 @@ fn trimmed<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
+}
+
+/// Whether "Always allow" may be saved for, and matched against, `identity`.
+/// The placeholder identities of an unreadable call never are.
+pub(crate) fn is_grantable(identity: &str) -> bool {
+    ![
+        INVALID_COMPOSIO_APPROVAL_NAME,
+        INVALID_MCP_APPROVAL_NAME,
+        UNAVAILABLE_WALLET_APPROVAL_NAME,
+    ]
+    .contains(&identity)
 }
 
 /// Stable identity used by persistent approval grants.

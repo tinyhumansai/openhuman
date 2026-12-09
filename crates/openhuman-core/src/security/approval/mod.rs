@@ -44,7 +44,7 @@ pub use schemas::all_registered_controllers as all_approval_registered_controlle
 #[cfg(test)]
 pub(crate) use schemas::approval_parameter_contracts;
 pub use summary::summarize_action;
-pub(crate) use target::approval_target;
+pub(crate) use target::{approval_target, is_grantable};
 #[cfg(test)]
 pub(crate) use target::approval_tool_name;
 pub use types::{
