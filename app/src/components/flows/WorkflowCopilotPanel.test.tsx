@@ -253,6 +253,23 @@ describe('WorkflowCopilotPanel', () => {
     expect(screen.queryByText('flows.copilot.noChanges')).not.toBeInTheDocument();
   });
 
+  it('shows the current name in the diff when Accept will not rename the flow', () => {
+    hookState.proposal = { ...proposalWith(['a', 'b']), name: 'New name', requireApproval: false };
+    render(
+      <WorkflowCopilotPanel
+        graph={graph(['a', 'b'])}
+        flowName="Old name"
+        flowRequireApproval={false}
+        proposalAdoptsName={false}
+        onProposal={vi.fn()}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+      />
+    );
+    expect(screen.queryByText('"New name"')).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId('workflow-proposal-diff-meta')).toHaveLength(0);
+  });
+
   it('Accept calls onAccept (host applies + saves) and clears the proposal once it resolves', async () => {
     const onAccept = vi.fn().mockResolvedValue(undefined);
     hookState.proposal = proposalWith(['a', 'c']);

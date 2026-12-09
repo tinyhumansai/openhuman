@@ -85,6 +85,8 @@ interface Props {
   /** The saved flow's name and approval setting, compared against a proposal's. */
   flowName?: string;
   flowRequireApproval?: boolean;
+  /** Whether accepting a proposal renames the flow; false keeps the current name. */
+  proposalAdoptsName?: boolean;
   /**
    * Fires when the agent returns a fresh proposal, so the host can enter its
    * diff-preview overlay. The host computes/holds the preview; this panel only
@@ -172,6 +174,7 @@ export default function WorkflowCopilotPanel({
   flowId = null,
   flowName,
   flowRequireApproval,
+  proposalAdoptsName = true,
   onProposal,
   onAccept,
   onReject,
@@ -546,7 +549,10 @@ export default function WorkflowCopilotPanel({
               current={graph}
               proposed={proposal.graph as WorkflowGraph}
               currentMeta={{ name: flowName, requireApproval: flowRequireApproval }}
-              proposedMeta={{ name: proposal.name, requireApproval: proposal.requireApproval }}
+              proposedMeta={{
+                name: proposalAdoptsName ? proposal.name : flowName,
+                requireApproval: proposal.requireApproval,
+              }}
             />
           </div>
 
