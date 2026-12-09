@@ -180,9 +180,8 @@ fn socket_is_authed(socket: &SocketRef) -> bool {
     socket.extensions.get::<AuthedConnection>().is_some()
 }
 
-/// Best-effort disconnect. Called when we discover an unauthenticated socket
-/// inside an event handler — the connect middleware already refuses bad
-/// origins / wrong tokens, so this is purely a defense-in-depth path.
+/// Best-effort disconnect of an unauthenticated socket found inside an event
+/// handler.
 fn drop_unauthed(socket: &SocketRef, reason: &'static str) {
     log::warn!(
         "[socketio] dropping unauthenticated socket id={} reason={}",
@@ -272,8 +271,6 @@ pub(crate) fn attach_socketio_with_preflight(
 
     io.ns(
         "/",
-        // Runs only for a socket the middleware accepted; a refused one gets
-        // a connect error and never joins the namespace.
         (move |socket: SocketRef| {
             let client_id = socket.id.to_string();
             log::info!("[socketio] client connected id={client_id} (authenticated)");
