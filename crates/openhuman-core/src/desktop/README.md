@@ -2,8 +2,8 @@
 
 Core-side logic that exists to serve the desktop client: the app-state
 snapshot the shell polls, the notification center,
-the model-health dashboard, the provider respond queue, and opt-in native
-desktop control. A headless or embedded host has little use for any of it,
+the model-health dashboard, and opt-in native desktop control. A headless or
+embedded host has little use for any of it,
 which is why these domains are grouped here and tagged `DomainGroup::Desktop`.
 
 This is not the Tauri shell. The shell lives in [`crates/openhuman-app/`](../../../openhuman-app/) and
@@ -37,7 +37,7 @@ Each one meets the frontend in one of two ways:
 ```
 
 Request and response flows (the app-state snapshot, the notification list,
-model health, the respond queue, desktop status) are ordinary controllers
+model health, desktop status) are ordinary controllers
 registered under `DomainGroup::Desktop` in [`core/all.rs`](../core/all.rs). Push flows use
 process-global `tokio::sync::broadcast` channels that the Socket.IO server in
 [`crates/openhuman-rpc`](../../../openhuman-rpc/) subscribes to and forwards. Notifications get onto
