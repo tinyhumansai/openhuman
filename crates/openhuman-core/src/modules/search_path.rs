@@ -1,18 +1,17 @@
-//! Search-path loading that honours disabled `[components]` and host config.
+//! Search-path loading for registered modules.
 //!
-//! tinybus's `load_search_paths` admits every artifact in every directory, so a
-//! disabled component's library would be mapped (and never unloaded) just by
-//! sitting on the path. This walks the same directories but leaves out files
-//! named after a disabled module's library, without opening them. TinyMCP is
-//! also loaded separately because they require the host storage callback.
+//! The search path is the directories named in `OPENHUMAN_MODULE_PATH` and
+//! nothing else. Within them only a library file named for a registry record
+//! is opened; any other file is left alone. A disabled component's library is
+//! skipped without opening it, and callback-bound modules are left for the
+//! `ensure_loaded` path, which installs their host binding before loading.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use tinybus::module::{ModuleHost, ModuleInfo};
 
-/// Modules that need host-supplied configuration cannot be admitted by
-/// TinyBus's generic search-path loader, which initializes them with `{}`.
-/// Leave those artifacts for the configured load below.
+/// Library stems of the modules that need host-supplied configuration at
+/// load.
 pub fn configured_module_lib_stems() -> Vec<String> {
     super::ops::CALLBACK_BOUND_MODULES
         .into_iter()
@@ -68,11 +67,51 @@ fn is_skipped(path: &Path, skip: &[String]) -> bool {
         .is_some_and(|stem| skip.iter().any(|s| s == stem))
 }
 
-/// Load search-path modules, supplying host config to modules that need it.
+const MODULE_PATH_ENV: &str = "OPENHUMAN_MODULE_PATH";
+
+/// The existing directories named in `OPENHUMAN_MODULE_PATH`, in order.
+fn module_path_dirs() -> Vec<PathBuf> {
+    std::env::var_os(MODULE_PATH_ENV)
+        .map(|dirs| {
+            std::env::split_paths(&dirs)
+                .filter(|dir| dir.is_dir())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The library files in `dir` named for a registered module, with its id.
+fn registered_artifacts(dir: &Path) -> Vec<(PathBuf, &'static str)> {
+    let mut files: Vec<_> = match std::fs::read_dir(dir) {
+        Ok(entries) => entries.filter_map(|e| e.ok().map(|e| e.path())).collect(),
+        Err(_) => Vec::new(),
+    };
+    files.sort();
+    files
+        .into_iter()
+        .filter(|file| {
+            file.extension()
+                .is_some_and(|e| matches!(e.to_str(), Some("so" | "dylib" | "dll")))
+        })
+        .filter_map(|file| {
+            let id = module_id_for_artifact(&file)?;
+            Some((file, id))
+        })
+        .collect()
+}
+
+/// The artifact staged for module `id` on the module search path, if any.
+pub(super) fn staged_artifact(id: &str) -> Option<PathBuf> {
+    module_path_dirs()
+        .iter()
+        .flat_map(|dir| registered_artifacts(dir))
+        .find_map(|(file, staged)| (staged == id).then_some(file))
+}
+
+/// Load the registered modules staged on the module search path, supplying
+/// host config to modules that need it.
 ///
-/// A directory with no disabled or configured modules goes through `load_dir`
-/// unchanged, which keeps tinybus's dependency ordering. A directory holding
-/// either is loaded file by file, with host config for configured modules.
+/// `skip` holds the library stems of disabled modules.
 pub async fn load_enabled<F, Fut>(
     host: &ModuleHost,
     skip: &[String],
@@ -82,34 +121,12 @@ where
     F: Fn(&str) -> Fut,
     Fut: std::future::Future<Output = serde_json::Value>,
 {
-    let disabled = skip.to_vec();
     let configured = configured_module_lib_stems();
     let callback_bound = callback_bound_module_lib_stems();
-    let mut skip = disabled.clone();
-    skip.extend(configured.iter().cloned());
-    skip.extend(callback_bound.iter().cloned());
-    skip.sort();
-    skip.dedup();
-    if skip.is_empty() {
-        return host.load_search_paths();
-    }
     let mut outcomes = Vec::new();
-    for dir in host.search_paths().into_iter().filter(|p| p.is_dir()) {
-        let mut files: Vec<_> = match std::fs::read_dir(&dir) {
-            Ok(entries) => entries.filter_map(|e| e.ok().map(|e| e.path())).collect(),
-            Err(_) => Vec::new(),
-        };
-        files.sort();
-        let has_skipped = files.iter().any(|f| is_skipped(f, &skip));
-        if !has_skipped {
-            match host.load_dir(&dir) {
-                Ok(results) => outcomes.extend(results),
-                Err(error) => outcomes.push(Err(error)),
-            }
-            continue;
-        }
-        for file in files {
-            if is_skipped(&file, &disabled) {
+    for dir in module_path_dirs() {
+        for (file, id) in registered_artifacts(&dir) {
+            if is_skipped(&file, skip) {
                 log::debug!("[modules] search-path artifact skipped: component disabled");
                 continue;
             }
@@ -118,19 +135,10 @@ where
                 continue;
             }
             if is_skipped(&file, &configured) {
-                if let Some(id) = module_id_for_artifact(&file) {
-                    outcomes.push(host.load_file_with_config(&file, module_config(id).await));
-                    continue;
-                }
-                log::debug!("[modules] configured module artifact has no registry entry");
+                outcomes.push(host.load_file_with_config(&file, module_config(id).await));
                 continue;
             }
-            if file
-                .extension()
-                .is_some_and(|e| matches!(e.to_str(), Some("so" | "dylib" | "dll")))
-            {
-                outcomes.push(host.load_file(&file));
-            }
+            outcomes.push(host.load_file(&file));
         }
     }
     outcomes

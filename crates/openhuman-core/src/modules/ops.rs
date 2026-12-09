@@ -35,7 +35,6 @@ use crate::config::Config;
 use tinybus::module::{
     AccessFuture, FailureReporter, LinkedRegistry, LoadError, ModuleAccess, ModuleClient,
     ModuleSource as ResolverSource, ProxyFailure, ReleaseRecord, Resolver, ResolverInputs,
-    SearchPathConfig,
 };
 use tinybus::Proxy;
 
@@ -158,11 +157,9 @@ pub fn resolver(config: &Config) -> Resolver {
             ModuleSource::Release if requires_verified_local_callbacks(record.id) => {
                 // A staged artifact (`OPENHUMAN_MODULE_SOURCE_DIR` or
                 // `OPENHUMAN_MODULE_PATH`) wins over the release, as a local
-                // file: the search-path rung would admit it without the
-                // callbacks these modules need. With none staged the source
-                // stays the pinned release, which the callback loads in
-                // `callback_load` take from the installer bundle or the
-                // digest-verified release cache.
+                // file. With none staged the source stays the pinned release,
+                // which the callback loads in `callback_load` take from the
+                // installer bundle or the digest-verified release cache.
                 if let Some(path) = source::local_artifact(record.id) {
                     sources.insert(
                         record.id.to_string(),
@@ -172,13 +169,20 @@ pub fn resolver(config: &Config) -> Resolver {
                     );
                 }
             }
-            ModuleSource::Release => {}
+            ModuleSource::Release => {
+                if let Some(path) = super::search_path::staged_artifact(record.id) {
+                    sources.insert(
+                        record.id.to_string(),
+                        ResolverSource::LocalFile {
+                            path: path.to_string_lossy().into_owned(),
+                        },
+                    );
+                }
+            }
         }
     }
     let gate_config = Arc::clone(&shared);
     let module_config_source = Arc::clone(&shared);
-    let mut search_skip = disabled_lib_stems(config);
-    search_skip.extend(super::search_path::configured_module_lib_stems());
     Resolver::new(ResolverInputs {
         enabled: config.modules.enabled,
         install_dir: install_dir(config),
@@ -186,11 +190,8 @@ pub fn resolver(config: &Config) -> Resolver {
         bundled_dir: bundled_releases_dir(),
         sources,
         linked: linked_factories,
-        search_paths: Some(SearchPathConfig::new(
-            "OPENHUMAN_MODULE_PATH",
-            "openhuman/modules",
-        )),
-        search_skip,
+        search_paths: None,
+        search_skip: Vec::new(),
         gate: Some(Arc::new(move |id| disabled_component(&gate_config, id))),
         on_resolved: Some(Arc::new(on_resolved)),
         records: registry::release_records(),

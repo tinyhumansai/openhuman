@@ -38,7 +38,7 @@ use std::time::Duration;
 
 use serde::de::DeserializeOwned;
 use serde::Serialize;
-use tinybus::module::{ModuleRuntime, RuntimeNames, RuntimeOptions, SearchPathConfig};
+use tinybus::module::{ModuleRuntime, RuntimeNames, RuntimeOptions};
 
 /// The module bus, built once on first use.
 static RUNTIME: OnceLock<Result<ModuleRuntime, String>> = OnceLock::new();
@@ -105,12 +105,6 @@ fn runtime_now() -> tinybus::Result<&'static ModuleRuntime> {
             },
         )
         .map_err(|error| error.to_string())?;
-        runtime
-            .host()
-            .set_search_path_config(Some(SearchPathConfig::new(
-                "OPENHUMAN_MODULE_PATH",
-                "openhuman/modules",
-            )));
         Ok(runtime)
     });
     let runtime = started

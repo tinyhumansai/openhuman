@@ -5,8 +5,9 @@
 //! Modules marked [`LoadPolicy::Eager`] are loaded, because their absence would
 //! change what the core offers rather than merely delay it. Modules on the search
 //! path are loaded, because that is how an operator or a developer puts an
-//! artifact in front of this host without editing config — tinybus honours
-//! `OPENHUMAN_MODULE_PATH` first, then the platform data directories.
+//! artifact in front of this host without editing config. The search path is
+//! the directories named in `OPENHUMAN_MODULE_PATH`, and only files named for
+//! a registered module are loaded from them.
 //!
 //! What does not happen is downloading every registry entry. A [`LoadPolicy::Lazy`]
 //! module stays unloaded until something asks for it, so a user who never
