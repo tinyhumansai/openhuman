@@ -108,6 +108,19 @@ pub(crate) fn open_state(
     super::state_store::open_workspace_quarantining::<Vec<PendingDeletion>>(workspace_dir, STATE)
 }
 
+/// [`open_state`] on `backend`, for a caller pinned to a backend other than
+/// the one installed for `workspace_dir`.
+pub(crate) fn open_state_on(
+    workspace_dir: &Path,
+    backend: &std::sync::Arc<dyn crate::storage::StorageBackend>,
+) -> anyhow::Result<crate::storage::state_kv::StateKv> {
+    super::state_store::open_workspace_quarantining_with::<Vec<PendingDeletion>>(
+        workspace_dir,
+        backend,
+        STATE,
+    )
+}
+
 /// Queues one deletion from an async storage callback without re-entering the
 /// synchronous storage bridge.
 pub(crate) async fn enqueue_with_state(

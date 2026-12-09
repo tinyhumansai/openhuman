@@ -533,8 +533,13 @@ impl ConversationStore {
     /// Queue persistence keeps its existing IO and process-crash limitations.
     pub fn purge_threads(&self) -> Result<ConversationPurgeStats, String> {
         let workspace_dir = self.workspace_dir.clone();
-        let deletion_state = crate::memory::deletion::open_state(&workspace_dir)
-            .map_err(|error| format!("{LOG_PREFIX} open deletion queue: {error:#}"))?;
+        // A store pinned to a backend queues its deletions on that backend too,
+        // where the drain for this workspace finds them.
+        let deletion_state = match &self.pinned_backend {
+            Some(backend) => crate::memory::deletion::open_state_on(&workspace_dir, backend),
+            None => crate::memory::deletion::open_state(&workspace_dir),
+        }
+        .map_err(|error| format!("{LOG_PREFIX} open deletion queue: {error:#}"))?;
         let stats = self.run("purge_threads", NONE, |s| async move {
             let callback_state = deletion_state;
             s.purge_threads_with_async(move |thread_id| {

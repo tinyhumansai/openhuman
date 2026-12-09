@@ -216,15 +216,16 @@ fn completing_a_sign_in_clears_the_prelogin_store_and_keeps_the_installed_backen
         account_store.transcript_key("account-thread").unwrap(),
         Some("account-key".to_string())
     );
+    assert!(pending(&active_workspace).is_empty());
+    drop(installed);
+    assert!(thread_ids(&ctx, &prelogin_workspace).is_empty());
+    // Read back on the pre-login store's own backend, where its drain runs.
     assert_eq!(
         pending(&prelogin_workspace),
         vec![PendingDeletion::Thread {
             thread_id: "prelogin".to_string(),
         }]
     );
-    assert!(pending(&active_workspace).is_empty());
-    drop(installed);
-    assert!(thread_ids(&ctx, &prelogin_workspace).is_empty());
 }
 
 #[test]

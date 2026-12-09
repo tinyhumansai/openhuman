@@ -118,6 +118,17 @@ pub(crate) fn open_workspace_quarantining<T: DeserializeOwned>(
     open_workspace_quarantining_on::<T>(workspace_dir, &backend, &scope, name)
 }
 
+/// [`open_workspace_quarantining`] on `backend` instead of the backend
+/// installed for `workspace_dir`.
+pub(crate) fn open_workspace_quarantining_with<T: DeserializeOwned>(
+    workspace_dir: &Path,
+    backend: &std::sync::Arc<dyn crate::storage::StorageBackend>,
+    name: &str,
+) -> Result<StateKv> {
+    let scope = workspace_scope(workspace_dir)?;
+    open_workspace_quarantining_on::<T>(workspace_dir, backend, &scope, name)
+}
+
 fn open_workspace_quarantining_on<T: DeserializeOwned>(
     workspace_dir: &Path,
     backend: &std::sync::Arc<dyn crate::storage::StorageBackend>,
