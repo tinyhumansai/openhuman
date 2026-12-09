@@ -11,7 +11,7 @@ fn skips_only_files_named_after_a_disabled_library() {
 
 #[test]
 fn recognizes_source_and_release_artifacts_for_configured_modules() {
-    let stems = configured_module_lib_stems();
+    let stems = callback_bound_module_lib_stems();
     for artifact in [
         "/modules/libtinymcp.so",
         "/modules/libtinymcp_module.so",
@@ -40,7 +40,7 @@ fn defers_tinysecurity_artifacts_until_host_callback_admission() {
         "/modules/tinysecurity_module_module.dll",
     ] {
         assert!(
-            is_skipped(&PathBuf::from(artifact), &configured_module_lib_stems()),
+            is_skipped(&PathBuf::from(artifact), &callback_bound_module_lib_stems()),
             "{artifact} must wait for TinySecurity's host callback binding"
         );
     }
@@ -75,7 +75,6 @@ fn defers_every_callback_bound_module_artifact_to_the_callback_load() {
                 should_defer_to_host_callback(&path),
                 "{artifact} must wait for its host callback binding"
             );
-            assert!(is_skipped(&path, &configured_module_lib_stems()));
         }
     }
 }
@@ -105,10 +104,10 @@ fn rerun_isolated(test: &str, set: &[(&str, &std::path::Path)], unset: &[&str]) 
         command.env_remove(key);
     }
     let output = command.output().expect("run the test in a fresh process");
+    let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        output.status.success(),
-        "isolated search-path test failed\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&output.stdout),
+        output.status.success() && stdout.contains("test result: ok. 1 passed"),
+        "isolated search-path test did not run and pass once\nstdout:\n{stdout}\nstderr:\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
 }
@@ -121,7 +120,7 @@ fn stand_in(dir: &std::path::Path, name: &str) -> PathBuf {
 
 async fn boot_outcomes() -> Vec<Result<ModuleInfo, tinybus::Error>> {
     let runtime = super::super::runtime::runtime().await.unwrap();
-    load_enabled(runtime.host(), &[], |_| async { serde_json::json!({}) }).await
+    load_enabled(runtime.host(), &[])
 }
 
 #[cfg(target_os = "linux")]
@@ -140,6 +139,8 @@ async fn a_library_in_the_per_user_data_directory_is_not_considered() {
         );
         return;
     }
+    let runtime = super::super::runtime::runtime().await.unwrap();
+    assert!(runtime.host().search_paths().is_empty());
     assert!(boot_outcomes().await.is_empty());
 }
 

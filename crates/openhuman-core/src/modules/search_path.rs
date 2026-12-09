@@ -1,32 +1,9 @@
-//! Search-path loading for registered modules.
-//!
-//! The search path is the directories named in `OPENHUMAN_MODULE_PATH` and
-//! nothing else. Within them only a library file named for a registry record
-//! is opened; any other file is left alone. A disabled component's library is
-//! skipped without opening it, and callback-bound modules are left for the
-//! `ensure_loaded` path, which installs their host binding before loading.
+//! Boot loading of the registered modules staged in the directories named by
+//! `OPENHUMAN_MODULE_PATH`; no other directory or file is opened.
 
 use std::path::{Path, PathBuf};
 
 use tinybus::module::{ModuleHost, ModuleInfo};
-
-/// Library stems of the modules that need host-supplied configuration at
-/// load.
-pub fn configured_module_lib_stems() -> Vec<String> {
-    super::ops::CALLBACK_BOUND_MODULES
-        .into_iter()
-        .filter_map(super::registry::find)
-        .flat_map(|record| {
-            let stem = record.source.lib_name.to_string();
-            [
-                stem.clone(),
-                format!("lib{stem}"),
-                format!("{stem}_module"),
-                format!("lib{stem}_module"),
-            ]
-        })
-        .collect()
-}
 
 /// Modules whose first admission must include a retained host callback
 /// binding. Their search-path artifacts remain available to the normal
@@ -108,34 +85,19 @@ pub(super) fn staged_artifact(id: &str) -> Option<PathBuf> {
         .find_map(|(file, staged)| (staged == id).then_some(file))
 }
 
-/// Load the registered modules staged on the module search path, supplying
-/// host config to modules that need it.
-///
-/// `skip` holds the library stems of disabled modules.
-pub async fn load_enabled<F, Fut>(
-    host: &ModuleHost,
-    skip: &[String],
-    module_config: F,
-) -> Vec<Result<ModuleInfo, tinybus::Error>>
-where
-    F: Fn(&str) -> Fut,
-    Fut: std::future::Future<Output = serde_json::Value>,
-{
-    let configured = configured_module_lib_stems();
+/// Load the registered modules staged on the module search path, leaving out
+/// disabled modules (`skip` holds their library stems) and callback-bound ones.
+pub fn load_enabled(host: &ModuleHost, skip: &[String]) -> Vec<Result<ModuleInfo, tinybus::Error>> {
     let callback_bound = callback_bound_module_lib_stems();
     let mut outcomes = Vec::new();
     for dir in module_path_dirs() {
-        for (file, id) in registered_artifacts(&dir) {
+        for (file, _) in registered_artifacts(&dir) {
             if is_skipped(&file, skip) {
                 log::debug!("[modules] search-path artifact skipped: component disabled");
                 continue;
             }
             if is_skipped(&file, &callback_bound) {
                 log::debug!("[modules] callback-bound module deferred until requested");
-                continue;
-            }
-            if is_skipped(&file, &configured) {
-                outcomes.push(host.load_file_with_config(&file, module_config(id).await));
                 continue;
             }
             outcomes.push(host.load_file(&file));

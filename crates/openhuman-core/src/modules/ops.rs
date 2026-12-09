@@ -154,23 +154,13 @@ pub fn resolver(config: &Config) -> Resolver {
                     linked_factories.register(record.id, factory);
                 }
             }
-            ModuleSource::Release if requires_verified_local_callbacks(record.id) => {
-                // A staged artifact (`OPENHUMAN_MODULE_SOURCE_DIR` or
-                // `OPENHUMAN_MODULE_PATH`) wins over the release, as a local
-                // file. With none staged the source stays the pinned release,
-                // which the callback loads in `callback_load` take from the
-                // installer bundle or the digest-verified release cache.
-                if let Some(path) = source::local_artifact(record.id) {
-                    sources.insert(
-                        record.id.to_string(),
-                        ResolverSource::LocalFile {
-                            path: path.to_string_lossy().into_owned(),
-                        },
-                    );
-                }
-            }
             ModuleSource::Release => {
-                if let Some(path) = super::search_path::staged_artifact(record.id) {
+                let staged = if requires_verified_local_callbacks(record.id) {
+                    source::local_artifact(record.id)
+                } else {
+                    super::search_path::staged_artifact(record.id)
+                };
+                if let Some(path) = staged {
                     sources.insert(
                         record.id.to_string(),
                         ResolverSource::LocalFile {
