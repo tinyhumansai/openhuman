@@ -24,6 +24,16 @@ fn demote_tool_result_markers(messages: &mut [Message]) {
         }
         for block in &mut user.content {
             if let ContentBlock::Text(text) = block {
+                let files = text.matches(FILE_MARKER_PREFIX).count();
+                let images = text.matches(IMAGE_MARKER_PREFIX).count();
+                if files + images == 0 {
+                    continue;
+                }
+                tracing::debug!(
+                    files,
+                    images,
+                    "[attachments] demote_tool_result_markers: kept tool-result markers as text"
+                );
                 *text = text
                     .replace(FILE_MARKER_PREFIX, "[FILE :")
                     .replace(IMAGE_MARKER_PREFIX, "[IMAGE :");

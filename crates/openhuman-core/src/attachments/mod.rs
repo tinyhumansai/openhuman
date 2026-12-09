@@ -449,6 +449,7 @@ pub(crate) async fn stage(
     let (_, image_mb) = config.multimodal.effective_limits();
     let (max_files, file_mb, max_text) = config.multimodal_files.effective_limits();
     let client = fetch_client();
+    let mut file_count = files.len();
     let mut out = String::new();
     let mut rest = message;
     loop {
@@ -504,8 +505,24 @@ pub(crate) async fn stage(
             UnknownMimePolicy::Accept,
         )
         .await?;
-        if image && !stored_mime(&resolved.mime, &resolved.bytes).starts_with("image/") {
-            anyhow::bail!("image attachment does not contain a supported image type");
+        let typed_image = stored_mime(&resolved.mime, &resolved.bytes).starts_with("image/");
+        if typed_image && config.multimodal.max_images == 0 {
+            anyhow::bail!("attachment count exceeds configured limit");
+        }
+        if image && !typed_image {
+            // Bytes without an image signature are staged as a file, as host
+            // uploads are, so the file limits apply.
+            file_count += 1;
+            tracing::debug!(
+                file_count,
+                "[attachments] stage: image marker without an image signature staged as a file"
+            );
+            if file_count > max_files {
+                anyhow::bail!("attachment count exceeds configured limit");
+            }
+            if resolved.bytes.len() > file_mb * 1024 * 1024 {
+                anyhow::bail!("attachment exceeds configured size limit");
+            }
         }
         let attachment = save(
             config,
