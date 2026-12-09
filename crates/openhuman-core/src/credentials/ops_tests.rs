@@ -87,6 +87,8 @@ mod credential_local_session_tests;
 #[cfg(feature = "storage-sqlite")]
 #[path = "ops_credential_per_user_storage_tests.rs"]
 mod credential_per_user_storage_tests;
+#[path = "ops_credential_policy_tests.rs"]
+mod credential_policy_tests;
 #[path = "ops_credential_tests.rs"]
 mod credential_tests;
 #[path = "ops_provider_oauth_tests.rs"]
