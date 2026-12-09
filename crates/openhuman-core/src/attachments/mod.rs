@@ -318,6 +318,11 @@ pub(crate) fn check_counts(config: &Config, images: usize, files: usize) -> anyh
     Ok(())
 }
 
+/// Whether `text` is a folded tool-result turn rather than something a person sent.
+pub(crate) fn is_tool_results_text(text: &str) -> bool {
+    text.starts_with(tinytools_agent::render::TOOL_RESULTS_PREFIX)
+}
+
 async fn save(
     config: &Config,
     thread: &str,
