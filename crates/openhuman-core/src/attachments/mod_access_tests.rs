@@ -235,3 +235,94 @@ async fn stage_turn(
         None => operation.await,
     }
 }
+
+/// A root with one stored upload, `uploads/thread/id/note.txt`, and another
+/// tree of the same shape next to it.
+#[cfg(unix)]
+async fn root_with_upload(temp: &Path) -> (Config, PathBuf, PathBuf) {
+    let root = temp.join("acting");
+    let upload = root.join("uploads/thread/id/note.txt");
+    tokio::fs::create_dir_all(upload.parent().unwrap())
+        .await
+        .unwrap();
+    tokio::fs::write(&upload, b"stored").await.unwrap();
+    let other = temp.join("other/uploads/thread/id/note.txt");
+    tokio::fs::create_dir_all(other.parent().unwrap())
+        .await
+        .unwrap();
+    tokio::fs::write(&other, b"other").await.unwrap();
+    let config = Config {
+        action_dir: root.clone(),
+        workspace_dir: temp.join("internal"),
+        ..Config::default()
+    };
+    (config, root, temp.join("other"))
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stored_upload_resolves_to_its_own_path_by_either_form() {
+    let temp = tempfile::tempdir().unwrap();
+    let (config, root, _) = root_with_upload(temp.path()).await;
+    let scope = AttachmentAccessScope::default();
+    let own = tokio::fs::canonicalize(root.join("uploads/thread/id/note.txt"))
+        .await
+        .unwrap();
+    for reference in [
+        "uploads/thread/id/note.txt".to_owned(),
+        "./uploads/thread/id/note.txt".to_owned(),
+        root.join("uploads/thread/id/note.txt")
+            .to_string_lossy()
+            .into_owned(),
+    ] {
+        assert_eq!(
+            resolve_path(&config, &reference, &scope).await.unwrap(),
+            own,
+            "{reference}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stored_upload_resolves_only_at_its_own_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let (config, root, other) = root_with_upload(temp.path()).await;
+    let upload = root.join("uploads/thread/id/note.txt");
+    tokio::fs::remove_file(&upload).await.unwrap();
+    std::os::unix::fs::symlink(other.join("uploads/thread/id/note.txt"), &upload).unwrap();
+    let scope = AttachmentAccessScope::default();
+    for reference in [
+        "uploads/thread/id/note.txt".to_owned(),
+        upload.to_string_lossy().into_owned(),
+    ] {
+        assert!(
+            resolve_path(&config, &reference, &scope).await.is_err(),
+            "{reference} resolved somewhere other than its own path"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_stored_upload_resolves_only_through_its_own_folders() {
+    for folder in ["uploads", "uploads/thread", "uploads/thread/id"] {
+        let temp = tempfile::tempdir().unwrap();
+        let (config, root, other) = root_with_upload(temp.path()).await;
+        let directory = root.join(folder);
+        tokio::fs::rename(&directory, temp.path().join("moved"))
+            .await
+            .unwrap();
+        std::os::unix::fs::symlink(other.join(folder), &directory).unwrap();
+        assert!(
+            resolve_path(
+                &config,
+                "uploads/thread/id/note.txt",
+                &AttachmentAccessScope::default()
+            )
+            .await
+            .is_err(),
+            "resolved through a folder other than its own: {folder}"
+        );
+    }
+}

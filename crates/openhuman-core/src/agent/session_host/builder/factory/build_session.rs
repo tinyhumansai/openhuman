@@ -20,11 +20,16 @@ impl OpenHumanSessionHost {
         let runtime: Arc<dyn host_runtime::RuntimeAdapter> = Arc::from(
             host_runtime::create_runtime(&config.runtime, config.shell.hide_window)?,
         );
-        let security = Arc::new(SecurityPolicy::from_config(
-            &config.autonomy,
-            &config.workspace_dir,
-            &config.action_dir,
-        ));
+        // The profile's Privacy Mode too: the host gate answers against the
+        // process policy, which carries it, and refuses a call when the two differ.
+        let security = Arc::new(
+            SecurityPolicy::from_config(
+                &config.autonomy,
+                &config.workspace_dir,
+                &config.action_dir,
+            )
+            .with_privacy_mode(config.privacy.mode),
+        );
         let audit = crate::security::get_or_create_workspace_audit_sink(
             config.audit.clone(),
             config.workspace_dir.clone(),
