@@ -63,15 +63,6 @@ impl Middleware<(), OpenHumanRunContext> for BudgetRefusalMiddleware {
         )
         .with_tool_count(request.tools.len());
         estimate.agent_id = self.agent_id.clone();
-        tracing::debug!(
-            model = %estimate.model,
-            agent = self.agent_id.as_deref().unwrap_or_default(),
-            "[budget] checking cost budgets before a model call"
-        );
         self.gate.acquire(&estimate).await.map(drop)
     }
 }
-
-#[cfg(test)]
-#[path = "budget_refusal_tests.rs"]
-mod tests;

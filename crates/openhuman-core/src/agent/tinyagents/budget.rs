@@ -54,11 +54,6 @@ pub(super) async fn install_budget_refusal(
         Some(base) => base.config.clone(),
         None => Arc::new(dispatch.load_config().await.map_err(anyhow::Error::msg)?),
     };
-    tracing::debug!(
-        agent = agent_id.as_deref().unwrap_or_default(),
-        policies = config.cost.budgets.len(),
-        "[budget] installing cost budget check for a turn without a host bundle"
-    );
     let gate = super::host::OpenHumanBudgetGate::new(config).with_dispatch(dispatch);
     harness.push_middleware(Arc::new(
         super::middleware::budget_refusal::BudgetRefusalMiddleware::new(

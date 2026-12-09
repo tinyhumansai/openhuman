@@ -659,9 +659,9 @@ impl TurnModelSource {
         thread_id: Option<&str>,
         controls: Option<crate::inference::host_controls::HostControls>,
     ) -> anyhow::Result<Arc<dyn tinyinference_llm::model::ChatModel<()>>> {
-        let slot = controls.as_ref().map(|controls| {
+        let slot = controls.map(|controls| {
             let slot = crate::inference::host_controls::HostControlSlot::default();
-            slot.install(controls.clone());
+            slot.install(controls);
             slot
         });
         if let Some(direct) = &self.direct_model {
@@ -670,14 +670,14 @@ impl TurnModelSource {
                     .with_request_model(model)
                     .with_request_temperature(temperature),
             );
-            return Ok(match (&self.attachment_config, &controls) {
+            return Ok(match (&self.attachment_config, &slot) {
                 (Some(config), _) => crate::attachments::provider::wrap_injected_controlled(
                     &self.dispatch_ctx(),
                     summarizer,
                     config.clone(),
                     slot.as_ref(),
                 ),
-                (None, Some(controls)) => controls.wrap(summarizer),
+                (None, Some(slot)) => slot.wrap(summarizer),
                 (None, None) => summarizer,
             });
         }
