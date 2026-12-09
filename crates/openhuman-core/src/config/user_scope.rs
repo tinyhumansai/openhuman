@@ -105,27 +105,34 @@ pub(crate) fn complete_user_scope_activation(
     ctx: &DispatchCtx,
     activation: &UserScopeActivation,
 ) -> Vec<String> {
-    let mut logs = Vec::new();
     let Some(root_dir) = activation.root_dir.as_deref() else {
-        return logs;
+        return Vec::new();
     };
     if activation.previous_active.is_some() {
-        return logs;
+        return Vec::new();
     }
-    // Shares `threads::store`' process-wide mutex with
-    // `list_threads` / `purge_threads` on any workspace, so purge and
-    // concurrent thread RPC in this process cannot interleave.
-    // The pre-login profile's workspace follows its layout (`workspace`
-    // for v1, `files` for v2). Detection only: this must not create the
-    // profile directory as a side effect.
+    purge_pre_login_threads(ctx, root_dir)
+}
+
+/// Purge the anonymous pre-login conversation store under `root_dir`, when
+/// one exists on disk. Returns log lines for the RPC outcome.
+pub(crate) fn purge_pre_login_threads(
+    ctx: &DispatchCtx,
+    root_dir: &std::path::Path,
+) -> Vec<String> {
+    let mut logs = Vec::new();
     let pre_dir = pre_login_user_dir(root_dir);
     let pre_ws = crate::config::schema::ProfileLayout::with_version(
         pre_dir.clone(),
         crate::config::schema::profile_layout::LayoutVersion::detect(&pre_dir),
     )
     .workspace_dir;
+    if !crate::storage::config::default_store_exists(&pre_ws) {
+        tracing::debug!("{LOG_PREFIX} no pre-login conversation store to purge");
+        return logs;
+    }
     let pre_ws_log = pre_ws.display().to_string();
-    match conversations::purge_threads(ctx, pre_ws) {
+    match conversations::purge_workspace_default_threads(ctx, pre_ws) {
         Ok(stats) => {
             tracing::info!(
                 pre_login_workspace = %pre_ws_log,

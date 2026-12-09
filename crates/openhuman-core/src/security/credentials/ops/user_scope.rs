@@ -8,8 +8,8 @@
 //! obtained — that is the host's business.
 
 use crate::config::{
-    default_root_openhuman_dir, pre_login_user_dir, read_active_user_id, user_openhuman_dir,
-    write_active_user_id, Config,
+    default_root_openhuman_dir, read_active_user_id, user_openhuman_dir, write_active_user_id,
+    Config,
 };
 use crate::core::runtime::DispatchCtx;
 use crate::threads::store as conversations;
@@ -69,38 +69,9 @@ pub(super) fn activate_user_scope(ctx: &DispatchCtx, user_id: &str) -> Result<Ve
     tracing::info!(user_id = %user_id, user_dir = %user_dir.display(), "{LOG_PREFIX} user-scoped directory activated");
 
     if previous_active.is_none() {
-        // Shares `threads::store`' process-wide mutex with
-        // `list_threads` / `purge_threads` on any workspace, so purge and
-        // concurrent thread RPC in this process cannot interleave.
-        // The pre-login profile's workspace follows its layout (`workspace`
-        // for v1, `files` for v2). Detection only: this must not create the
-        // profile directory as a side effect.
-        let pre_dir = pre_login_user_dir(&root_dir);
-        let pre_ws = crate::config::schema::ProfileLayout::with_version(
-            pre_dir.clone(),
-            crate::config::schema::profile_layout::LayoutVersion::detect(&pre_dir),
-        )
-        .workspace_dir;
-        let pre_ws_log = pre_ws.display().to_string();
-        match conversations::purge_threads(ctx, pre_ws) {
-            Ok(stats) => {
-                tracing::info!(
-                    pre_login_workspace = %pre_ws_log,
-                    threads = stats.thread_count,
-                    messages = stats.message_count,
-                    "{LOG_PREFIX} purged pre-login conversation threads after first activation"
-                );
-                logs.push(format!(
-                    "purged pre-login conversation history (threads={}, messages={})",
-                    stats.thread_count, stats.message_count
-                ));
-            }
-            Err(e) => tracing::debug!(
-                error = %e,
-                pre_login_workspace = %pre_ws_log,
-                "{LOG_PREFIX} pre-login conversation purge skipped (non-fatal)"
-            ),
-        }
+        logs.extend(crate::config::user_scope::purge_pre_login_threads(
+            ctx, &root_dir,
+        ));
     }
     Ok(logs)
 }
