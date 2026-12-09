@@ -101,6 +101,11 @@ async fn an_engine_that_cannot_answer_fails_the_revocation() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_module_revokes_and_regrants_a_tool_by_name() {
     let Some(config) = crate::modules::security::test_host::boot() else {
+        assert_ne!(
+            std::env::var("OPENHUMAN_TEST_MODULES_STAGED").as_deref(),
+            Ok("1"),
+            "the staged TinySecurity module did not start"
+        );
         eprintln!("skipped: no staged TinySecurity module");
         return;
     };

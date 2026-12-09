@@ -614,7 +614,7 @@ async fn removing_a_tool_from_auto_approve_revokes_its_grant() {
     let _g = ENV_LOCK.lock().await;
     let tmp = tempdir().unwrap();
     let mut cfg = tmp_config(&tmp);
-    let gate = crate::security::approval::ApprovalGate::for_test(tmp.path());
+    let gate = std::sync::Arc::new(crate::security::approval::ApprovalGate::for_test(tmp.path()));
     let ctx = DispatchCtx::process_default();
 
     apply_autonomy_settings(&mut cfg, auto_approve_patch(&["shell", "curl"]))
@@ -624,7 +624,7 @@ async fn removing_a_tool_from_auto_approve_revokes_its_grant() {
     assert_eq!(granted_tools(&gate, &ctx), ["curl", "shell"]);
 
     agent::apply_autonomy_with_tool_grants(
-        Some(&gate),
+        Some(gate.clone()),
         &ctx,
         &mut cfg,
         auto_approve_patch(&["curl"]),
@@ -641,12 +641,12 @@ async fn a_tool_added_back_to_auto_approve_is_granted_again() {
     let _g = ENV_LOCK.lock().await;
     let tmp = tempdir().unwrap();
     let mut cfg = tmp_config(&tmp);
-    let gate = crate::security::approval::ApprovalGate::for_test(tmp.path());
+    let gate = std::sync::Arc::new(crate::security::approval::ApprovalGate::for_test(tmp.path()));
     let ctx = DispatchCtx::process_default();
 
     for tools in [&["shell"][..], &[], &["shell"]] {
         agent::apply_autonomy_with_tool_grants(
-            Some(&gate),
+            Some(gate.clone()),
             &ctx,
             &mut cfg,
             auto_approve_patch(tools),
@@ -665,7 +665,7 @@ async fn a_failed_revocation_leaves_the_auto_approve_list_unchanged() {
     let tmp = tempdir().unwrap();
     let mut cfg = tmp_config(&tmp);
     let stub = crate::security::approval::engine_stub::StubEngine::new();
-    let gate = crate::security::approval::ApprovalGate::with_engine(
+    let gate = std::sync::Arc::new(crate::security::approval::ApprovalGate::with_engine(
         Config {
             workspace_dir: tmp.path().to_path_buf(),
             ..Config::default()
@@ -673,10 +673,10 @@ async fn a_failed_revocation_leaves_the_auto_approve_list_unchanged() {
         format!("session-{}", uuid::Uuid::new_v4()),
         None,
         stub.clone(),
-    );
+    ));
     let ctx = DispatchCtx::process_default();
     agent::apply_autonomy_with_tool_grants(
-        Some(&gate),
+        Some(gate.clone()),
         &ctx,
         &mut cfg,
         auto_approve_patch(&["shell"]),
@@ -686,7 +686,7 @@ async fn a_failed_revocation_leaves_the_auto_approve_list_unchanged() {
     stub.refuse_checks(true);
 
     let result = agent::apply_autonomy_with_tool_grants(
-        Some(&gate),
+        Some(gate.clone()),
         &ctx,
         &mut cfg,
         auto_approve_patch(&[]),
@@ -716,4 +716,37 @@ async fn auto_approve_edits_save_without_an_installed_gate() {
         let saved: crate::config::Config = toml::from_str(&on_disk).expect("parse saved TOML");
         assert_eq!(saved.autonomy.auto_approve, tools);
     }
+}
+
+#[tokio::test]
+async fn a_rejected_patch_keeps_the_grant_of_a_tool_it_would_remove() {
+    let _g = ENV_LOCK.lock().await;
+    let tmp = tempdir().unwrap();
+    let mut cfg = tmp_config(&tmp);
+    let gate = std::sync::Arc::new(crate::security::approval::ApprovalGate::for_test(tmp.path()));
+    let ctx = DispatchCtx::process_default();
+    agent::apply_autonomy_with_tool_grants(
+        Some(gate.clone()),
+        &ctx,
+        &mut cfg,
+        auto_approve_patch(&["shell"]),
+    )
+    .await
+    .expect("add");
+    assert_eq!(granted_tools(&gate, &ctx), ["shell"]);
+
+    let result = agent::apply_autonomy_with_tool_grants(
+        Some(gate.clone()),
+        &ctx,
+        &mut cfg,
+        AutonomySettingsPatch {
+            max_actions_per_hour: Some(0),
+            ..auto_approve_patch(&[])
+        },
+    )
+    .await;
+
+    assert!(result.is_err());
+    assert_eq!(cfg.autonomy.auto_approve, vec!["shell"]);
+    assert_eq!(granted_tools(&gate, &ctx), ["shell"]);
 }

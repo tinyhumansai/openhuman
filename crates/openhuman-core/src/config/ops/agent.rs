@@ -69,6 +69,13 @@ pub async fn apply_autonomy_settings(
     config: &mut Config,
     update: AutonomySettingsPatch,
 ) -> Result<Outcome<serde_json::Value>, String> {
+    patch_autonomy(config, update)?;
+    save_autonomy(config).await
+}
+
+/// Validates `update` and applies it to `config` in memory. A rejected patch
+/// leaves `config` as it was.
+fn patch_autonomy(config: &mut Config, update: AutonomySettingsPatch) -> Result<(), String> {
     use crate::security::AutonomyLevel;
 
     #[cfg(feature = "security-module")]
@@ -142,7 +149,11 @@ pub async fn apply_autonomy_settings(
         config.autonomy = before;
         return Err(format!("autonomy settings not saved: {error}"));
     }
+    Ok(())
+}
 
+/// Saves the `[autonomy]` block and reloads the live policy.
+async fn save_autonomy(config: &mut Config) -> Result<Outcome<serde_json::Value>, String> {
     config.save().await.map_err(super::config_save_error)?;
 
     crate::security::live_policy::reload_from(&config.autonomy);
@@ -163,34 +174,51 @@ pub async fn load_and_apply_autonomy_settings(
     ctx: &DispatchCtx,
     update: AutonomySettingsPatch,
 ) -> Result<Outcome<serde_json::Value>, String> {
+    let _guard = auto_approve_write_lock().lock().await;
     let mut config = ctx.load_config().await?;
     let gate = crate::security::approval::ApprovalGate::try_global();
-    apply_autonomy_with_tool_grants(gate.as_deref(), ctx, &mut config, update).await
+    apply_autonomy_with_tool_grants(gate, ctx, &mut config, update).await
 }
 
 /// [`apply_autonomy_settings`], keeping the gate's whole-tool grants in step
 /// with the `auto_approve` list: a tool leaving the list loses its grant before
-/// the list is saved, and a tool joining it is granted after.
+/// the list is saved, and a tool joining it is granted after. The patch is
+/// validated before any grant changes. Callers hold `auto_approve_write_lock`
+/// from loading the config until this returns.
+///
+/// The gate's grant calls block on the engine, so they run on a blocking
+/// thread rather than the caller's runtime.
 pub(super) async fn apply_autonomy_with_tool_grants(
-    gate: Option<&crate::security::approval::ApprovalGate>,
+    gate: Option<std::sync::Arc<crate::security::approval::ApprovalGate>>,
     ctx: &DispatchCtx,
     config: &mut Config,
     update: AutonomySettingsPatch,
 ) -> Result<Outcome<serde_json::Value>, String> {
-    let before = &config.autonomy.auto_approve;
-    let next = update.auto_approve.as_deref().unwrap_or(before);
-    let removed = missing_from(before, next);
-    let added = missing_from(next, before);
-    if let Some(gate) = gate.filter(|_| !removed.is_empty()) {
-        gate.revoke_tool_grants_by_name(ctx, &removed)
-            .map_err(|error| {
-                log::warn!("[config][autonomy] tool grants not revoked, list unchanged: {error}");
-                format!("autonomy settings not saved: {error}")
-            })?;
+    let saved = config.autonomy.clone();
+    patch_autonomy(config, update)?;
+    let removed = missing_from(&saved.auto_approve, &config.autonomy.auto_approve);
+    let added = missing_from(&config.autonomy.auto_approve, &saved.auto_approve);
+    if let Some(gate) = gate.clone().filter(|_| !removed.is_empty()) {
+        let revoke_ctx = ctx.clone();
+        let revoked = tokio::task::spawn_blocking(move || {
+            gate.revoke_tool_grants_by_name(&revoke_ctx, &removed)
+        })
+        .await
+        .unwrap_or_else(|error| Err(anyhow::anyhow!("revocation task failed: {error}")));
+        if let Err(error) = revoked {
+            log::warn!("[config][autonomy] tool grants not revoked, list unchanged: {error}");
+            config.autonomy = saved;
+            return Err(format!("autonomy settings not saved: {error}"));
+        }
     }
-    let outcome = apply_autonomy_settings(config, update).await?;
+    let outcome = save_autonomy(config).await?;
     if let Some(gate) = gate.filter(|_| !added.is_empty() && !crate::core::runtime::is_saas()) {
-        gate.grant_tools(ctx, &added);
+        let grant_ctx = ctx.clone();
+        if let Err(error) =
+            tokio::task::spawn_blocking(move || gate.grant_tools(&grant_ctx, &added)).await
+        {
+            log::warn!("[config][autonomy] tool grant task failed: {error}");
+        }
     }
     Ok(outcome)
 }
@@ -237,7 +265,7 @@ pub async fn add_auto_approve_tool(ctx: &DispatchCtx, tool_name: &str) -> Result
         ..AutonomySettingsPatch::default()
     };
     let gate = crate::security::approval::ApprovalGate::try_global();
-    apply_autonomy_with_tool_grants(gate.as_deref(), ctx, &mut config, patch)
+    apply_autonomy_with_tool_grants(gate, ctx, &mut config, patch)
         .await
         .map(|_| ())
 }
