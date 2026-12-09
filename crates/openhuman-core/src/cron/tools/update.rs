@@ -6,6 +6,18 @@ use std::sync::Arc;
 use tinytools::{PermissionLevel, Tool, ToolCallOptions, ToolResult};
 use {crate::cron, tinyflows_bus::schedule::types::CronJobPatch};
 
+/// The `patch` fields this tool advertises, and the only ones it accepts.
+/// A job's agent, origin, model, session and run policy stay as created.
+const PATCH_FIELDS: [&str; 7] = [
+    "schedule",
+    "prompt",
+    "command",
+    "name",
+    "enabled",
+    "delivery",
+    "delete_after_run",
+];
+
 pub struct CronUpdateTool {
     config: Arc<Config>,
     security: Arc<SecurityPolicy>,
@@ -104,6 +116,22 @@ impl Tool for CronUpdateTool {
                 return Ok(ToolResult::error("Missing 'patch' parameter".to_string()));
             }
         };
+
+        if let Some(key) = patch_val.as_object().and_then(|fields| {
+            fields
+                .keys()
+                .find(|key| !PATCH_FIELDS.contains(&key.as_str()))
+        }) {
+            tracing::debug!(
+                job_id,
+                field = %key,
+                "[cron] cron_update refused an unlisted patch field"
+            );
+            return Ok(ToolResult::error(format!(
+                "cron_update cannot change `{key}`; the allowed patch fields are: {}",
+                PATCH_FIELDS.join(", ")
+            )));
+        }
 
         let patch = match serde_json::from_value::<CronJobPatch>(patch_val) {
             Ok(patch) => patch,
