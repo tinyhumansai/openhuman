@@ -55,6 +55,23 @@ fn field_text(request: &serde_json::Value, key: &str) -> Option<String> {
     }
 }
 
+/// A raw integer amount with comma thousands separators. The approval card is
+/// redacted before display, and a long digit run can pass as a card number
+/// there; grouped digits cannot, so the person always sees the amount.
+fn grouped_amount(text: String) -> String {
+    if text.len() <= 3 || !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return text;
+    }
+    let mut grouped = String::with_capacity(text.len() + text.len() / 3);
+    for (at, digit) in text.chars().enumerate() {
+        if at > 0 && (text.len() - at) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(digit);
+    }
+    grouped
+}
+
 fn same_address(left: &str, right: &str) -> bool {
     if left.starts_with("0x") || left.starts_with("0X") {
         left.eq_ignore_ascii_case(right)
@@ -117,7 +134,7 @@ fn decode_token_call(calldata: &str, own_addresses: &[String]) -> Option<String>
     for (label, word) in labels.iter().zip(args.as_bytes().chunks(64)) {
         let word = std::str::from_utf8(word).ok()?;
         let value = if matches!(*label, "amount" | "value") {
-            word_decimal(word)?
+            grouped_amount(word_decimal(word)?)
         } else {
             let address = word_address(&word.to_ascii_lowercase())?;
             marked_address(Some(address), own_addresses)
@@ -135,6 +152,7 @@ fn approval_fields(
     let request = &prepared.request;
     let text = |key| field_text(request, key).unwrap_or_else(|| "unspecified".to_owned());
     let auto = |key| field_text(request, key).unwrap_or_else(|| "auto".to_owned());
+    let amount = |key| grouped_amount(text(key));
     let address = |key| {
         if request.get(key).and_then(serde_json::Value::as_str) == Some("") {
             "empty".to_owned()
@@ -147,7 +165,7 @@ fn approval_fields(
             let mut fields = vec![
                 ("chainId", text("chainId")),
                 ("tokenIn", text("tokenIn")),
-                ("tokenInAmount", text("tokenInAmount")),
+                ("tokenInAmount", amount("tokenInAmount")),
                 ("tokenOut", text("tokenOut")),
                 ("slippage", auto("slippage")),
                 ("recipient", address("tokenOutRecipient")),
@@ -160,10 +178,13 @@ fn approval_fields(
         Web3QuoteKind::Bridge => vec![
             ("srcChainId", text("srcChainId")),
             ("srcChainTokenIn", text("srcChainTokenIn")),
-            ("srcChainTokenInAmount", text("srcChainTokenInAmount")),
+            ("srcChainTokenInAmount", amount("srcChainTokenInAmount")),
             ("dstChainId", text("dstChainId")),
             ("dstChainTokenOut", text("dstChainTokenOut")),
-            ("dstChainTokenOutAmount", auto("dstChainTokenOutAmount")),
+            (
+                "dstChainTokenOutAmount",
+                grouped_amount(auto("dstChainTokenOutAmount")),
+            ),
             ("recipient", address("dstChainTokenOutRecipient")),
             (
                 "srcOrderAuthority",
@@ -181,7 +202,7 @@ fn approval_fields(
             let mut fields = vec![
                 ("evmNetwork", summary_text("network")),
                 ("contract", summary_text("contractAddress")),
-                ("valueRaw", summary_text("valueRaw")),
+                ("valueRaw", grouped_amount(summary_text("valueRaw"))),
             ];
             if let Some(call) = field_text(summary, "calldata")
                 .and_then(|calldata| decode_token_call(&calldata, own_addresses))

@@ -103,7 +103,7 @@ fn the_card_shows_amount_tokens_and_recipient_and_marks_a_foreign_recipient() {
         target.starts_with("swap signed by the solana wallet"),
         "{target}"
     );
-    assert!(target.contains("tokenInAmount: 2500000000"), "{target}");
+    assert!(target.contains("tokenInAmount: 2,500,000,000"), "{target}");
     assert!(
         target.contains("tokenIn: EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"),
         "{target}"
@@ -144,6 +144,38 @@ fn the_card_names_this_wallet_for_an_own_or_absent_recipient() {
         "0x9999999999999999999999999999999999999999 (not this wallet)"
     );
     assert_eq!(facts["facts"]["srcChainTokenInAmount"], "10");
+}
+
+#[test]
+fn a_long_raw_amount_is_shown_grouped_so_redaction_cannot_hide_it() {
+    // 0.0042 ETH in wei: 16 digits that pass the Luhn check with a card prefix.
+    let mut quote = swap(Some(OWN_SOLANA));
+    quote.request["tokenInAmount"] = "4200000000000000".into();
+    let facts = approval_facts(&quote, &own());
+    let target = facts["target"].as_str().unwrap();
+    assert!(
+        target.contains("tokenInAmount: 4,200,000,000,000,000"),
+        "{target}"
+    );
+    assert!(!target.contains("4200000000000000"), "{target}");
+
+    let bridge = prepared(
+        Web3QuoteKind::Bridge,
+        serde_json::json!({
+            "srcChainTokenInAmount": "4200000000000000",
+            "dstChainTokenOutAmount": "4200000000000000",
+        }),
+    );
+    let target = approval_facts(&bridge, &own())["target"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(!target.contains("4200000000000000"), "{target}");
+    assert_eq!(
+        target.matches("4,200,000,000,000,000").count(),
+        2,
+        "{target}"
+    );
 }
 
 #[test]
@@ -226,7 +258,7 @@ fn token_calls_are_decoded_and_foreign_addresses_marked() {
     let transfer = format!("0xa9059cbb{}{:064x}", word(foreign), 1_000_000u64);
     assert_eq!(
         decode_token_call(&transfer, &own()).as_deref(),
-        Some(format!("transfer(to: {foreign} (not this wallet), amount: 1000000)").as_str())
+        Some(format!("transfer(to: {foreign} (not this wallet), amount: 1,000,000)").as_str())
     );
 
     let own_evm = OWN_EVM.to_lowercase();
@@ -236,7 +268,7 @@ fn token_calls_are_decoded_and_foreign_addresses_marked() {
         Some(
             format!(
                 "approve(spender: {own_evm}, value: \
-                 115792089237316195423570985008687907853269984665640564039457584007913129639935)"
+                 115,792,089,237,316,195,423,570,985,008,687,907,853,269,984,665,640,564,039,457,584,007,913,129,639,935)"
             )
             .as_str()
         )
