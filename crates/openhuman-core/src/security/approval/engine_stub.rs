@@ -101,6 +101,8 @@ impl std::fmt::Debug for StubEngine {
 
 impl Sealed for StubEngine {}
 
+const TOOL_GRANT_ID_PREFIX: &str = "tool-grant:";
+
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -541,25 +543,45 @@ impl ApprovalEngine for StubEngine {
 
     async fn tool_trust(
         &self,
-        _tenant: &Tenant,
-        _variant: Variant,
+        tenant: &Tenant,
+        variant: Variant,
         _posture: Posture,
     ) -> Result<Vec<super::types::ToolTrustEntry>, EngineError> {
-        Err(EngineError::Unavailable(
-            "the stub engine does not model durable tool grants".into(),
-        ))
+        if self.refuse.load(Ordering::SeqCst) {
+            return Err(EngineError::Unavailable("the stub engine refuses".into()));
+        }
+        Ok(self
+            .tool_trust
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|(owner, scope, _)| owner == tenant && *scope == variant)
+            .map(|(_, _, tool)| super::types::ToolTrustEntry {
+                tool: tool.clone(),
+                request_id: format!("{TOOL_GRANT_ID_PREFIX}{tool}"),
+                granted_at_ms: 0,
+            })
+            .collect())
     }
 
     async fn revoke_tool_trust_by_id(
         &self,
-        _tenant: &Tenant,
-        _variant: Variant,
+        tenant: &Tenant,
+        variant: Variant,
         _posture: Posture,
-        _request_id: &str,
+        request_id: &str,
     ) -> Result<bool, EngineError> {
-        Err(EngineError::Unavailable(
-            "the stub engine does not model durable tool grants".into(),
-        ))
+        if self.refuse.load(Ordering::SeqCst) {
+            return Err(EngineError::Unavailable("the stub engine refuses".into()));
+        }
+        let Some(tool) = request_id.strip_prefix(TOOL_GRANT_ID_PREFIX) else {
+            return Ok(false);
+        };
+        Ok(self
+            .tool_trust
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&(tenant.clone(), variant, tool.to_owned())))
     }
 
     async fn grant_flow_trust(
