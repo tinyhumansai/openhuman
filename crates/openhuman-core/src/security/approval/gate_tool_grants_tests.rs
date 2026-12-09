@@ -56,7 +56,7 @@ async fn a_revoked_tool_is_no_longer_approved_without_a_prompt() {
     let (gate, _stub, _dir) = gate();
     let ctx = DispatchCtx::process_default();
     let tool = "openhuman_test_revoked_tool";
-    gate.grant_tool_grants(&ctx, &tools(&[tool]));
+    gate.grant_tools(&ctx, &tools(&[tool]));
     assert!(matches!(call(&gate, tool).await, GateOutcome::Allow));
 
     gate.revoke_tool_grants_by_name(&ctx, &tools(&[tool]))
@@ -67,37 +67,25 @@ async fn a_revoked_tool_is_no_longer_approved_without_a_prompt() {
 }
 
 #[tokio::test]
-async fn revoking_by_name_keeps_the_other_grants() {
+async fn revoking_by_name_keeps_the_other_grants_and_allows_a_regrant() {
     let (gate, _stub, _dir) = gate();
     let ctx = DispatchCtx::process_default();
-    gate.grant_tool_grants(&ctx, &tools(&["tool_a", "tool_b", "tool_c"]));
+    gate.grant_tools(&ctx, &tools(&["tool_a", "tool_b", "tool_c"]));
 
     gate.revoke_tool_grants_by_name(&ctx, &tools(&["tool_a", "tool_c", "tool_absent"]))
         .unwrap();
-
     assert_eq!(granted(&gate, &ctx), ["tool_b"]);
-}
 
-#[tokio::test]
-async fn a_revoked_tool_can_be_granted_again() {
-    let (gate, _stub, _dir) = gate();
-    let ctx = DispatchCtx::process_default();
-    let tool = "openhuman_test_regranted_tool";
-    gate.grant_tool_grants(&ctx, &tools(&[tool]));
-    gate.revoke_tool_grants_by_name(&ctx, &tools(&[tool]))
-        .unwrap();
-
-    gate.grant_tool_grants(&ctx, &tools(&[tool]));
-
-    assert_eq!(granted(&gate, &ctx), [tool]);
-    assert!(matches!(call(&gate, tool).await, GateOutcome::Allow));
+    gate.grant_tools(&ctx, &tools(&["tool_a"]));
+    assert_eq!(granted(&gate, &ctx), ["tool_a", "tool_b"]);
+    assert!(matches!(call(&gate, "tool_a").await, GateOutcome::Allow));
 }
 
 #[tokio::test]
 async fn an_engine_that_cannot_answer_fails_the_revocation() {
     let (gate, stub, _dir) = gate();
     let ctx = DispatchCtx::process_default();
-    gate.grant_tool_grants(&ctx, &tools(&["tool_a"]));
+    gate.grant_tools(&ctx, &tools(&["tool_a"]));
     stub.refuse_checks(true);
 
     assert!(gate
@@ -122,14 +110,14 @@ async fn the_module_revokes_and_regrants_a_tool_by_name() {
     let kept = format!("{tool}_kept");
     let has = |name: &str| granted(&gate, &ctx).iter().any(|granted| granted == name);
 
-    gate.grant_tool_grants(&ctx, &[tool.clone(), kept.clone()]);
+    gate.grant_tools(&ctx, &[tool.clone(), kept.clone()]);
     assert!(has(&tool) && has(&kept));
 
     gate.revoke_tool_grants_by_name(&ctx, std::slice::from_ref(&tool))
         .unwrap();
     assert!(!has(&tool) && has(&kept));
 
-    gate.grant_tool_grants(&ctx, std::slice::from_ref(&tool));
+    gate.grant_tools(&ctx, std::slice::from_ref(&tool));
     assert!(has(&tool));
 
     gate.revoke_tool_grants_by_name(&ctx, &[tool, kept])

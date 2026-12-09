@@ -178,20 +178,9 @@ pub(super) async fn apply_autonomy_with_tool_grants(
     update: AutonomySettingsPatch,
 ) -> Result<Outcome<serde_json::Value>, String> {
     let before = &config.autonomy.auto_approve;
-    let (removed, added): (Vec<String>, Vec<String>) = match &update.auto_approve {
-        Some(next) => (
-            before
-                .iter()
-                .filter(|tool| !next.contains(tool))
-                .cloned()
-                .collect(),
-            next.iter()
-                .filter(|tool| !before.contains(tool))
-                .cloned()
-                .collect(),
-        ),
-        None => Default::default(),
-    };
+    let next = update.auto_approve.as_deref().unwrap_or(before);
+    let removed = missing_from(before, next);
+    let added = missing_from(next, before);
     if let Some(gate) = gate.filter(|_| !removed.is_empty()) {
         gate.revoke_tool_grants_by_name(ctx, &removed)
             .map_err(|error| {
@@ -201,9 +190,17 @@ pub(super) async fn apply_autonomy_with_tool_grants(
     }
     let outcome = apply_autonomy_settings(config, update).await?;
     if let Some(gate) = gate.filter(|_| !added.is_empty() && !crate::core::runtime::is_saas()) {
-        gate.grant_tool_grants(ctx, &added);
+        gate.grant_tools(ctx, &added);
     }
     Ok(outcome)
+}
+
+fn missing_from(tools: &[String], other: &[String]) -> Vec<String> {
+    tools
+        .iter()
+        .filter(|tool| !other.contains(tool))
+        .cloned()
+        .collect()
 }
 
 /// Returns the current `[autonomy]` settings block as JSON (no secrets).

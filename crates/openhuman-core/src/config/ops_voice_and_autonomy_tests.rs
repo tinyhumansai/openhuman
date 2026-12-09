@@ -620,7 +620,7 @@ async fn removing_a_tool_from_auto_approve_revokes_its_grant() {
     apply_autonomy_settings(&mut cfg, auto_approve_patch(&["shell", "curl"]))
         .await
         .expect("list both");
-    gate.grant_tool_grants(&ctx, &["shell".to_owned(), "curl".to_owned()]);
+    gate.grant_tools(&ctx, &["shell".to_owned(), "curl".to_owned()]);
     assert_eq!(granted_tools(&gate, &ctx), ["curl", "shell"]);
 
     agent::apply_autonomy_with_tool_grants(
@@ -712,7 +712,8 @@ async fn auto_approve_edits_save_without_an_installed_gate() {
         agent::apply_autonomy_with_tool_grants(None, &ctx, &mut cfg, auto_approve_patch(tools))
             .await
             .expect("apply");
+        let on_disk = tokio::fs::read_to_string(&cfg.config_path).await.unwrap();
+        let saved: crate::config::Config = toml::from_str(&on_disk).expect("parse saved TOML");
+        assert_eq!(saved.autonomy.auto_approve, tools);
     }
-
-    assert!(cfg.autonomy.auto_approve.is_empty());
 }

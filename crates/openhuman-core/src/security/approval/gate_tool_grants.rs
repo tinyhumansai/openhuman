@@ -20,10 +20,6 @@ impl ApprovalGate {
         for entry in self.list_tool_trust(ctx)? {
             if tools.contains(&entry.tool) {
                 self.revoke_tool_trust_by_id(ctx, &entry.request_id)?;
-                tracing::debug!(
-                    tool = entry.tool.as_str(),
-                    "[approval:tool_grants] whole-tool grant revoked"
-                );
             }
         }
         Ok(())
@@ -31,7 +27,7 @@ impl ApprovalGate {
 
     /// Record a standard-scope whole-tool grant for every tool in `tools`. A
     /// tool the engine does not accept is logged and skipped.
-    pub(crate) fn grant_tool_grants(&self, ctx: &DispatchCtx, tools: &[String]) {
+    pub(crate) fn grant_tools(&self, ctx: &DispatchCtx, tools: &[String]) {
         if !HOLDS_GRANTS {
             return;
         }
@@ -43,16 +39,12 @@ impl ApprovalGate {
             }
         };
         for tool in tools {
-            match self.grant_tool_trust(&tenant, Variant::Standard, tool) {
-                Ok(()) => tracing::debug!(
-                    tool = tool.as_str(),
-                    "[approval:tool_grants] whole-tool grant recorded"
-                ),
-                Err(error) => tracing::warn!(
+            if let Err(error) = self.grant_tool_trust(&tenant, Variant::Standard, tool) {
+                tracing::warn!(
                     tool = tool.as_str(),
                     error = %error,
                     "[approval:tool_grants] whole-tool grant not recorded"
-                ),
+                );
             }
         }
     }
