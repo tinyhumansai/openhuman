@@ -74,6 +74,17 @@ fn configured_models_omits_subprocess_agent_routes() {
     config.chat_provider = Some("claude-code:sonnet".to_string());
     config.coding_provider = Some("claude_agent_sdk:opus".to_string());
     config.agentic_provider = Some("acme:gpt-4o".to_string());
+    config.default_model = Some("claude-code:haiku".to_string());
+    config.cloud_providers.push(
+        crate::config::schema::cloud_providers::CloudProviderCreds {
+            id: "p_cc".to_string(),
+            slug: "claude-code".to_string(),
+            label: "Claude Code".to_string(),
+            endpoint: "https://example.invalid/v1".to_string(),
+            auth_style: crate::config::schema::cloud_providers::AuthStyle::Bearer,
+            default_model: Some("sonnet".to_string()),
+        },
+    );
     let ids: Vec<String> = configured_models(&config)
         .into_iter()
         .map(|m| m.id)

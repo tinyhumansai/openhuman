@@ -102,7 +102,13 @@ impl ChatBackend for HostChatBackend {
 /// Every model the config advertises (duplicates are removed upstream).
 pub(super) fn configured_models(config: &Config) -> Vec<ListedModel> {
     let mut out = Vec::new();
-    let mut push = |id: String, owned_by: &str| out.push(ListedModel::new(id, owned_by));
+    // `resolve` refuses subprocess-agent routes, so none is listed, whichever
+    // config field names it.
+    let mut push = |id: String, owned_by: &str| {
+        if !is_subprocess_agent_route(&id) {
+            out.push(ListedModel::new(id, owned_by));
+        }
+    };
 
     // Stable managed-router sentinel: OpenHuman keeps selecting the effective
     // upstream model from the current routing config.
@@ -145,7 +151,6 @@ pub(super) fn configured_models(config: &Config) -> Vec<ListedModel> {
     .flatten()
     .map(str::trim)
     .filter(|value| !value.is_empty() && *value != "cloud" && *value != "openhuman")
-    .filter(|value| !is_subprocess_agent_route(value))
     {
         if let Some((slug, _)) = provider_string.split_once(':') {
             if slug != "openhuman" {

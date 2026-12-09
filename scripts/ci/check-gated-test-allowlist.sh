@@ -115,6 +115,7 @@ doctor/checks/voice.rs
 doctor/checks/wallet.rs
 doctor/checks/wallet_tests.rs
 inference/host_runtime/service/speech_tests.rs
+inference/provider/factory_subprocess_ceiling_tests.rs
 security/credentials/ops/credential.rs
 storage/layout/credentials.rs
 skills/ops_discover.rs
