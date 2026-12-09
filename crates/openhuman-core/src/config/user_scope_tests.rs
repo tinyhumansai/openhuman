@@ -156,3 +156,122 @@ fn a_rolled_back_account_switch_restores_the_previous_user_and_keeps_their_profi
     assert!(user_a.is_dir());
     assert!(!crate::config::user_openhuman_dir(&root, "user-b").exists());
 }
+
+fn test_thread(id: &str) -> crate::threads::store::CreateConversationThread {
+    crate::threads::store::CreateConversationThread {
+        id: id.to_string(),
+        title: id.to_string(),
+        created_at: "2026-12-07T00:00:00Z".to_string(),
+        parent_thread_id: None,
+        labels: None,
+        personality_id: None,
+        working_dir: None,
+    }
+}
+
+fn thread_ids(ctx: &crate::core::runtime::DispatchCtx, workspace: &std::path::Path) -> Vec<String> {
+    crate::threads::store::list_threads(ctx, workspace.to_path_buf())
+        .unwrap()
+        .into_iter()
+        .map(|thread| thread.id)
+        .collect()
+}
+
+#[test]
+fn completing_a_sign_in_clears_the_prelogin_store_and_keeps_the_installed_backends_threads() {
+    use crate::memory::deletion::{pending, PendingDeletion};
+    use crate::threads::store::{ensure_thread, ConversationStore};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let env = crate::config::test_env::EnvVarGuard::locked().with("HOME", tmp.path());
+    let root = crate::config::default_root_openhuman_dir().unwrap();
+    let _env = env.with("OPENHUMAN_WORKSPACE", &root);
+    let prelogin_workspace = crate::config::pre_login_user_dir(&root).join("workspace");
+    let active_workspace = crate::config::user_openhuman_dir(&root, "new-user").join("workspace");
+    crate::storage::local::use_persistent_default_for_test(&prelogin_workspace);
+    let ctx = crate::core::runtime::DispatchCtx::unbound();
+    ensure_thread(&ctx, prelogin_workspace.clone(), test_thread("prelogin")).unwrap();
+
+    let account = crate::storage::test_support::sqlite_backend().unwrap();
+    let installed = crate::storage::test_support::install_for_test(
+        &account.url,
+        std::sync::Arc::clone(&account.backend),
+    );
+    ensure_thread(
+        &ctx,
+        active_workspace.clone(),
+        test_thread("account-thread"),
+    )
+    .unwrap();
+    let account_store = ConversationStore::new(ctx.clone(), active_workspace.clone());
+    account_store
+        .record_transcript_key("account-thread", "account-key")
+        .unwrap();
+
+    let activation = activate_user_scope(&ctx, "new-user").unwrap();
+    complete_user_scope_activation(&ctx, &activation);
+
+    assert_eq!(thread_ids(&ctx, &active_workspace), vec!["account-thread"]);
+    assert_eq!(
+        account_store.transcript_key("account-thread").unwrap(),
+        Some("account-key".to_string())
+    );
+    assert_eq!(
+        pending(&prelogin_workspace),
+        vec![PendingDeletion::Thread {
+            thread_id: "prelogin".to_string(),
+        }]
+    );
+    assert!(pending(&active_workspace).is_empty());
+    drop(installed);
+    assert!(thread_ids(&ctx, &prelogin_workspace).is_empty());
+}
+
+#[test]
+fn signing_in_again_after_a_sign_out_keeps_the_accounts_threads() {
+    use crate::threads::store::ensure_thread;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let env = crate::config::test_env::EnvVarGuard::locked().with("HOME", tmp.path());
+    let root = crate::config::default_root_openhuman_dir().unwrap();
+    let _env = env.with("OPENHUMAN_WORKSPACE", &root);
+    let active_workspace = crate::config::user_openhuman_dir(&root, "user-a").join("workspace");
+    let ctx = crate::core::runtime::DispatchCtx::unbound();
+    let account = crate::storage::test_support::sqlite_backend().unwrap();
+    let _installed = crate::storage::test_support::install_for_test(
+        &account.url,
+        std::sync::Arc::clone(&account.backend),
+    );
+
+    let activation = activate_user_scope(&ctx, "user-a").unwrap();
+    complete_user_scope_activation(&ctx, &activation);
+    ensure_thread(
+        &ctx,
+        active_workspace.clone(),
+        test_thread("account-thread"),
+    )
+    .unwrap();
+    deactivate_user_scope().unwrap();
+    let activation = activate_user_scope(&ctx, "user-a").unwrap();
+    complete_user_scope_activation(&ctx, &activation);
+
+    assert_eq!(thread_ids(&ctx, &active_workspace), vec!["account-thread"]);
+}
+
+#[test]
+fn completing_a_sign_in_with_no_prelogin_store_creates_none() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = crate::config::test_env::EnvVarGuard::locked().with("HOME", tmp.path());
+    let root = crate::config::default_root_openhuman_dir().unwrap();
+    let _env = env.with("OPENHUMAN_WORKSPACE", &root);
+    let prelogin_dir = crate::config::pre_login_user_dir(&root);
+    let prelogin_workspace = prelogin_dir.join("workspace");
+    crate::storage::local::use_persistent_default_for_test(&prelogin_workspace);
+    let ctx = crate::core::runtime::DispatchCtx::unbound();
+
+    let activation = activate_user_scope(&ctx, "new-user").unwrap();
+    let logs = complete_user_scope_activation(&ctx, &activation);
+
+    assert!(logs.is_empty());
+    assert!(!prelogin_dir.exists());
+}
