@@ -25,6 +25,7 @@
 //! owning submodule directly (no re-export facade).
 
 pub(crate) mod approval;
+pub(crate) mod budget_refusal;
 pub(crate) mod credential_scrub;
 pub(crate) mod failure_policy;
 pub(crate) mod fetched_site;
