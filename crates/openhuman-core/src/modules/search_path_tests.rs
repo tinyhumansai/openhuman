@@ -79,3 +79,124 @@ fn defers_every_callback_bound_module_artifact_to_the_callback_load() {
         }
     }
 }
+
+const ISOLATED: &str = "OPENHUMAN_TEST_ISOLATED_MODULE_SEARCH_PATH";
+const MODULE_PATH: &str = "OPENHUMAN_MODULE_PATH";
+
+fn is_isolated() -> bool {
+    std::env::var_os(ISOLATED).is_some()
+}
+
+/// Reruns `test` in a fresh process: the search path is process environment
+/// and the module host is process-wide.
+fn rerun_isolated(test: &str, set: &[(&str, &std::path::Path)], unset: &[&str]) {
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
+        .args([
+            "--exact",
+            &format!("modules::search_path::tests::{test}"),
+            "--test-threads=1",
+        ])
+        .env(ISOLATED, "1");
+    for (key, value) in set {
+        command.env(key, value);
+    }
+    for key in unset {
+        command.env_remove(key);
+    }
+    let output = command.output().expect("run the test in a fresh process");
+    assert!(
+        output.status.success(),
+        "isolated search-path test failed\nstdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn stand_in(dir: &std::path::Path, name: &str) -> PathBuf {
+    let path = dir.join(name);
+    std::fs::write(&path, b"not a module").unwrap();
+    path
+}
+
+async fn boot_outcomes() -> Vec<Result<ModuleInfo, tinybus::Error>> {
+    let runtime = super::super::runtime::runtime().await.unwrap();
+    load_enabled(runtime.host(), &[], |_| async { serde_json::json!({}) }).await
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_library_in_the_per_user_data_directory_is_not_considered() {
+    if !is_isolated() {
+        let data = tempfile::tempdir().unwrap();
+        let modules = data.path().join("openhuman/modules");
+        std::fs::create_dir_all(&modules).unwrap();
+        stand_in(&modules, "libstray.so");
+        stand_in(&modules, "libtinysearch_module.so");
+        rerun_isolated(
+            "a_library_in_the_per_user_data_directory_is_not_considered",
+            &[("XDG_DATA_HOME", data.path())],
+            &[MODULE_PATH],
+        );
+        return;
+    }
+    assert!(boot_outcomes().await.is_empty());
+}
+
+#[tokio::test]
+async fn an_unregistered_library_on_the_module_path_is_not_considered() {
+    if !is_isolated() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["libstray.so", "libstray.dylib", "stray.dll", "notes.txt"] {
+            stand_in(dir.path(), name);
+        }
+        rerun_isolated(
+            "an_unregistered_library_on_the_module_path_is_not_considered",
+            &[(MODULE_PATH, dir.path())],
+            &[],
+        );
+        return;
+    }
+    assert!(boot_outcomes().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_registered_module_on_the_module_path_is_still_considered() {
+    if !is_isolated() {
+        let dir = tempfile::tempdir().unwrap();
+        stand_in(dir.path(), "libstray.so");
+        stand_in(dir.path(), "libtinysearch_module.so");
+        rerun_isolated(
+            "a_registered_module_on_the_module_path_is_still_considered",
+            &[(MODULE_PATH, dir.path())],
+            &[],
+        );
+        return;
+    }
+    let outcomes = boot_outcomes().await;
+    assert_eq!(outcomes.len(), 1, "{outcomes:?}");
+}
+
+#[test]
+fn staged_artifact_matches_only_registered_names() {
+    if !is_isolated() {
+        let source = tempfile::tempdir().unwrap();
+        let released = tempfile::tempdir().unwrap();
+        stand_in(source.path(), "libstray.so");
+        stand_in(source.path(), "libtinysearch.so");
+        stand_in(source.path(), "tinydocs_module.txt");
+        stand_in(released.path(), "tinybox_module.dll");
+        let joined = std::env::join_paths([source.path(), released.path()]).unwrap();
+        rerun_isolated(
+            "staged_artifact_matches_only_registered_names",
+            &[(MODULE_PATH, std::path::Path::new(&joined))],
+            &[],
+        );
+        return;
+    }
+    let name = |id| staged_artifact(id).map(|path| path.file_name().unwrap().to_owned());
+    assert_eq!(name("tinysearch"), Some("libtinysearch.so".into()));
+    assert_eq!(name("tinybox"), Some("tinybox_module.dll".into()));
+    assert_eq!(name("tinydocs"), None);
+    assert_eq!(name("stray"), None);
+}
