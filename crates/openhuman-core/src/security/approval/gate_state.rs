@@ -500,6 +500,9 @@ impl ApprovalGate {
     /// [`Self::decide`] for `ApproveAlwaysForTool`. The engine keeps the grant
     /// durably and approves that exact tool in that exact flow from then on.
     pub fn insert_flow_trust(&self, flow_id: &str, tool_name: &str) -> anyhow::Result<()> {
+        if !super::is_grantable(tool_name) {
+            anyhow::bail!("'{tool_name}' cannot be trusted for a flow");
+        }
         let tenant = current_route_tenant();
         let (flow, tool) = (flow_id.to_owned(), tool_name.to_owned());
         self.run_engine(

@@ -233,6 +233,10 @@ pub(super) async fn run(
         }
     }
     for grant in &history.trust {
+        if !crate::security::approval::is_grantable(&grant.tool_name) {
+            report.skipped += 1;
+            continue;
+        }
         match engine
             .grant_flow_trust(&tenant, &grant.flow_id, &grant.tool_name)
             .await
