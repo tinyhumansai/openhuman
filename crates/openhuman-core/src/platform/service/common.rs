@@ -166,8 +166,9 @@ pub(crate) const SYSTEMD_USER_UNIT_NAME: &str = "openhuman.service";
 /// falling back to `$HOME/.config/systemd/user`.
 ///
 /// Per the XDG Base Directory spec an empty or relative `XDG_CONFIG_HOME` is
-/// ignored (this matches `dirs::config_dir()` on Linux). Returns `None` when
-/// neither a usable `XDG_CONFIG_HOME` nor a home directory is available.
+/// ignored (this matches `dirs::config_dir()` on Linux). A relative `HOME` is
+/// ignored too, as systemd does. Returns `None` when neither a usable
+/// `XDG_CONFIG_HOME` nor an absolute home directory is available.
 ///
 /// Pure (no environment access) and not cfg-gated so it is unit-tested on every
 /// OS; the Linux backend feeds it from the process environment.
@@ -179,10 +180,7 @@ pub(crate) fn systemd_user_unit_dir(
     let config_home = xdg_config_home
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| {
-            home.filter(|h| !h.as_os_str().is_empty())
-                .map(|h| h.join(".config"))
-        })?;
+        .or_else(|| home.filter(|h| h.is_absolute()).map(|h| h.join(".config")))?;
     Some(config_home.join("systemd").join("user"))
 }
 

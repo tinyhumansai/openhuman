@@ -119,7 +119,7 @@ pub(crate) fn linux_service_file(_config: &Config) -> Result<PathBuf> {
         .ok_or_else(|| {
             anyhow::anyhow!(
                 "Cannot resolve the systemd user unit directory: XDG_CONFIG_HOME is unset, \
-                 empty or relative and HOME is unset or empty"
+                 empty or relative and HOME is unset, empty or relative"
             )
         })?;
     Ok(dir.join(common::SYSTEMD_USER_UNIT_NAME))
