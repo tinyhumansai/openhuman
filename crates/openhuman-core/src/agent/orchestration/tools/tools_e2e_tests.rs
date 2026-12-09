@@ -628,6 +628,8 @@ impl ChatModel<()> for LoopingToolModel {
 mod driver_reuse_tests;
 #[path = "tools_e2e_driver_tests.rs"]
 mod driver_tests;
+#[path = "tools_e2e_saved_override_tests.rs"]
+mod saved_override_tests;
 #[path = "tools_e2e_profile_cancel_tests.rs"]
 mod profile_cancel_tests;
 #[path = "tools_e2e_thread_cancel_settled_tests.rs"]
