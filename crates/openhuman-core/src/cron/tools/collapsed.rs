@@ -171,6 +171,20 @@ impl Tool for CronTool {
         true
     }
 
+    /// The member tool the action reaches, with the arguments it receives,
+    /// so tool rules written for `cron_add`, `cron_update` and the others
+    /// apply when they are called through `cron` too.
+    fn indirect_target(&self, args: &Value) -> Option<tinytools::IndirectCall> {
+        let actions = self.actions();
+        let entry = args
+            .get("action")
+            .and_then(Value::as_str)
+            .and_then(|action| resolve(&actions, action))?;
+        let inner = args_without_action(args);
+        let target = tinytools::ToolSubject::of_call(entry.tool, &inner);
+        Some(tinytools::IndirectCall::new(target).with_arguments(inner))
+    }
+
     async fn execute(&self, args: Value) -> anyhow::Result<ToolResult> {
         self.execute_with_options(args, ToolCallOptions::default())
             .await

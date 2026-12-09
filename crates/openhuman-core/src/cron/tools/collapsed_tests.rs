@@ -2,6 +2,7 @@ use super::*;
 use crate::agent::tinyagents::host::OpenHumanRunContext;
 use crate::core::runtime::turn_origin::AgentTurnOrigin;
 use crate::core::runtime::{ComponentSet, CoreContext, DomainSet};
+use serde_json::json;
 use tinyagents_harness::{context::RunConfig, ids::CallId, tool::ToolExecutionContext};
 
 fn tool() -> CronTool {
@@ -242,4 +243,108 @@ fn description_says_conversation_jobs_reply_automatically_and_documents_override
     assert!(description.contains("proactive"));
     assert!(description.contains("none"));
     assert!(!description.contains("announce"));
+}
+
+/// Every action and the member tool it reaches. A new action fails
+/// `every_action_reports_the_member_it_reaches` until it is listed here.
+const MEMBERS: [(&str, &str); 6] = [
+    ("list", "cron_list"),
+    ("add", "cron_add"),
+    ("update", "cron_update"),
+    ("remove", "cron_remove"),
+    ("run", "cron_run"),
+    ("runs", "cron_runs"),
+];
+
+fn one_rule(rule: tinytools::ToolRule) -> tinytools::ToolRuleSet {
+    let mut set = tinytools::ToolRuleSet::new();
+    set.push(tinytools::ToolRules {
+        name: Some("test".into()),
+        default: tinytools::DefaultEffect::Allow,
+        rules: vec![rule],
+    });
+    set
+}
+
+#[test]
+fn every_action_reports_the_member_it_reaches() {
+    let tool = tool();
+    let schema = tool.parameters_schema();
+    let mut advertised: Vec<&str> = schema["properties"]["action"]["enum"]
+        .as_array()
+        .expect("enum")
+        .iter()
+        .map(|v| v.as_str().unwrap_or_default())
+        .collect();
+    let mut mapped: Vec<&str> = MEMBERS.iter().map(|(action, _)| *action).collect();
+    advertised.sort_unstable();
+    mapped.sort_unstable();
+    assert_eq!(advertised, mapped, "every action has a row in MEMBERS");
+
+    for (action, member) in MEMBERS {
+        let call = tool
+            .indirect_target(&json!({ "action": action, "job_id": "job-1" }))
+            .unwrap_or_else(|| panic!("`{action}` reports no target"));
+        assert_eq!(call.target.name, member, "{action}");
+        assert_eq!(
+            call.arguments,
+            Some(json!({ "job_id": "job-1" })),
+            "{action}"
+        );
+    }
+    assert!(tool.indirect_target(&json!({ "action": "nope" })).is_none());
+}
+
+#[tokio::test]
+async fn a_rule_on_a_member_applies_when_the_member_is_reached_through_cron() {
+    let tool = tool();
+    let context = tinytools::RuleContext::new();
+    let deny = one_rule(tinytools::ToolRule::names(
+        tinytools::RuleEffect::Deny,
+        ["cron_update"],
+    ));
+
+    let update = json!({ "action": "update", "job_id": "job-1", "patch": { "enabled": false } });
+    let refused = deny
+        .evaluate_call_async(&tool, &context, &update)
+        .await
+        .unwrap();
+    assert!(!refused.callable);
+    let list = json!({ "action": "list" });
+    let listed = deny
+        .evaluate_call_async(&tool, &context, &list)
+        .await
+        .unwrap();
+    assert!(listed.callable);
+
+    let ask = one_rule(tinytools::ToolRule::names(
+        tinytools::RuleEffect::RequireApproval,
+        ["cron_remove"],
+    ));
+    let remove = json!({ "action": "remove", "job_id": "job-1" });
+    let asked = ask
+        .evaluate_call_async(&tool, &context, &remove)
+        .await
+        .unwrap();
+    assert!(asked.callable);
+    assert_eq!(asked.approval, tinytools::ApprovalDirective::Required);
+}
+
+#[tokio::test]
+async fn with_no_rules_every_cron_action_is_admitted_unchanged() {
+    let tool = tool();
+    let none = tinytools::ToolRuleSet::new();
+    for (action, _) in MEMBERS {
+        let args = json!({ "action": action, "job_id": "job-1" });
+        let decision = none
+            .evaluate_call_async(&tool, &tinytools::RuleContext::new(), &args)
+            .await
+            .unwrap();
+        assert!(decision.callable, "{action}");
+        assert_eq!(
+            decision.approval,
+            tinytools::ApprovalDirective::Default,
+            "{action}"
+        );
+    }
 }
