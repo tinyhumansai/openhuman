@@ -165,8 +165,9 @@ async fn an_unregistered_library_on_the_module_path_is_not_considered() {
 async fn a_registered_module_on_the_module_path_is_still_considered() {
     if !is_isolated() {
         let dir = tempfile::tempdir().unwrap();
-        stand_in(dir.path(), "libstray.so");
-        stand_in(dir.path(), "libtinysearch_module.so");
+        let ext = std::env::consts::DLL_EXTENSION;
+        stand_in(dir.path(), &format!("libstray.{ext}"));
+        stand_in(dir.path(), &format!("libtinysearch_module.{ext}"));
         rerun_isolated(
             "a_registered_module_on_the_module_path_is_still_considered",
             &[(MODULE_PATH, dir.path())],
@@ -180,13 +181,18 @@ async fn a_registered_module_on_the_module_path_is_still_considered() {
 
 #[test]
 fn staged_artifact_matches_only_registered_names() {
+    let ext = std::env::consts::DLL_EXTENSION;
+    // Another platform's extension, chosen to sort before this one where it can.
+    let foreign = if ext == "dylib" { "dll" } else { "dylib" };
     if !is_isolated() {
         let source = tempfile::tempdir().unwrap();
         let released = tempfile::tempdir().unwrap();
-        stand_in(source.path(), "libstray.so");
-        stand_in(source.path(), "libtinysearch.so");
+        stand_in(source.path(), &format!("libstray.{ext}"));
+        stand_in(source.path(), &format!("libtinysearch.{foreign}"));
+        std::fs::create_dir(source.path().join(format!("libtinysearch.{ext}"))).unwrap();
         stand_in(source.path(), "tinydocs_module.txt");
-        stand_in(released.path(), "tinybox_module.dll");
+        stand_in(released.path(), &format!("libtinysearch_module.{ext}"));
+        stand_in(released.path(), &format!("tinybox_module.{ext}"));
         let joined = std::env::join_paths([source.path(), released.path()]).unwrap();
         rerun_isolated(
             "staged_artifact_matches_only_registered_names",
@@ -196,8 +202,12 @@ fn staged_artifact_matches_only_registered_names() {
         return;
     }
     let name = |id| staged_artifact(id).map(|path| path.file_name().unwrap().to_owned());
-    assert_eq!(name("tinysearch"), Some("libtinysearch.so".into()));
-    assert_eq!(name("tinybox"), Some("tinybox_module.dll".into()));
+    assert_eq!(
+        name("tinysearch"),
+        Some(format!("libtinysearch_module.{ext}").into()),
+        "a directory or another platform's library was taken"
+    );
+    assert_eq!(name("tinybox"), Some(format!("tinybox_module.{ext}").into()));
     assert_eq!(name("tinydocs"), None);
     assert_eq!(name("stray"), None);
 }

@@ -57,7 +57,9 @@ fn module_path_dirs() -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-/// The library files in `dir` named for a registered module, with its id.
+/// The library files for this platform in `dir` named for a registered
+/// module, with its id. Directories and other platforms' libraries are left
+/// out, so they cannot shadow a loadable library later on the path.
 fn registered_artifacts(dir: &Path) -> Vec<(PathBuf, &'static str)> {
     let mut files: Vec<_> = match std::fs::read_dir(dir) {
         Ok(entries) => entries.filter_map(|e| e.ok().map(|e| e.path())).collect(),
@@ -68,7 +70,8 @@ fn registered_artifacts(dir: &Path) -> Vec<(PathBuf, &'static str)> {
         .into_iter()
         .filter(|file| {
             file.extension()
-                .is_some_and(|e| matches!(e.to_str(), Some("so" | "dylib" | "dll")))
+                .is_some_and(|e| e == std::env::consts::DLL_EXTENSION)
+                && file.is_file()
         })
         .filter_map(|file| {
             let id = module_id_for_artifact(&file)?;
