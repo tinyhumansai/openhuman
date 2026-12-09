@@ -55,13 +55,12 @@ impl Middleware<(), OpenHumanRunContext> for BudgetRefusalMiddleware {
             tinyagents_harness::token_estimation::estimate_slice_tokens(&request.messages),
             u64::from(request.max_tokens.unwrap_or_default()),
         )
-        .with_thread(
-            context
-                .thread_id()
-                .cloned()
-                .unwrap_or_else(|| context.run_id().as_str().into()),
-        )
         .with_tool_count(request.tools.len());
+        // Without a harness thread the gate keeps the thread it derives from
+        // the turn's origin (a channel conversation's history key, or none).
+        if let Some(thread) = context.thread_id() {
+            estimate = estimate.with_thread(thread.clone());
+        }
         estimate.agent_id = self.agent_id.clone();
         self.gate.acquire(&estimate).await.map(drop)
     }

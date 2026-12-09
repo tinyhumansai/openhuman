@@ -140,3 +140,25 @@ async fn a_turn_without_budgets_is_served() {
     assert_eq!(outcome.text, "done");
     assert_eq!(provider.requests().len(), 1);
 }
+
+#[tokio::test]
+async fn a_root_turn_is_refused_by_its_definitions_spent_budget() {
+    let base = base_with(vec![spent(BudgetScope::Agent, Some("researcher"))]);
+    let Turn { provider, mut spec } = turn(&base, None).await;
+    spec.run_context.memory_identity = Some(
+        tinymemory_tools::layout::identity::Identity::team_member("acme", "researcher"),
+    );
+    assert_refused(spec.run().await, &provider, "BUDGET_EXCEEDED");
+}
+
+#[tokio::test]
+async fn a_turn_without_a_thread_is_not_counted_against_a_thread_budget() {
+    let base = base_with(vec![spent(BudgetScope::Thread, None)]);
+    let Turn { provider, spec } = turn(&base, None).await;
+    let outcome = spec
+        .run()
+        .await
+        .expect("a call with no thread is outside every thread budget");
+    assert_eq!(outcome.text, "done");
+    assert_eq!(provider.requests().len(), 1);
+}

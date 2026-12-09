@@ -300,6 +300,35 @@ pub(super) async fn drive_turn(
         .iter()
         .any(|name| name == "todo");
 
+    // Installed before the turn middleware, so a spent budget is refused
+    // before context compaction can make a summarizer call.
+    if !is_hosted_root {
+        // The same definition the usage bridge records this turn's spend under.
+        let agent_id = subagent_scope
+            .as_ref()
+            .map(|scope| scope.agent_id.clone())
+            .or_else(|| {
+                run_context
+                    .memory_identity
+                    .as_ref()
+                    .and_then(|identity| identity.agent_id.clone())
+            });
+        if let Err(error) = super::super::budget::install_budget_refusal(
+            &mut prepared.harness,
+            &run_context,
+            agent_id,
+            model,
+        )
+        .await
+        {
+            if let Some(journal) = turn_journal.as_ref() {
+                journal.finish_failed(&error.to_string()).await;
+            }
+            // Settle the driver's steering registration before the turn aborts.
+            let _ = prepared.split().1.finish(None);
+            return Err(error);
+        }
+    }
     let candidate_names = prepared.tools().plan.candidates.clone();
     let TurnWiring {
         halt_summary,
@@ -367,16 +396,6 @@ pub(super) async fn drive_turn(
         tinyagents_harness::middleware::install_response_shape(&mut prepared.harness, scope);
     }
     super::super::budget::install_depth(&mut prepared.harness, &run_context);
-    if !is_hosted_root {
-        let agent_id = subagent_scope.as_ref().map(|scope| scope.agent_id.clone());
-        super::super::budget::install_budget_refusal(
-            &mut prepared.harness,
-            &run_context,
-            agent_id,
-            model,
-        )
-        .await?;
-    }
     super::super::deadline_wind_down::install(
         &mut prepared.harness,
         &Some(steering.clone()),

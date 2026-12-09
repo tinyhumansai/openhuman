@@ -58,6 +58,9 @@ impl ChatModel<()> for CountingLoopProvider {
 
 #[tokio::test]
 async fn a_cap_checkpoint_is_refused_once_the_turns_calls_are_used_up() {
+    // The budget refusal loads the config; keep it off the developer's workspace.
+    let workspace = tempfile::tempdir().unwrap();
+    let _env = crate::config::test_env::EnvVarGuard::workspace_async(workspace.path()).await;
     let parent_tools: Arc<Vec<Box<dyn Tool>>> = Arc::new(vec![Box::new(NoopTool)]);
     let mut allowed = HashSet::new();
     allowed.insert("noop".to_string());
