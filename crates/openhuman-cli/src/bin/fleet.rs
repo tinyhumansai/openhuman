@@ -18,15 +18,11 @@
 //!   core `http://127.0.0.1:<port>/rpc`, so the JSON-RPC wire contract is
 //!   unchanged end to end.
 //!
-//! - The supervisor binds each tenant's loopback port itself, keeps it bound
-//!   for the tenant's life and hands that socket to the tenant's core
-//!   (`OPENHUMAN_CORE_LISTEN_FD`), so the port the proxy forwards to is always
-//!   the one that core serves on. This needs a Unix host.
-//!
 //! MVP scope: explicit sequential port assignment with an authenticated JSON-RPC
-//! readiness probe before registration (a production supervisor would
-//! reconcile membership against `tinyhumansai/backend`). Limitations are
-//! logged, never silently swallowed.
+//! readiness probe before registration (a production supervisor would read each
+//! core's bound port from a ready file / `EmbeddedReadySignal` and reconcile
+//! membership against `tinyhumansai/backend`). Limitations are logged, never
+//! silently swallowed.
 use anyhow::Context as _;
 use axum::{
     body::Bytes,
@@ -378,12 +374,13 @@ fn bind_tenant_port(port: u16) -> anyhow::Result<std::net::TcpListener> {
         .with_context(|| format!("tenant port {port} is not available on 127.0.0.1"))
 }
 
-/// Poll a tenant core through authenticated JSON-RPC until it responds, the
-/// core exits, or the attempt budget is exhausted.
+/// Poll a tenant core through authenticated JSON-RPC until it responds or the
+/// attempt budget is exhausted. This intentionally avoids unauthenticated
+/// `/health`: a stale OpenHuman process on the assigned port could look healthy
+/// but reject this tenant's core bearer, so authenticated readiness fails closed.
 async fn wait_authenticated_ready(
     http: &reqwest::Client,
     instance: &CoreInstance,
-    child: &mut tokio::process::Child,
     attempts: u32,
 ) -> bool {
     let url = instance.rpc_url();
@@ -394,13 +391,6 @@ async fn wait_authenticated_ready(
         "params": {}
     });
     for attempt in 1..=attempts {
-        if let Ok(Some(status)) = child.try_wait() {
-            log::error!(
-                "[fleet] tenant {} core exited before it was ready: {status}",
-                instance.user_id
-            );
-            return false;
-        }
         match http
             .post(&url)
             .header(
@@ -697,8 +687,7 @@ async fn main() -> anyhow::Result<()> {
         };
         match spawn_result {
             Ok((mut child, listener)) => {
-                let healthy =
-                    wait_authenticated_ready(&readiness_http, &instance, &mut child, 20).await;
+                let healthy = wait_authenticated_ready(&readiness_http, &instance, 20).await;
                 if healthy {
                     log::info!("[fleet] tenant {} core ready", instance.user_id);
                     children.push((instance.user_id.clone(), child, listener));
