@@ -137,9 +137,12 @@ Click the button below to create an App Platform application from this repositor
 The spec ships `OPENHUMAN_CORE_TOKEN` without a value, and the app does not
 start until the secret is set. In the App Platform UI:
 
-1. Open the **Settings > App-Level Environment Variables** tab.
-2. Set `OPENHUMAN_CORE_TOKEN` to a strong secret (`openssl rand -hex 32`).
-   Mark it encrypted.
+1. Open **Settings**, select the `core` component and open its
+   **Environment Variables**. Set the secret there, not at app level: the
+   spec declares `OPENHUMAN_CORE_TOKEN` on the component, and a component
+   value overrides an app-level one.
+2. Edit `OPENHUMAN_CORE_TOKEN` to a strong secret (`openssl rand -hex 32`).
+   Keep it encrypted.
 3. If you are deploying staging, change `OPENHUMAN_APP_ENV` to `staging` and
    `BACKEND_URL` to `https://staging-api.tinyhumans.ai`.
 4. Hit **Save**. App Platform redeploys with the new secret.

@@ -163,7 +163,11 @@ pub async fn serve(
             (pick.listener, pick.port, pick.fallback_from)
         }
     };
-    let bind_addr = format!("{host}:{listen_port}");
+    let bind_addr = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]:{listen_port}")
+    } else {
+        format!("{host}:{listen_port}")
+    };
     if let Ok(local_addr) = listener.local_addr() {
         runtime.listener_bound(local_addr);
     }

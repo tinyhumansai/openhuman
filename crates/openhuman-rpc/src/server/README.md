@@ -73,7 +73,9 @@ built its own `CoreRuntime` can call `serve` directly.
    (`OccupiedByCore::Takeover`); a headless serve moves to a free port
    instead (`Fallback`). A supervisor can hand in an already bound socket
    through `OPENHUMAN_CORE_LISTEN_FD` (Unix); the core then serves on that
-   socket and picks no port.
+   socket and picks no port. The `openhuman-core` binary adopts it at
+   startup; any other host must call `adopt_handed_listener_from_env()`
+   before it starts threads.
 5. Sets `OPENHUMAN_CORE_RPC_URL` to the bound address.
 6. Builds the router and wraps it in a layer that runs every request inside
    `CoreContext::scope` for this runtime.

@@ -687,7 +687,18 @@ async fn main() -> anyhow::Result<()> {
         };
         match spawn_result {
             Ok((mut child, listener)) => {
-                let healthy = wait_authenticated_ready(&readiness_http, &instance, 20).await;
+                // A core that exits during startup leaves its socket with us,
+                // so probes would queue unanswered: stop when the child exits.
+                let healthy = tokio::select! {
+                    ready = wait_authenticated_ready(&readiness_http, &instance, 20) => ready,
+                    status = child.wait() => {
+                        log::error!(
+                            "[fleet] tenant {} core exited during startup: {status:?}",
+                            instance.user_id
+                        );
+                        false
+                    }
+                };
                 if healthy {
                     log::info!("[fleet] tenant {} core ready", instance.user_id);
                     children.push((instance.user_id.clone(), child, listener));
