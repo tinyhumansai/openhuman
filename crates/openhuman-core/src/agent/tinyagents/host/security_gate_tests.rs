@@ -712,3 +712,6 @@ async fn security_configured_off_keeps_local_only_for_the_shell_tool() {
 
 #[path = "security_gate_jailed_shell_tests.rs"]
 mod jailed_shell;
+
+#[path = "security_gate_approval_target_tests.rs"]
+mod approval_target;
