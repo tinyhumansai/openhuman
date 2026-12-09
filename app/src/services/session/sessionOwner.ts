@@ -20,7 +20,7 @@
 import { getStoredCoreMode } from '../../utils/configPersistence';
 import { isLocalSessionToken } from '../../utils/localSession';
 import { safeInvoke as invoke, isTauri } from '../../utils/tauriCommands/common';
-import { getBackendUrl } from '../backendUrl';
+import { clearBackendUrlCache, getBackendUrl } from '../backendUrl';
 import { getClientVersionHeaders } from '../clientVersionHeaders';
 import { callCoreRpc } from '../coreRpcClient';
 
@@ -172,6 +172,20 @@ const coreSetCredential = async (params: {
   }
 };
 
+/**
+ * A sign-in completes only while the active core still points at the backend
+ * it started on (the shell owner's `client_for_expected_backend` rule).
+ */
+const assertSignInBackend = async (expectedBackend: string): Promise<void> => {
+  clearBackendUrlCache();
+  const current = await getBackendUrl();
+  if (new URL(expectedBackend).origin !== new URL(current).origin) {
+    throw new Error(
+      'BACKEND: SESSION_BACKEND_MISMATCH: the backend changed during sign-in; start sign-in again'
+    );
+  }
+};
+
 const browserStoreSessionToken = async (
   token: string,
   user?: object,
@@ -184,6 +198,7 @@ const browserStoreSessionToken = async (
   }
   const backendUrl = expectedBackend ?? (await getBackendUrl());
   const me = await browserFetchMe(backendUrl, token);
+  if (expectedBackend) await assertSignInBackend(expectedBackend);
   await coreSetCredential({
     token,
     kind: 'session',
@@ -219,10 +234,15 @@ const browserCurrentUser = async (force: boolean): Promise<SessionCurrentUser> =
     return { user: null, stale: false, staleSeconds: null };
   }
   if (core.credential !== 'session') return { user: core.user, stale: false, staleSeconds: null };
-  const tokenResponse = await callCoreRpc<{ result: { token: string | null } }>({
-    method: 'openhuman.auth_get_session_token',
-  });
+  const tokenResponse = await callCoreRpc<{
+    result: { token: string | null; issuingBackend?: string | null };
+  }>({ method: 'openhuman.auth_get_session_token' });
   const token = tokenResponse.result.token;
+  // The issuer read with the token; an older core omits it.
+  const issuingBackend =
+    tokenResponse.result.issuingBackend !== undefined
+      ? tokenResponse.result.issuingBackend
+      : core.issuingBackend;
   if (!token) return { user: core.user, stale: false, staleSeconds: null };
   const cached = browserCurrentUserCache;
   if (!force && cached && cached.token === token) {
@@ -232,7 +252,7 @@ const browserCurrentUser = async (force: boolean): Promise<SessionCurrentUser> =
     }
   }
   try {
-    const user = await browserFetchMe(core.issuingBackend ?? (await getBackendUrl()), token);
+    const user = await browserFetchMe(issuingBackend ?? (await getBackendUrl()), token);
     // Do not publish a response obtained with an old credential after a
     // concurrent login or logout installed a new one.
     const latest = await callCoreRpc<{ result: { token: string | null } }>({
