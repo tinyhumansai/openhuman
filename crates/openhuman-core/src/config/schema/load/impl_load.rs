@@ -162,6 +162,8 @@ impl Config {
         if let Some(scoped) = super::saas_scope::saas_scoped_config() {
             return scoped;
         }
+        // Captured before the file is read; see `analytics_consent::publish_loaded`.
+        let consent_revision = crate::core::analytics_consent::revision();
         let (default_openhuman_dir, default_workspace_dir) = default_config_and_workspace_dirs()?;
         Self::load_or_init_with_env_lookup(
             &default_openhuman_dir,
@@ -171,7 +173,10 @@ impl Config {
         .await
         .inspect(super::active_workspace::publish_loaded_workspace)
         .inspect(|config| {
-            crate::core::analytics_consent::publish(config.observability.analytics_enabled)
+            crate::core::analytics_consent::publish_loaded(
+                config.observability.analytics_enabled,
+                consent_revision,
+            )
         })
     }
 

@@ -79,6 +79,11 @@ impl SharedReqwestTransport {
                         }
                         Task::Shutdown => return,
                     };
+                    // Consent can be withdrawn while an envelope waits in the queue.
+                    if !consent() {
+                        sentry_debug!("Sentry envelope dropped: analytics is off");
+                        continue;
+                    }
                     if rate_limiter
                         .is_disabled(RateLimitingCategory::Any)
                         .is_some()
