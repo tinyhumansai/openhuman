@@ -136,6 +136,12 @@ fields an agent TOML may author beside the portable TinyAgents ones:
 `searches_connected_mcp`, `scheduled_actions`, `scheduled_workspace`,
 `sandbox_filesystem_only`, and `browser_view_only`.
 
+`searches_connected_mcp = true` puts connected MCP servers' tools in the
+agent's deferred catalogue. Configured MCP server tools follow the belt
+(`admits_configured_mcp_tool`): a wildcard belt or this opt-in takes every one,
+a named belt the ones it lists (in `tools` or `extra_tools`) plus the deferred ones when it lists
+`tool_search`, and a `read_only` definition none, of either kind.
+
 `scheduled_actions = true` lets a cron job that names this agent in `agent_id`
 use acting tools without a person's approval. It is honoured only with an
 explicit `[tools] named = [...]` scope (never the wildcard), outside SaaS mode,
