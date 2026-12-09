@@ -396,14 +396,8 @@ function syntheticApprovalPart(approval: PendingApproval): ThreadAssistantMessag
 }
 
 /**
- * Hang a parked approval off the tool part it is gating.
- *
- * `approval.toolCallId` (wire contract: `DomainEvent::ApprovalRequested.
- * tool_call_id`) names the exact part the gate is holding, and that is the
- * only match: two calls of one tool in a turn are told apart by id alone.
- * With no id, or no part under it (the progress channel is bounded and can
- * drop the `tool_call` frame, and the gate can park before the frame lands),
- * a part is synthesised from the gate's own summary rather than dropped.
+ * Hang a parked approval off the tool part whose id it names; with no id or
+ * no such part, add a synthesised part built from the approval's summary.
  */
 function withApproval(
   parts: ThreadAssistantMessagePart[],
