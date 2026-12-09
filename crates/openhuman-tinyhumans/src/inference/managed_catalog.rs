@@ -234,12 +234,16 @@ pub(super) async fn list_models(
     // fault the picker should surface), only an absent or expired session
     // degrades to an empty list, or to the entry's own key.
     let profile = load_app_session_profile(config).await?;
-    check_session_endpoint(profile.as_ref(), &listing_base(config))?;
     let check = classify_session_token(profile.as_ref(), chrono::Utc::now());
     let selected_token = session_token_from_profile(profile.as_ref());
     let (token, session_token) =
         match listing_auth(check, selected_token.as_deref(), &request.provider_key).await {
-            ListingAuth::Session(token) => (token.clone(), true),
+            ListingAuth::Session(token) => {
+                // Only a session the listing actually sends must belong to this
+                // backend; a provider key does not depend on it.
+                check_session_endpoint(profile.as_ref(), &listing_base(config))?;
+                (token.clone(), true)
+            }
             ListingAuth::ProviderKey(key) => {
                 log::debug!(
                     "[tinyhumans][inference] no live session; using the provider-scoped key"

@@ -202,6 +202,47 @@ async fn managed_catalog_is_not_listed_with_a_session_issued_by_another_backend(
 }
 
 #[tokio::test]
+async fn an_expired_session_from_another_backend_still_lists_with_the_provider_key() {
+    let (base_url, authorization) = catalog_server(StatusCode::OK, r#"{"data":[]}"#).await;
+    let tmp = TempDir::new().unwrap();
+    let config = catalog_config(&tmp, &base_url);
+    AuthService::from_config(&config)
+        .store_provider_token(
+            APP_SESSION_PROVIDER,
+            "default",
+            "fixture-expired-session",
+            std::collections::HashMap::from([
+                (
+                    "session_issuing_backend".to_string(),
+                    "https://issuer.example".to_string(),
+                ),
+                (
+                    "session_expires_at".to_string(),
+                    "2000-01-01T00:00:00Z".to_string(),
+                ),
+            ]),
+            true,
+        )
+        .await
+        .expect("store expired bound session");
+
+    list_models(
+        &config,
+        CatalogHostRequest {
+            provider_key: "fixture-provider-key".into(),
+            client: reqwest::Client::new(),
+        },
+    )
+    .await
+    .expect("the provider key still lists the catalog");
+
+    assert_eq!(
+        authorization.lock().unwrap().as_slice(),
+        [Some("Bearer fixture-provider-key".to_string())]
+    );
+}
+
+#[tokio::test]
 async fn managed_catalog_keeps_provider_key_401_as_a_provider_error() {
     let (base_url, authorization) =
         catalog_server(StatusCode::UNAUTHORIZED, "provider key rejected").await;
