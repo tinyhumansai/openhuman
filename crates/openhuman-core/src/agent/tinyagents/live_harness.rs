@@ -8,8 +8,8 @@
 //! [`install_turn_middleware`](super::turn_middleware):
 //!
 //! 1. the SDK tool-policy projection (`require_sandbox`),
-//! 2. human-in-the-loop approval (`ApprovalSecurityMiddleware` through the
-//!    global `ApprovalGate`),
+//! 2. the host security gate (`OpenHumanSecurityGate`): autonomy tier, action
+//!    budget and the human-in-the-loop approval park,
 //! 3. the CLI/RPC-only scope gate,
 //! 4. the session's `ToolPolicyMiddleware` (deny / require-approval rules),
 //! 5. credential scrubbing of every tool result,
@@ -24,13 +24,14 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use tinyagents_harness::middleware::{
-    ApprovalGateMiddleware, ArgRecoveryMiddleware, ToolPolicyMiddleware as TaToolPolicyMiddleware,
+    ArgRecoveryMiddleware, ToolPolicyMiddleware as TaToolPolicyMiddleware,
 };
 use tinyagents_harness::runtime::AgentHarness;
 
-use super::host::OpenHumanRunContext;
+use super::host::{OpenHumanRunContext, OpenHumanSecurityGate};
 use super::middleware;
 use super::tool_registration::{capability_diagnostics, host_tool_set_builder};
+use super::turn_middleware::NativeSubagentSecurityMiddleware;
 use super::turn_policy::run_policy_for;
 use super::ToolPolicyEnforcement;
 
@@ -56,11 +57,19 @@ pub(crate) struct LiveToolSurface {
         Vec<Arc<dyn tinyagents_hooks::tool::ToolHook<super::host::OpenHumanRunContext>>>,
     /// The context the session acts under (its embedder hooks come from it).
     pub(crate) dispatch: crate::core::runtime::DispatchCtx,
+    /// The autonomy policy the session's tools were built with.
+    pub(crate) security_policy: Arc<crate::security::SecurityPolicy>,
+    /// The session's configuration, when it has one.
+    pub(crate) config: Option<Arc<crate::config::Config>>,
+    /// The agent the session acts as.
+    pub(crate) agent_id: String,
 }
 
-/// Builds the live session's tool harness.
+/// Builds the live session's tool harness. `approval` is where the session's
+/// approval requests surface.
 pub(crate) fn assemble_live_tool_harness(
     surface: LiveToolSurface,
+    approval: crate::security::approval::ApprovalTurnContext,
 ) -> AgentHarness<(), OpenHumanRunContext> {
     let LiveToolSurface {
         tool_sets,
@@ -69,7 +78,29 @@ pub(crate) fn assemble_live_tool_harness(
         has_thread,
         tool_hooks,
         dispatch,
+        security_policy,
+        config,
+        agent_id,
     } = surface;
+    tracing::debug!(
+        agent = %agent_id,
+        autonomy = ?security_policy.autonomy,
+        has_config = config.is_some(),
+        has_chat = approval.chat.is_some(),
+        "[voice-live] live tool surface"
+    );
+    // The same host gate a typed turn's calls answer to: tier, action budget,
+    // channel tool policy and the approval park, with one approval per call.
+    let mut gate = OpenHumanSecurityGate::new(security_policy, tool_sets.clone())
+        .with_approval(approval)
+        .with_dispatch(dispatch.clone());
+    if let Some(config) = config {
+        gate = gate.with_config(config);
+    }
+    if let Some(enforcement) = tool_policy.as_ref() {
+        gate = gate.with_tool_policy(Arc::new(enforcement.session.clone()));
+    }
+    let gate = Arc::new(gate);
     let mut harness: AgentHarness<(), OpenHumanRunContext> = AgentHarness::new();
     harness.with_policy(run_policy_for(LIVE_MAX_TOOL_CALLS, false));
     crate::tools::timeout::install_harness_tool_timeouts(&mut harness);
@@ -92,20 +123,15 @@ pub(crate) fn assemble_live_tool_harness(
     harness.push_middleware(Arc::new(
         TaToolPolicyMiddleware::new(harness.tools().policies()).require_sandbox(true),
     ));
-    harness.push_tool_middleware(Arc::new(ApprovalGateMiddleware::new(
-        "approval_security",
-        Arc::new(middleware::approval::ApprovalSecurityMiddleware::new(
-            tool_sets.clone(),
-        )),
-    )));
-    harness.push_tool_middleware(Arc::new(
-        tinyagents_harness::middleware::CliRpcOnlyMiddleware::new(tool_sets.clone()),
-    ));
     let route_session = tool_policy
         .as_ref()
         .map(|enforcement| enforcement.session.clone());
     if let Some(enforcement) = tool_policy {
         harness.push_tool_middleware(Arc::new(
+            // Ahead of the gate, so a call the channel refuses never reaches
+            // the gate's approval or action budget. Beside the gate's
+            // tool-name check, it checks each call's own permission level and
+            // the tool `use_skill` names.
             middleware::tool_policy::ToolPolicyMiddleware::new(
                 enforcement.policy,
                 enforcement.session,
@@ -114,6 +140,13 @@ pub(crate) fn assemble_live_tool_harness(
             ),
         ));
     }
+    // The gate owns approval, so the approval middleware is not stacked on it.
+    harness.push_tool_middleware(Arc::new(NativeSubagentSecurityMiddleware::new(
+        gate, agent_id,
+    )));
+    harness.push_tool_middleware(Arc::new(
+        tinyagents_harness::middleware::CliRpcOnlyMiddleware::new(tool_sets.clone()),
+    ));
     harness.push_tool_middleware(Arc::new(
         middleware::credential_scrub::credential_scrub_middleware(),
     ));

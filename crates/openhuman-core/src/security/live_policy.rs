@@ -73,6 +73,21 @@ pub fn install(
     policy
 }
 
+/// Build the policy `config` describes (its autonomy, workspace, action
+/// directory and Privacy Mode) and [`install`] it. Boot calls this, and so does
+/// every change of the signed-in user, so the process never answers one user's
+/// calls with another profile's policy.
+pub fn install_from_config(config: &crate::config::Config) -> Arc<SecurityPolicy> {
+    let policy =
+        SecurityPolicy::from_config(&config.autonomy, &config.workspace_dir, &config.action_dir)
+            .with_privacy_mode(config.privacy.mode);
+    install(
+        Arc::new(policy),
+        config.workspace_dir.clone(),
+        config.action_dir.clone(),
+    )
+}
+
 #[cfg(any(test, feature = "test-keyring-consent"))]
 thread_local! {
     /// Test-only, **thread-scoped** [`PrivacyMode`] override. When set it wins

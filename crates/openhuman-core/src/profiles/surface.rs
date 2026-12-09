@@ -158,6 +158,27 @@ pub fn check_working_dir(action_dir: Option<&str>) -> Result<(), String> {
     }
 }
 
+/// Whether `model` names a provider that runs on this host: a local runtime
+/// or a Claude subprocess, the routes that authenticate on their own rather
+/// than through the operator's provider.
+fn runs_on_host(model: &str) -> bool {
+    crate::inference::provider::factory::access_gates::provider_uses_independent_auth(model)
+}
+
+/// A SaaS user's chat turns run on the operator's providers, so a model the
+/// user picks may not name one that runs on this host. Model ids, `hint:`
+/// workloads and managed catalog ids stay open, and nothing changes outside
+/// a user's scope.
+pub fn model_choice_allowed_in(saas: bool, scope: Scope, model: &str) -> bool {
+    !(saas && scope == Scope::User && runs_on_host(model.trim()))
+}
+
+/// [`model_choice_allowed_in`] for the current work. No model is always
+/// allowed.
+pub fn model_choice_allowed(model: Option<&str>) -> bool {
+    model.is_none_or(|model| model_choice_allowed_in(is_saas(), current_scope(), model))
+}
+
 /// [`validate_user_thread_id`] when the current work runs for a SaaS user;
 /// otherwise every id the single-user core accepts stays accepted.
 pub fn check_thread_id(id: &str) -> Result<(), String> {
