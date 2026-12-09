@@ -367,6 +367,16 @@ pub(super) async fn drive_turn(
         tinyagents_harness::middleware::install_response_shape(&mut prepared.harness, scope);
     }
     super::super::budget::install_depth(&mut prepared.harness, &run_context);
+    if !is_hosted_root {
+        let agent_id = subagent_scope.as_ref().map(|scope| scope.agent_id.clone());
+        super::super::budget::install_budget_refusal(
+            &mut prepared.harness,
+            &run_context,
+            agent_id,
+            model,
+        )
+        .await?;
+    }
     super::super::deadline_wind_down::install(
         &mut prepared.harness,
         &Some(steering.clone()),
