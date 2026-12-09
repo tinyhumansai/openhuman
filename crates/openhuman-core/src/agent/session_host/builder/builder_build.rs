@@ -495,6 +495,7 @@ impl SessionHostBuilder {
             connected_integrations_initialized: false,
             runtime_config,
             hosted_base,
+            tools_security_policy: security_policy,
             definition: None,
             host_only: false,
             untrusted_input: false,
