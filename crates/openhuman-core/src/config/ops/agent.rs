@@ -200,11 +200,10 @@ pub(super) async fn apply_autonomy_with_tool_grants(
     let added = missing_from(&config.autonomy.auto_approve, &saved.auto_approve);
     if let Some(gate) = gate.clone().filter(|_| !removed.is_empty()) {
         let revoke_ctx = ctx.clone();
-        let revoked = tokio::task::spawn_blocking(move || {
-            gate.revoke_tool_grants_by_name(&revoke_ctx, &removed)
-        })
-        .await
-        .unwrap_or_else(|error| Err(anyhow::anyhow!("revocation task failed: {error}")));
+        let revoked = ctx
+            .spawn_blocking(move || gate.revoke_tool_grants_by_name(&revoke_ctx, &removed))
+            .await
+            .unwrap_or_else(|error| Err(anyhow::anyhow!("revocation task failed: {error}")));
         if let Err(error) = revoked {
             log::warn!("[config][autonomy] tool grants not revoked, list unchanged: {error}");
             config.autonomy = saved;
@@ -214,8 +213,9 @@ pub(super) async fn apply_autonomy_with_tool_grants(
     let outcome = save_autonomy(config).await?;
     if let Some(gate) = gate.filter(|_| !added.is_empty() && !crate::core::runtime::is_saas()) {
         let grant_ctx = ctx.clone();
-        if let Err(error) =
-            tokio::task::spawn_blocking(move || gate.grant_tools(&grant_ctx, &added)).await
+        if let Err(error) = ctx
+            .spawn_blocking(move || gate.grant_tools(&grant_ctx, &added))
+            .await
         {
             log::warn!("[config][autonomy] tool grant task failed: {error}");
         }
