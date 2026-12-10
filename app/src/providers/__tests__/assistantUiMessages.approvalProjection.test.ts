@@ -109,6 +109,25 @@ describe('a parked approval in the runtime projection', () => {
     expect(gated.map(part => part.toolCallId)).toEqual(['__openhuman_approval__:appr-1']);
   });
 
+  it('attaches a confirmation without a call id to the one running call of that tool', () => {
+    // A confirmation raised from inside a running tool (the browser asking
+    // before it submits) carries no call id; the single running `browser`
+    // row is the call it belongs to.
+    const messages = buildRuntimeMessages([msg()], null, {
+      isRunning: true,
+      pendingApproval: { ...GATE, toolName: 'browser' },
+      liveTimeline: [
+        tool({ id: 'call-done', name: 'browser', status: 'success', result: 'ok' }),
+        tool({ id: 'call-browser', name: 'browser', seq: 1 }),
+        tool({ id: 'call-shell', seq: 2 }),
+      ],
+    });
+
+    const gated = toolParts(messages.at(-1)!).filter(part => part.approval !== undefined);
+    expect(gated.map(part => part.toolCallId)).toEqual(['call-browser']);
+    expect(allToolCallIds(messages)).toEqual(['call-done', 'call-browser', 'call-shell']);
+  });
+
   it('attaches to exactly the call the gate names among calls of the same tool', () => {
     const messages = buildRuntimeMessages([msg()], null, {
       isRunning: true,

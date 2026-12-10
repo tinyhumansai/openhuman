@@ -395,9 +395,21 @@ function syntheticApprovalPart(approval: PendingApproval): ThreadAssistantMessag
   };
 }
 
+/** The one unsettled call named `toolName`, or -1 when none or several are. */
+function soleRunningCall(parts: ThreadAssistantMessagePart[], toolName: string): number {
+  const running = parts.flatMap((part, at) =>
+    part.type === 'tool-call' && part.toolName === toolName && part.result === undefined
+      ? [at]
+      : []
+  );
+  return running.length === 1 ? running[0] : -1;
+}
+
 /**
- * Hang a parked approval off the tool part whose id it names; with no id or
- * no such part, add a synthesised part built from the approval's summary.
+ * Hang a parked approval off the tool part whose id it names. An approval
+ * without an id (a confirmation raised from inside a running tool) attaches
+ * to the one unsettled call of that tool, never to one of several. Otherwise
+ * a synthesised part is built from the approval's summary.
  */
 function withApproval(
   parts: ThreadAssistantMessagePart[],
@@ -405,7 +417,7 @@ function withApproval(
 ): ThreadAssistantMessagePart[] {
   const index = approval.toolCallId
     ? parts.findIndex(part => part.type === 'tool-call' && part.toolCallId === approval.toolCallId)
-    : -1;
+    : soleRunningCall(parts, approval.toolName);
   if (index < 0) return [...parts, syntheticApprovalPart(approval)];
   return parts.map((part, at) =>
     at === index ? { ...part, approval: approvalField(approval) } : part
