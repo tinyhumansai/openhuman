@@ -8,6 +8,7 @@ use crate::inference::embedding_host::factory::{
     create_embedding_provider_for_inspection, create_embedding_provider_with_config,
     credential_resolver, managed_factory, settings,
 };
+use crate::inference::embedding_host::local_only;
 use tinyinference_embeddings::verify::{test_embedding_connection_detailed, ConnectionTestError};
 use tinyinference_providers::route::split_custom_provider;
 
@@ -103,6 +104,16 @@ pub async fn test_connection(
             config.local_ai.base_url.as_deref(),
         ),
     );
+    local_only::enforce(
+        local_only::remote_provider(
+            &selected.provider,
+            &selected.model,
+            &selected.ollama_base_url,
+        )
+        .as_deref(),
+        Some(config.privacy.mode),
+    )
+    .map_err(|error| error.to_string())?;
     let api_key = resolve_api_key(config, slug).await;
     let credentials = credential_resolver(api_key);
     let managed = managed_factory(Some(config.clone()), None);
@@ -184,10 +195,15 @@ pub(crate) async fn probe_dimensions_for_inspection(
     // the actual vector width. Use TinyInference's single-request discovery
     // path for this inspection only; runtime embeddings keep their configured
     // width validation.
+    let base_url = tinyinference_local::ollama::ollama_base_url_from_override(
+        config.local_ai.base_url.as_deref(),
+    );
+    local_only::enforce(
+        local_only::remote_provider(provider_name, model, &base_url).as_deref(),
+        Some(config.privacy.mode),
+    )
+    .map_err(|_| InspectionEmbeddingError::ProviderUnavailable)?;
     let actual = if provider_slug == "ollama" {
-        let base_url = tinyinference_local::ollama::ollama_base_url_from_override(
-            config.local_ai.base_url.as_deref(),
-        );
         let input = ["OpenHuman doctor embedding probe".to_owned()];
         let (_, vectors) =
             tinyinference_embeddings::OllamaEmbeddingModel::embed_discovering_dimensions(

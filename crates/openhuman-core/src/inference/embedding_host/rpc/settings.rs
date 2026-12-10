@@ -8,6 +8,7 @@ use crate::credentials::AuthService;
 use tinyinference_providers::route::{custom_provider_string, split_custom_provider};
 
 use super::{resolve_api_key, LOG_PREFIX};
+use crate::inference::embedding_host::local_only;
 use tinyinference_embeddings::catalog;
 use tinyinference_embeddings::verify::{
     effective_embedder_slug, verify_custom_endpoint, VerifyRejection,
@@ -215,6 +216,11 @@ pub async fn update_settings(
     // login would false-fail. TinyInference owns endpoint verification and
     // its structured rejection policy.
     if let (_, Some(endpoint)) = split_custom_provider(&effective_provider) {
+        local_only::enforce(
+            local_only::remote_provider(&effective_provider, "", "").as_deref(),
+            None,
+        )
+        .map_err(|error| error.to_string())?;
         let api_key = resolve_api_key(&config, "custom").await;
         tracing::debug!(
             provider = effective_provider.as_str(),
