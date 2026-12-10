@@ -150,6 +150,7 @@ pub async fn apply_analytics_settings(
     config: &mut Config,
     update: AnalyticsSettingsPatch,
 ) -> Result<Outcome<serde_json::Value>, String> {
+    let _save_order = crate::core::analytics_consent::SAVE_ORDER.lock().await;
     if let Some(enabled) = update.enabled {
         config.observability.analytics_enabled = enabled;
     }

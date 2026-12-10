@@ -70,6 +70,27 @@ async fn apply_analytics_settings_publishes_the_saved_setting() {
     }
 }
 
+#[tokio::test]
+async fn apply_analytics_settings_waits_for_an_in_flight_save() {
+    let _guard = ENV_LOCK.lock().await;
+    let tmp = tempdir().unwrap();
+    let mut cfg = tmp_config(&tmp);
+    crate::core::analytics_consent::publish(false);
+    let in_flight = crate::core::analytics_consent::SAVE_ORDER.lock().await;
+    let mut pending = Box::pin(apply_analytics_settings(
+        &mut cfg,
+        AnalyticsSettingsPatch {
+            enabled: Some(true),
+        },
+    ));
+    let waited = tokio::time::timeout(std::time::Duration::from_millis(100), &mut pending).await;
+    assert!(waited.is_err());
+    assert!(!crate::core::analytics_consent::granted());
+    drop(in_flight);
+    pending.await.expect("apply");
+    assert!(crate::core::analytics_consent::granted());
+}
+
 #[path = "ops_agent_paths_tests.rs"]
 mod agent_paths_tests;
 #[path = "ops_files_dir_tests.rs"]

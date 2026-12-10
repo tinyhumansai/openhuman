@@ -11,6 +11,10 @@ struct Consent {
     granted: bool,
 }
 
+/// Held across a settings save and its `publish`, so saves publish in the
+/// order their files were committed.
+pub static SAVE_ORDER: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 static CONSENT: Mutex<Consent> = Mutex::new(Consent {
     revision: 0,
     granted: false,
@@ -25,6 +29,10 @@ pub fn publish(enabled: bool) {
     let mut consent = consent();
     consent.revision += 1;
     consent.granted = enabled;
+    log::debug!(
+        "[analytics_consent] publish granted={enabled} revision={}",
+        consent.revision
+    );
 }
 
 /// The revision a config load captures before it reads the config file.
@@ -38,6 +46,12 @@ pub fn publish_loaded(enabled: bool, revision: u64) {
     let mut consent = consent();
     if consent.revision == revision {
         consent.granted = enabled;
+        log::debug!("[analytics_consent] publish_loaded granted={enabled} revision={revision}");
+    } else {
+        log::debug!(
+            "[analytics_consent] publish_loaded rejected load_revision={revision} current_revision={}",
+            consent.revision
+        );
     }
 }
 
