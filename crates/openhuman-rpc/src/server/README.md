@@ -71,7 +71,11 @@ built its own `CoreRuntime` can call `serve` directly.
    ([`listen_port.rs`](listen_port.rs)). With `ready_tx` (the
    desktop shell) another core already on the port is taken over
    (`OccupiedByCore::Takeover`); a headless serve moves to a free port
-   instead (`Fallback`).
+   instead (`Fallback`). A supervisor can hand in an already bound socket
+   through `OPENHUMAN_CORE_LISTEN_FD` (Unix); the core then serves on that
+   socket and picks no port. The `openhuman-core` binary adopts it at
+   startup; any other host must call `adopt_handed_listener_from_env()`
+   before it starts threads.
 5. Sets `OPENHUMAN_CORE_RPC_URL` to the bound address.
 6. Builds the router and wraps it in a layer that runs every request inside
    `CoreContext::scope` for this runtime.
@@ -172,8 +176,8 @@ error the caller sees is the same for every class, except that
 `spawn_web_channel_bridge` starts the forwarders. A client authenticates by
 passing the bearer in the handshake `auth` map (`io(url, { auth: { token }
 })`), since browsers cannot set headers on the upgrade. A connection from a
-disallowed origin or with a missing or wrong bearer is disconnected at
-connect; the event handlers also check the `AuthedConnection` marker before
+disallowed origin or with a missing or wrong bearer gets a connect error and
+never joins the namespace; the event handlers also check the `AuthedConnection` marker before
 dispatching anything.
 
 Client to server events: `rpc:request` (answered with `rpc:response` or

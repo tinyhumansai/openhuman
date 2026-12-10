@@ -20,6 +20,8 @@ fn main() -> std::process::ExitCode {
         log::debug!("[cli] early dotenv load failed: {err}");
     }
 
+    openhuman_rpc::server::listen_port::adopt_handed_listener_from_env();
+
     // Local development only: link the module implementation crates in and
     // register them with the core's linked-module seam. They are served only
     // when the configuration asks (`OPENHUMAN_MODULE_SOURCE=linked`).
