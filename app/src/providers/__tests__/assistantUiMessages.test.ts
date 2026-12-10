@@ -1087,7 +1087,7 @@ it('dedupes duplicate sub-agent timeline rows sharing parentCallId and duplicate
                 toolName: 'search',
                 status: 'success',
                 args: { q: 'a' },
-                result: { ok: true },
+                result: '{"ok":true}',
               },
             ],
           },
@@ -1100,11 +1100,16 @@ it('dedupes duplicate sub-agent timeline rows sharing parentCallId and duplicate
   })[0]?.content;
 
   expect(Array.isArray(content)).toBe(true);
-  const toolParts = (content as Array<{ type: string; toolCallId?: string; messages?: Array<{ content: Array<{ type: string; toolCallId?: string }> }> }>).filter(
-    part => part.type === 'tool-call'
-  );
+  const parts = content as unknown as Array<{
+    type: string;
+    toolCallId?: string;
+    messages?: Array<{ content: Array<{ type: string; toolCallId?: string }> }>;
+  }>;
+  const toolParts = parts.filter(part => part.type === 'tool-call');
   expect(toolParts.map(part => part.toolCallId)).toEqual([parentCallId]);
-  const nestedAssistant = toolParts[0]?.messages?.find(m => m.content.some(p => p.type === 'tool-call'));
+  const nestedAssistant = toolParts[0]?.messages?.find(m =>
+    m.content.some(p => p.type === 'tool-call')
+  );
   const nestedToolIds = nestedAssistant?.content
     .filter(part => part.type === 'tool-call')
     .map(part => part.toolCallId);
