@@ -56,6 +56,26 @@ impl ApprovalGate {
         ))
     }
 
+    fn config(&self) -> Arc<Config> {
+        Arc::clone(&self.config.read())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn config_snapshot(&self) -> Arc<Config> {
+        self.config()
+    }
+
+    /// Point the gate and its engine at the profile `config` belongs to.
+    /// Approvals already parked stay as they are.
+    pub(crate) fn rebind(&self, config: &Config) {
+        *self.config.write() = Arc::new(config.clone());
+        self.engine.rebind(config);
+        tracing::debug!(
+            workspace = %config.workspace_dir.display(),
+            "[approval::gate] rebound to the active profile"
+        );
+    }
+
     /// The engine this build asks: the TinySecurity module, or, in a build
     /// without it, one that refuses every gated call.
     fn engine_for(config: &Config) -> SharedEngine {
@@ -95,7 +115,7 @@ impl ApprovalGate {
             "ApprovalGate session_id must be a per-launch UUID prefix, not a credential",
         );
         Self {
-            config,
+            config: parking_lot::RwLock::new(Arc::new(config)),
             session_id,
             ttl,
             engine,
@@ -151,7 +171,7 @@ impl ApprovalGate {
         if let Some(policy) = crate::security::live_policy::effective_in(ctx) {
             return policy.auto_approve.clone();
         }
-        self.config.autonomy.auto_approve.clone()
+        self.config().autonomy.auto_approve.clone()
     }
 
     /// Whether the user has opted into "auto-approve everything" — a
@@ -167,7 +187,7 @@ impl ApprovalGate {
         if let Some(policy) = crate::security::live_policy::effective_in(ctx) {
             return policy.auto_approve_all;
         }
-        self.config.autonomy.auto_approve_all
+        self.config().autonomy.auto_approve_all
     }
 
     /// What the user configured for a call under `variant`, read live: the

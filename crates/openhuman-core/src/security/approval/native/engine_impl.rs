@@ -22,7 +22,7 @@ impl NativeEngine {
             .ok_or_else(|| unavailable("native secret registration is unavailable"))?
             .to_owned();
         let proxy = self.proxy().await?;
-        let client = crate::modules::security::Client::connect(&self.config)
+        let client = crate::modules::security::Client::connect(&self.config())
             .await
             .map_err(unavailable)?;
         let generation = Self::generation(&proxy).await?;
@@ -74,6 +74,14 @@ impl NativeEngine {
 
 #[async_trait]
 impl ApprovalEngine for NativeEngine {
+    fn rebind(&self, config: &Config) {
+        *self.config.write() = std::sync::Arc::new(config.clone());
+        tracing::debug!(
+            workspace = %config.workspace_dir.display(),
+            "{LOG} engine rebound to the active profile"
+        );
+    }
+
     async fn check(&self, input: CheckInput) -> Result<Checked, EngineError> {
         if input.tool == NATIVE_SECRET_GRANT_TOOL {
             return self.check_secret_master(input).await;
@@ -89,7 +97,7 @@ impl ApprovalEngine for NativeEngine {
         let subject = self.subject(&input.tenant, input.variant)?;
         let generation = Self::generation(&proxy).await?;
         let scope = scopes::ensure(
-            &self.config,
+            &self.config(),
             &proxy,
             subject.clone(),
             &input.posture,
@@ -396,7 +404,7 @@ impl ApprovalEngine for NativeEngine {
     }
 
     async fn is_decided(&self, request_id: &str) -> Result<Option<bool>, EngineError> {
-        super::super::view::row_decided(&self.config, request_id)
+        super::super::view::row_decided(&self.config(), request_id)
             .await
             .map_err(|error| unavailable(error.to_string()))
     }
@@ -408,7 +416,7 @@ impl ApprovalEngine for NativeEngine {
         // where an earlier launch's undecided requests become orphans.
         self.proxy().await?;
         let now = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0);
-        super::super::view::orphans(&self.config, now, |id| host().request(id).is_some())
+        super::super::view::orphans(&self.config(), now, |id| host().request(id).is_some())
             .await
             .map_err(|error| unavailable(error.to_string()))
     }
@@ -419,7 +427,7 @@ impl ApprovalEngine for NativeEngine {
     }
 
     async fn history(&self, limit: usize) -> Result<Vec<ApprovalAuditEntry>, EngineError> {
-        super::super::view::decided_history(&self.config, limit)
+        super::super::view::decided_history(&self.config(), limit)
             .await
             .map_err(|error| unavailable(error.to_string()))
     }
@@ -467,7 +475,7 @@ impl ApprovalEngine for NativeEngine {
         let subject = self.subject(tenant, variant)?;
         let generation = Self::generation(&proxy).await?;
         let scope = scopes::ensure(
-            &self.config,
+            &self.config(),
             &proxy,
             subject,
             &Posture {
@@ -509,7 +517,7 @@ impl ApprovalEngine for NativeEngine {
         let proxy = self.proxy().await?;
         let subject = self.subject(tenant, variant)?;
         let generation = Self::generation(&proxy).await?;
-        let scope = scopes::ensure(&self.config, &proxy, subject, &posture, generation)
+        let scope = scopes::ensure(&self.config(), &proxy, subject, &posture, generation)
             .await
             .map_err(EngineError::Unavailable)?;
         let listed: ToolTrustList2 = proxy
@@ -548,7 +556,7 @@ impl ApprovalEngine for NativeEngine {
         let proxy = self.proxy().await?;
         let subject = self.subject(tenant, variant)?;
         let generation = Self::generation(&proxy).await?;
-        let scope = scopes::ensure(&self.config, &proxy, subject, &posture, generation)
+        let scope = scopes::ensure(&self.config(), &proxy, subject, &posture, generation)
             .await
             .map_err(EngineError::Unavailable)?;
         let _guard = scope.stream.lock().await;

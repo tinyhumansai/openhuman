@@ -67,7 +67,7 @@ enum Source {
 
 /// The approval engine over the module's bus contract.
 pub(crate) struct NativeEngine {
-    config: Config,
+    config: parking_lot::RwLock<std::sync::Arc<Config>>,
     source: Source,
 }
 
@@ -118,7 +118,7 @@ impl NativeEngine {
     /// The engine over the registry's module, for `config`.
     pub(crate) fn production(config: Config) -> Self {
         Self {
-            config,
+            config: parking_lot::RwLock::new(std::sync::Arc::new(config)),
             source: Source::Production,
         }
     }
@@ -127,13 +127,13 @@ impl NativeEngine {
     #[cfg(test)]
     pub(crate) fn on(config: Config, proxy: Proxy) -> Self {
         Self {
-            config,
+            config: parking_lot::RwLock::new(std::sync::Arc::new(config)),
             source: Source::Fixed(proxy),
         }
     }
 
-    pub(super) fn config(&self) -> &Config {
-        &self.config
+    pub(super) fn config(&self) -> std::sync::Arc<Config> {
+        std::sync::Arc::clone(&self.config.read())
     }
 
     /// The module's proxy. The first use in a process also carries the legacy
@@ -141,7 +141,7 @@ impl NativeEngine {
     async fn proxy(&self) -> Result<SecurityProxy, EngineError> {
         let proxy = match &self.source {
             Source::Production => {
-                crate::modules::security::approval_object(&self.config, CALL_DEADLINE)
+                crate::modules::security::approval_object(&self.config(), CALL_DEADLINE)
                     .await
                     .map_err(EngineError::Unavailable)?
             }
@@ -170,7 +170,7 @@ impl NativeEngine {
     ) -> Result<SubjectScope, EngineError> {
         let mut subject = policy_translation::subject_scope(
             tenant,
-            &self.config.workspace_dir,
+            &self.config().workspace_dir,
             crate::core::runtime::is_saas(),
         )
         .map_err(EngineError::Unavailable)?;
@@ -189,7 +189,7 @@ impl NativeEngine {
         let subject = self.subject(tenant, Variant::FlowStrict)?;
         let generation = Self::generation(proxy).await?;
         scopes::ensure(
-            &self.config,
+            &self.config(),
             proxy,
             subject,
             &super::super::engine::Posture {
@@ -316,3 +316,7 @@ mod engine_orphans;
 #[cfg(test)]
 #[path = "engine_outcome_tests.rs"]
 mod outcome_tests;
+
+#[cfg(test)]
+#[path = "engine_rebind_tests.rs"]
+mod rebind_tests;

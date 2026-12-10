@@ -214,7 +214,7 @@ pub(super) async fn run(
     engine: &NativeEngine,
     proxy: &SecurityProxy,
 ) -> Result<Option<Report>, EngineError> {
-    let Some(history) = read(engine.config().clone()).await? else {
+    let Some(history) = read(Config::clone(&engine.config())).await? else {
         return Ok(None);
     };
     let tenant = Tenant::default();
@@ -350,7 +350,7 @@ impl NativeEngine {
         // The import and an orphan's dismissal only need the scope to exist;
         // a live check's posture for the same subject stays as it is.
         scopes::ensure_keeping_posture(
-            self.config(),
+            &self.config(),
             proxy,
             subject,
             &Posture {

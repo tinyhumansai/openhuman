@@ -532,7 +532,7 @@ impl ApprovalGate {
         args: serde_json::Value,
     ) -> Result<serde_json::Value, String> {
         // Security disabled: the arguments are stored as given, unredacted.
-        if crate::security::switch::disabled_for(Some(&self.config)).is_some() {
+        if crate::security::switch::disabled_for(Some(&self.config())).is_some() {
             return Ok(args);
         }
         let encoded = serde_json::to_string(&args)
@@ -542,7 +542,7 @@ impl ApprovalGate {
         }
         #[cfg(feature = "security-module")]
         {
-            let client = crate::modules::security::client(&self.config)
+            let client = crate::modules::security::client(&self.config())
                 .await
                 .map_err(|error| error.to_string())?;
             let response = client

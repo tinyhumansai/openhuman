@@ -176,6 +176,9 @@ pub(crate) enum EngineError {
 /// The part of the approval lifecycle the gate drives.
 #[async_trait]
 pub(crate) trait ApprovalEngine: sealed::Sealed + std::fmt::Debug + Send + Sync {
+    /// Answer for the profile `config` belongs to from the next call on.
+    fn rebind(&self, _config: &crate::config::Config) {}
+
     /// Evaluate a gated call: register or refresh its subject, then ask the
     /// engine.
     async fn check(&self, input: CheckInput) -> Result<Checked, EngineError>;

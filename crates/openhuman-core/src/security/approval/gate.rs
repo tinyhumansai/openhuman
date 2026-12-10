@@ -335,7 +335,7 @@ pub(crate) struct Parked {
 /// gate owns the verified origin, the user's configured posture, the parked
 /// tool-call future, chat routing and the product events.
 pub struct ApprovalGate {
-    config: Config,
+    config: parking_lot::RwLock<Arc<Config>>,
     session_id: String,
     /// A park window shorter than the module's own, when configured
     /// (`security.approval.ttl_secs`). The module owns the default window.
