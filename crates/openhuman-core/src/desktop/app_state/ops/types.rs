@@ -18,6 +18,8 @@ pub struct StoredOnboardingTasks {
     #[serde(default)]
     pub enabled_tools: Vec<String>,
     #[serde(default)]
+    pub disabled_tools: Vec<String>,
+    #[serde(default)]
     pub connected_sources: Vec<String>,
     #[serde(default)]
     pub updated_at_ms: Option<u64>,

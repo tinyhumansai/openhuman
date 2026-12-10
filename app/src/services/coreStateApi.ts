@@ -8,6 +8,7 @@ import { fetchCurrentUser } from './session/sessionOwner';
 interface OnboardingTasks {
   accessibilityPermissionGranted: boolean;
   enabledTools: string[];
+  disabledTools?: string[];
   connectedSources: string[];
   updatedAtMs?: number;
 }
