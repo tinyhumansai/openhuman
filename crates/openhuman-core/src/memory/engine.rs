@@ -5,8 +5,8 @@
 //!
 //! | Engine | Endpoint | Credential | Off when |
 //! | --- | --- | --- | --- |
-//! | `tinyhumans` | registered by the host layer that owns it | the host's backend credential, resolved per request | not registered, or signed out |
-//! | `cortexdb` | `[memory.engines.cortexdb] endpoint`, else CortexDB's managed API | the API key stored as [`MEMORY_CORTEXDB_KEY_NAME`] | no key stored |
+//! | `tinyhumans` | registered by the host layer that owns it | the host's backend credential, resolved per request | not registered, signed out, or privacy mode local-only |
+//! | `cortexdb` | `[memory.engines.cortexdb] endpoint`, else CortexDB's managed API | the API key stored as [`MEMORY_CORTEXDB_KEY_NAME`] | no key stored, or local-only with a non-loopback endpoint |
 //!
 //! Built engines are cached per config fingerprint (engine id, endpoint,
 //! credential identity, layout), so a config change, a sign-in or a new key
@@ -49,6 +49,7 @@ pub use tinymemory_integrations::{
 use crate::config::schema::MEMORY_CORTEXDB_KEY_NAME;
 use crate::config::Config;
 use crate::credentials::{AuthService, DEFAULT_AUTH_PROFILE_NAME};
+use crate::inference::provider::factory::access_gates::is_loopback_endpoint;
 
 use super::engine_registry::ReadOnlyEngineError;
 pub use super::error::MemoryError;
@@ -386,6 +387,9 @@ pub(crate) fn host_binding_with<T>(
 /// The configured engine with its scope root (`None` legacy).
 async fn resolve_configured(config: &Config, root: Option<&str>) -> Binding {
     let engine_id = config.memory.engine.trim().to_string();
+    if let Some(refused) = local_only_refusal(config, &engine_id) {
+        return refused;
+    }
     // A registered engine (`engine_registry`) wins over the built-in match, and
     // is resolved per config, so SaaS admits it for every tenant.
     if let Some(entry) = super::engine_registry::lookup(&engine_id) {
@@ -423,6 +427,33 @@ async fn resolve_configured(config: &Config, root: Option<&str>) -> Binding {
         }
     }
 }
+
+/// The off binding for an engine that would take memory off this device while
+/// the privacy mode is local-only: the hosted engine always, CortexDB unless its
+/// endpoint is loopback. `None` for any other engine.
+fn local_only_refusal(config: &Config, engine_id: &str) -> Option<Binding> {
+    use crate::config::PrivacyMode;
+    let local_only = config.privacy.mode == PrivacyMode::LocalOnly
+        || crate::security::live_policy::current_privacy_mode() == PrivacyMode::LocalOnly;
+    if !local_only {
+        return None;
+    }
+    let endpoint = match engine_id {
+        TINYHUMANS_ENGINE => None,
+        CORTEXDB_ENGINE => {
+            let endpoint = cortexdb_endpoint(config);
+            if is_loopback_endpoint(&endpoint) {
+                return None;
+            }
+            Some(endpoint)
+        }
+        _ => return None,
+    };
+    tracing::debug!(engine = %engine_id, "[memory:engine] local-only privacy mode keeps memory off");
+    Some(off(Some(engine_id), endpoint, LOCAL_ONLY_REASON))
+}
+
+const LOCAL_ONLY_REASON: &str = "Local-only privacy mode keeps memory on this device";
 
 /// Why memory answers off while `[components] memory = false`.
 const COMPONENT_OFF_REASON: &str = "memory component is disabled ([components] memory = false)";
