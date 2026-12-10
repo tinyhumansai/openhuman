@@ -258,11 +258,7 @@ fn handle_chat(ctx: DispatchCtx, params: Map<String, Value>) -> ControllerFuture
                 .map_err(|e| e.to_string())?
         };
         // Recorded before the turn starts so it reads the new choice.
-        crate::agent::tinyagents::apply_requested_effort(
-            &ctx,
-            &p.thread_id,
-            p.reasoning_effort.as_deref(),
-        )?;
+        apply_thread_effort(&ctx, &p.thread_id, p.reasoning_effort.as_deref()).await?;
         to_json(
             channel_web_chat_with_attachments(
                 &ctx,
@@ -290,6 +286,39 @@ fn handle_chat(ctx: DispatchCtx, params: Map<String, Value>) -> ControllerFuture
             .await?,
         )
     })
+}
+
+/// Records a thread's requested reasoning effort. Work for a profile records
+/// it only for a thread that profile has.
+async fn apply_thread_effort(
+    ctx: &DispatchCtx,
+    thread_id: &str,
+    raw: Option<&str>,
+) -> Result<(), String> {
+    if raw.is_none() {
+        return Ok(());
+    }
+    if ctx
+        .tenant()
+        .ok()
+        .and_then(|tenant| tenant.profile)
+        .is_some()
+    {
+        let workspace_dir = ctx
+            .load_config()
+            .await
+            .map_err(|error| format!("load thread workspace: {error}"))?
+            .workspace_dir;
+        let known = crate::threads::store::blocking::list_threads(ctx.clone(), workspace_dir)
+            .await?
+            .iter()
+            .any(|thread| thread.id == thread_id.trim());
+        if !known {
+            log::debug!("[web-channel] reasoning effort refused for an unknown thread");
+            return Err(format!("unknown thread `{}`", thread_id.trim()));
+        }
+    }
+    crate::agent::tinyagents::apply_requested_effort(ctx, thread_id, raw)
 }
 
 async fn validate_voice_note_attachment(
@@ -418,3 +447,7 @@ pub(crate) fn optional_u64(name: &'static str, comment: &'static str) -> FieldSc
         required: false,
     }
 }
+
+#[cfg(test)]
+#[path = "schemas_tests.rs"]
+mod tests;
