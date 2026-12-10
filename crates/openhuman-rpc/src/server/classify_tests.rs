@@ -127,3 +127,11 @@ fn classify_failure_does_not_page_on_a_cached_module_load_failure() {
         );
     }
 }
+
+#[test]
+fn classify_failure_treats_unknown_cloud_provider_as_expected_user_state() {
+    assert_eq!(
+        classify_failure("no cloud provider with id or slug 'qwen3.5' found", false),
+        FailureDisposition::ExpectedUserState
+    );
+}

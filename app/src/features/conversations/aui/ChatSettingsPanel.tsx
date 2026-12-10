@@ -28,7 +28,14 @@ export function ChatSettingsPanel({
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const { providers, loading } = useModelPickerProviders(open);
-  const initialSelection = useMemo(() => selectionFromValue(model), [model]);
+  const initialSelection = useMemo(
+    () =>
+      selectionFromValue(
+        model,
+        providers.map(provider => provider.slug)
+      ),
+    [model, providers]
+  );
 
   return (
     <>

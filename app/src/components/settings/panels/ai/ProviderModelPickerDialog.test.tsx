@@ -260,4 +260,21 @@ describe('ProviderModelPickerDialog', () => {
 
     expect(screen.queryByTestId('model-picker-managed-pane')).toBeNull();
   });
+
+  it('does not fetch models when initial cloud provider slug is not configured (#8617)', () => {
+    vi.mocked(listProviderModels).mockClear();
+    render(
+      <ProviderModelPickerDialog
+        cloudProviders={[]}
+        localModels={[]}
+        ollamaRunning={false}
+        claudeCodeEnabled={false}
+        initial={{ source: { kind: 'cloud', providerSlug: 'qwen3.5' }, model: '9b' }}
+        onClose={() => {}}
+        onSelect={() => {}}
+      />
+    );
+
+    expect(listProviderModels).not.toHaveBeenCalledWith('qwen3.5');
+  });
 });

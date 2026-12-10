@@ -197,7 +197,11 @@ export function ProviderModelPickerDialog({
    * visibly thrashing dropdown.
    */
   const fetchSlug = useMemo(() => {
-    if (source?.kind === 'cloud') return source.providerSlug;
+    // Only fetch a cloud catalog when the selected slug is configured in
+    // `cloudProviders`, so stale or misparsed slugs never call the core RPC (#8617).
+    if (source?.kind === 'cloud') {
+      return selectedCloudProvider ? source.providerSlug : null;
+    }
     // Managed is fetched like a cloud provider: the core resolves the hosted
     // API + session JWT for the `openhuman` slug and asks for the OpenRouter
     // passthrough catalog. An empty result is expected and fine — the backend
@@ -205,7 +209,7 @@ export function ProviderModelPickerDialog({
     // "Automatic" default keeps managed selectable either way.
     if (source?.kind === 'managed') return MANAGED_PROVIDER_SLUG;
     return null;
-  }, [source]);
+  }, [selectedCloudProvider, source]);
 
   // Local models are supplied by the host, not fetched. Kept separate so a new
   // array identity re-mirrors the list without re-triggering a network call.

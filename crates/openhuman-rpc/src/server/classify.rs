@@ -106,7 +106,7 @@ pub(super) const USAGE_BACKOFF_CLIENT_MESSAGE: &str =
 pub(super) fn classify_failure(message: &str, expected_user_state: bool) -> FailureDisposition {
     use crate::core_host::core::observability;
 
-    if expected_user_state {
+    if expected_user_state || message.contains("no cloud provider with id or slug") {
         FailureDisposition::ExpectedUserState
     } else if is_wallet_not_configured_error(message) {
         FailureDisposition::WalletNotConfigured

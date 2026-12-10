@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import ModelQualityPill from '../ModelQualityPill';
+import ModelQualityPill, { selectionFromValue } from '../ModelQualityPill';
 
 vi.mock('../../../lib/i18n/I18nContext', () => ({ useT: () => ({ t: (k: string) => k }) }));
 
@@ -58,5 +58,30 @@ describe('ModelQualityPill', () => {
   it('applies optional className', () => {
     const { container } = render(<ModelQualityPill className="my-custom-class" />);
     expect(container.firstChild).toHaveClass('my-custom-class');
+  });
+});
+
+describe('selectionFromValue', () => {
+  it('ignores provider-native model ids whose prefix is not a configured cloud slug (#8617)', () => {
+    expect(selectionFromValue('qwen3.5:9b', ['openai', 'openrouter'])).toBeNull();
+    expect(
+      selectionFromValue('nvidia/nemotron-3-nano-30b-a3b:free', ['openai', 'openrouter'])
+    ).toBeNull();
+    expect(selectionFromValue('nvidia/nemotron-3-nano-30b-a3b:free')).toBeNull();
+  });
+
+  it('resolves configured cloud slugs and known local/claude-code sentinels', () => {
+    expect(selectionFromValue('openai:gpt-4o-mini', ['openai'])).toEqual({
+      source: { kind: 'cloud', providerSlug: 'openai' },
+      model: 'gpt-4o-mini',
+    });
+    expect(selectionFromValue('ollama:qwen3.5:9b', ['openai'])).toEqual({
+      source: { kind: 'local' },
+      model: 'qwen3.5:9b',
+    });
+    expect(selectionFromValue('claude-code:sonnet', ['openai'])).toEqual({
+      source: { kind: 'claude-code' },
+      model: 'sonnet',
+    });
   });
 });

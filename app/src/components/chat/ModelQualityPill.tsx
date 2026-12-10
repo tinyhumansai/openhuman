@@ -46,7 +46,8 @@ function isManagedPassthroughId(value: string): boolean {
 }
 
 export function selectionFromValue(
-  value: string | null | undefined
+  value: string | null | undefined,
+  configuredProviderSlugs?: readonly string[]
 ): ProviderModelSelection | null {
   if (!value || value.startsWith('hint:')) return null;
   if (isManagedPassthroughId(value)) {
@@ -54,9 +55,25 @@ export function selectionFromValue(
   }
   const separator = value.indexOf(':');
   if (separator <= 0 || separator === value.length - 1) return null;
+  const prefix = value.slice(0, separator);
+  const model = value.slice(separator + 1);
+  if (prefix === 'ollama') {
+    return { source: { kind: 'local' }, model };
+  }
+  if (prefix === 'claude-code') {
+    return { source: { kind: 'claude-code' }, model };
+  }
+  // Cloud provider slugs never contain `/` (e.g. `nvidia/nemotron-...:free` is
+  // a provider-native model id, not `<slug>:<model>`). When configured slugs
+  // are supplied, also require a match so bare Ollama tags like `qwen3.5:9b` or
+  // removed provider slugs do not trigger an unknown-provider catalog fetch.
+  if (prefix.includes('/')) return null;
+  if (configuredProviderSlugs && !configuredProviderSlugs.includes(prefix)) {
+    return null;
+  }
   return {
-    source: { kind: 'cloud', providerSlug: value.slice(0, separator) },
-    model: value.slice(separator + 1),
+    source: { kind: 'cloud', providerSlug: prefix },
+    model,
   };
 }
 
@@ -147,7 +164,14 @@ export default function ModelQualityPill({
   const [open, setOpen] = useState(false);
   const { providers, loading } = useModelPickerProviders(open);
 
-  const initial = useMemo(() => selectionFromValue(value), [value]);
+  const initial = useMemo(
+    () =>
+      selectionFromValue(
+        value,
+        providers.map(provider => provider.slug)
+      ),
+    [providers, value]
+  );
 
   return (
     <>

@@ -79,20 +79,30 @@ pub async fn inference_list_models(
         }
         Err(error) => Err(error),
     };
-    match &result {
-        Ok(_) => debug!("{LOG_PREFIX} list_models:ok"),
+    match result {
+        Ok(outcome) => {
+            debug!("{LOG_PREFIX} list_models:ok");
+            Ok(outcome)
+        }
         Err(err) => {
-            if is_unknown_provider_user_config(err) {
+            if is_unknown_provider_user_config(&err) {
                 // User selected a provider id that isn't a registered
-                // cloud provider (e.g. picking "ollama", a local runtime).
-                // Demote to `warn!` so it stays in local logs but doesn't
-                // escalate to Sentry. Targets TAURI-RUST-X (~5740 events).
+                // cloud provider (e.g. picking "ollama", a local runtime, or a
+                // stale/unconfigured slug). Demote to `warn!` and mark the
+                // RPC envelope as `expected_user_state` so the JSON-RPC
+                // boundary does not re-report it to Sentry (#8617).
                 warn!(
                     provider_id,
                     error = %err,
                     "{LOG_PREFIX} list_models:unknown-provider (user-config)"
                 );
-            } else if let Some(kind) = crate::core::observability::expected_error_kind(err) {
+                return Err(crate::core::StructuredRpcError {
+                    message: err,
+                    data: None,
+                    expected_user_state: true,
+                }
+                .encode());
+            } else if let Some(kind) = crate::core::observability::expected_error_kind(&err) {
                 // Classify at the TYPED SOURCE — run the raw provider error
                 // through the central classifier BEFORE the
                 // `[inference::ops] list_models:error: …` prefix is applied,
@@ -129,7 +139,7 @@ pub async fn inference_list_models(
                     "{LOG_PREFIX} list_models:error: {err}"
                 );
             }
+            Err(err)
         }
     }
-    result
 }
