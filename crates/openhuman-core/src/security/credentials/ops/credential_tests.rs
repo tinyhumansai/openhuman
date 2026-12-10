@@ -109,3 +109,30 @@ async fn a_failed_carry_during_sign_out_puts_the_api_key_back() {
         "a failed carry must put the API key back where it was"
     );
 }
+
+#[tokio::test]
+#[allow(clippy::await_holding_lock)] // Serializes the process-wide storage slot.
+async fn set_credential_refuses_a_user_id_that_is_not_one_path_segment() {
+    let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
+    let _slot = crate::storage::test_support::lock_storage_slot();
+    let tmp = tempfile::TempDir::new().unwrap();
+    let _home = crate::config::test_env::EnvVarGuard::set("HOME", tmp.path());
+    let pre_login = crate::config::load_config_with_timeout().await.unwrap();
+    let root = crate::config::default_root_openhuman_dir().unwrap();
+
+    for id in ["x/../alice", "..", "a/b"] {
+        let err = set_credential(
+            &DispatchCtx::process_default(),
+            &pre_login,
+            SetCredentialRequest {
+                token: "synthetic-session-token".into(),
+                user_id: Some(id.into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(err.contains("userId invalid"), "{id:?}: {err}");
+        assert!(crate::config::read_active_user_id(&root).is_none());
+    }
+}

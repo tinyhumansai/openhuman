@@ -19,6 +19,8 @@
  *   buttons carry no per-button identity — only the root div spreads
  *   `...props`. These optional `ComponentProps<'button'>` slots let a caller
  *   attach `data-analytics-id`/`data-testid` without duplicating the button.
+ * - The command panel wraps and scrolls, so long or multi-line arguments stay
+ *   readable.
  * - `expiry` slot: an optional node rendered next to the subtitle for a TTL
  *   countdown (`ApprovalRequestCard`'s parked-request TTL has no upstream
  *   equivalent).
@@ -107,7 +109,13 @@ export function ApprovalCard({
       </div>
 
       <div
-        className={cn(field, 'text-muted-foreground rounded-xl px-3.5 py-2.5 font-mono text-xs')}>
+        tabIndex={0}
+        role="region"
+        aria-label={title}
+        className={cn(
+          field,
+          'text-muted-foreground max-h-48 overflow-auto rounded-xl px-3.5 py-2.5 font-mono text-xs break-all whitespace-pre-wrap'
+        )}>
         {command}
       </div>
 

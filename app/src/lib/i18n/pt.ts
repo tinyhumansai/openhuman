@@ -1703,6 +1703,14 @@ const messages: TranslationMap = {
     'Escolha um método abaixo: envie uma mensagem ao bot gerenciado do OpenHuman para vincular sua conta, ou cole seu próprio token de bot do @BotFather.',
   'channels.connectHelp.slackNote':
     'Procurando o Slack? O Slack é conectado como um app em Conexões → OAuth, não como um canal de mensagens aqui.',
+  'channels.yuanbao.allowAnyone': 'Permitir que qualquer pessoa envie mensagens ao bot',
+  'channels.yuanbao.allowAnyoneHint':
+    'Qualquer pessoa que encontrar o bot poderá falar com seu agente.',
+  'channels.yuanbao.allowedUsers': 'IDs de usuário do Yuanbao permitidos',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'IDs de usuário do Yuanbao separados por vírgulas que podem enviar mensagens ao bot',
+  'channels.yuanbao.allowedUsersRequired':
+    'Adicione pelo menos um ID de usuário do Yuanbao ou permita que qualquer pessoa envie mensagens ao bot',
   'channels.yuanbao.connect': 'Conectar',
   'channels.yuanbao.connecting': 'Conectando…',
   'channels.yuanbao.fieldRequired': '{field} é obrigatório',
@@ -2358,6 +2366,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Ativar mesmo assim',
   'flows.enableApproval.granting': 'Aprovando…',
   'flows.enableApproval.error': 'Não foi possível salvar as aprovações. Tente novamente.',
+  'flows.enableApproval.changed':
+    'Este fluxo de trabalho mudou depois da sua revisão, então nada foi aprovado nem ativado. Revise-o novamente.',
+  'flows.enableApproval.changedAfterApproval':
+    'Este fluxo de trabalho mudou depois que suas aprovações foram salvas, então não foi ativado. Revise-o novamente.',
+  'flows.enableApproval.changedAfterSave':
+    'Outra pessoa alterou este fluxo de trabalho depois que você o salvou. Carregue a versão atual para revisá-lo.',
   'flows.enableApproval.blockedHint': 'Bloqueado pelas suas configurações de acesso do agente.',
   'flows.enableApproval.dynamicHint':
     'Decidido durante a execução; ele perguntará se for necessário.',

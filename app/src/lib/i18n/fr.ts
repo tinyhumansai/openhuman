@@ -1717,6 +1717,13 @@ const messages: TranslationMap = {
     'Choisissez une méthode ci-dessous : écrivez au bot OpenHuman géré pour le relier, ou collez votre propre jeton de bot depuis @BotFather.',
   'channels.connectHelp.slackNote':
     'Vous cherchez Slack ? Slack se connecte comme une app dans Connexions → OAuth, pas comme un canal de messagerie ici.',
+  'channels.yuanbao.allowAnyone': 'Autoriser tout le monde à écrire au bot',
+  'channels.yuanbao.allowAnyoneHint': 'Toute personne qui trouve le bot peut parler à votre agent.',
+  'channels.yuanbao.allowedUsers': "ID d'utilisateur Yuanbao autorisés",
+  'channels.yuanbao.allowedUsersPlaceholder':
+    "ID d'utilisateur Yuanbao séparés par des virgules autorisés à écrire au bot",
+  'channels.yuanbao.allowedUsersRequired':
+    "Ajoutez au moins un ID d'utilisateur Yuanbao ou autorisez tout le monde à écrire au bot",
   'channels.yuanbao.connect': 'Se connecter',
   'channels.yuanbao.connecting': 'Connexion…',
   'channels.yuanbao.fieldRequired': '{field} est requis',
@@ -2377,6 +2384,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Activer quand même',
   'flows.enableApproval.granting': 'Approbation en cours…',
   'flows.enableApproval.error': 'Impossible d’enregistrer les approbations. Veuillez réessayer.',
+  'flows.enableApproval.changed':
+    "Ce workflow a été modifié après votre vérification, donc rien n'a été approuvé ni activé. Vérifiez-le à nouveau.",
+  'flows.enableApproval.changedAfterApproval':
+    "Ce workflow a été modifié après l'enregistrement de vos approbations, donc il n'a pas été activé. Vérifiez-le à nouveau.",
+  'flows.enableApproval.changedAfterSave':
+    "Quelqu'un d'autre a modifié ce workflow après votre enregistrement. Chargez la version actuelle pour la vérifier.",
   'flows.enableApproval.blockedHint': 'Bloqué par vos paramètres d’accès de l’agent.',
   'flows.enableApproval.dynamicHint':
     'Déterminé pendant l’exécution ; il vous demandera si nécessaire.',

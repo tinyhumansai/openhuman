@@ -214,3 +214,97 @@ async fn the_guardrail_uses_the_request_context_when_another_context_is_scoped()
     })
     .await;
 }
+
+async fn park_on(
+    gate: &Arc<crate::security::approval::ApprovalGate>,
+    thread_id: &str,
+    parked: usize,
+) -> tokio::task::JoinHandle<crate::security::approval::GateOutcome> {
+    use crate::core::runtime::turn_origin::{self, AgentTurnOrigin};
+    use crate::security::approval::{ApprovalChatContext, ApprovalTurnContext};
+    let (gate_task, thread) = (gate.clone(), thread_id.to_owned());
+    let handle = tokio::spawn(async move {
+        let origin = AgentTurnOrigin::WebChat {
+            thread_id: thread.clone(),
+            client_id: "ingress-client".into(),
+            request_id: None,
+        };
+        let chat = ApprovalChatContext {
+            thread_id: thread,
+            client_id: "ingress-client".into(),
+            request_id: None,
+        };
+        turn_origin::with_origin(
+            origin,
+            gate_task.intercept(
+                &ApprovalTurnContext::chat(chat),
+                "shell",
+                "run it",
+                serde_json::json!({}),
+            ),
+        )
+        .await
+    });
+    for _ in 0..2_000 {
+        if gate.pending_requests_for_thread(thread_id).len() == parked {
+            return handle;
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!("{parked} approvals never parked on {thread_id}");
+}
+
+#[tokio::test]
+async fn a_typed_yes_with_several_parked_approvals_decides_none_of_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let gate = Arc::new(crate::security::approval::ApprovalGate::for_test(
+        dir.path(),
+    ));
+    let (policy, _shared, rx) = policy_with_admission("ingress-several");
+    let req = request("ingress-several", "yes", QueueDisposition::Interrupt);
+    let first = park_on(&gate, &req.thread_id, 1).await;
+    let second = park_on(&gate, &req.thread_id, 2).await;
+    let parked = gate.pending_requests_for_thread(&req.thread_id);
+
+    let decision = policy.approval_reply_to(&gate, &req);
+
+    assert!(
+        matches!(decision, IngressDecision::Reject(_)),
+        "{decision:?}"
+    );
+    match rx.await.expect("answered") {
+        Admission::Rejected(StartChatError::Other(message)) => {
+            assert_eq!(message, crate::security::approval::SEVERAL_APPROVALS_REPLY)
+        }
+        other => panic!("expected the several-approvals refusal, got {other:?}"),
+    }
+    assert_eq!(gate.pending_requests_for_thread(&req.thread_id), parked);
+    first.abort();
+    second.abort();
+}
+
+#[tokio::test]
+async fn a_typed_yes_with_one_parked_approval_decides_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let gate = Arc::new(crate::security::approval::ApprovalGate::for_test(
+        dir.path(),
+    ));
+    let (policy, _shared, rx) = policy_with_admission("ingress-one");
+    let req = request("ingress-one", "yes", QueueDisposition::Interrupt);
+    let parked = park_on(&gate, &req.thread_id, 1).await;
+
+    let decision = policy.approval_reply_to(&gate, &req);
+
+    assert!(
+        matches!(decision, IngressDecision::Consumed),
+        "{decision:?}"
+    );
+    assert!(matches!(
+        rx.await.expect("answered"),
+        Admission::Consumed(_)
+    ));
+    assert!(matches!(
+        parked.await.unwrap(),
+        crate::security::approval::GateOutcome::Allow
+    ));
+}

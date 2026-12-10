@@ -1576,6 +1576,11 @@ const messages: TranslationMap = {
     '在下方选择一种方式：给托管的 OpenHuman 机器人发消息以完成关联，或粘贴你在 @BotFather 获取的机器人令牌。',
   'channels.connectHelp.slackNote':
     '在找 Slack？Slack 是在 连接 → OAuth 中作为应用连接的，而不是这里的消息渠道。',
+  'channels.yuanbao.allowAnyone': '允许任何人给机器人发消息',
+  'channels.yuanbao.allowAnyoneHint': '任何找到该机器人的人都可以与你的智能体对话。',
+  'channels.yuanbao.allowedUsers': '允许的元宝用户 ID',
+  'channels.yuanbao.allowedUsersPlaceholder': '可以给机器人发消息的元宝用户 ID，用逗号分隔',
+  'channels.yuanbao.allowedUsersRequired': '请至少添加一个元宝用户 ID，或允许任何人给机器人发消息',
   'channels.yuanbao.connect': '连接',
   'channels.yuanbao.connecting': '连接中…',
   'channels.yuanbao.fieldRequired': '{field} 不能为空',
@@ -2193,6 +2198,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': '仍然启用',
   'flows.enableApproval.granting': '正在批准…',
   'flows.enableApproval.error': '无法保存批准，请重试。',
+  'flows.enableApproval.changed':
+    '该工作流在您审阅后已被修改，因此未批准或启用任何内容。请重新审阅。',
+  'flows.enableApproval.changedAfterApproval':
+    '该工作流在您的批准保存后已被修改，因此未启用。请重新审阅。',
+  'flows.enableApproval.changedAfterSave':
+    '你保存后，其他人更改了此工作流。请加载当前版本进行查看。',
   'flows.enableApproval.blockedHint': '已被您的代理访问设置阻止。',
   'flows.enableApproval.dynamicHint': '在工作流运行时决定；如有需要会再询问您。',
   'flows.enableApproval.agentHint': '此 AI 步骤可能会为其自身操作另行请求许可。',

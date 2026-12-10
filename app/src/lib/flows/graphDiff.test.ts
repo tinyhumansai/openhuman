@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildPreviewGraph, diffGraphs } from './graphDiff';
+import { buildPreviewGraph, diffGraphs, sameWorkflowGraph } from './graphDiff';
 import type { WorkflowGraph, WorkflowNode } from './types';
 
 function node(id: string): WorkflowNode {
@@ -159,5 +159,26 @@ describe('buildPreviewGraph', () => {
       to_node: 'b',
       to_port: 'main',
     });
+  });
+});
+
+describe('sameWorkflowGraph', () => {
+  const proposed = { name: 'Digest', nodes: [{ id: 'a', kind: 'trigger' }], edges: [] };
+
+  it('matches a stored graph that differs only in its display name', () => {
+    expect(sameWorkflowGraph({ nodes: [{ id: 'a', kind: 'trigger' }], edges: [] }, proposed)).toBe(
+      true
+    );
+  });
+
+  it('rejects a stored graph with a different node', () => {
+    expect(
+      sameWorkflowGraph({ nodes: [{ id: 'a', kind: 'http_request' }], edges: [] }, proposed)
+    ).toBe(false);
+  });
+
+  it('rejects missing graphs', () => {
+    expect(sameWorkflowGraph(null, null)).toBe(false);
+    expect(sameWorkflowGraph(undefined, proposed)).toBe(false);
   });
 });

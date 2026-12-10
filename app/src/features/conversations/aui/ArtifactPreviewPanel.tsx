@@ -22,6 +22,7 @@ import {
 } from '../../../store/chatRuntimeSlice';
 import { useAppDispatch, useAppSelector } from '../../../store/hooks';
 import { openUrl } from '../../../utils/openUrl';
+import { prependToDocument } from '../tools/mcpUi/appsSdkShim';
 import { isAllowedExternalHref } from '../utils/format';
 
 // ─── Types ──────────────────────────────────────────────────────
@@ -431,6 +432,21 @@ function FileViewer({
 /** Versioned kinds whose record holds the content, so an edit is a version. */
 const EDITABLE_KINDS = new Set(['text', 'markdown', 'html']);
 
+// Unlike the widget proxy, the preview is the user's own document, so its links may open in the OS browser.
+const HTML_PREVIEW_SANDBOX = 'allow-scripts allow-popups allow-popups-to-escape-sandbox';
+
+function htmlPreviewDocument(html: string): string {
+  const inner = prependToDocument(html, '<base target="_blank">')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;');
+  return (
+    '<!doctype html><html><head>' +
+    '<meta http-equiv="Content-Security-Policy" content="frame-src about:; object-src \'none\'">' +
+    '<style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block}</style>' +
+    `</head><body><iframe sandbox="${HTML_PREVIEW_SANDBOX}" srcdoc="${inner}"></iframe></body></html>`
+  );
+}
+
 /** Times a failed autosave is retried on its own before waiting for the user. */
 export const AUTOSAVE_MAX_RETRIES = 3;
 
@@ -810,6 +826,10 @@ function EditableTextViewer({
 
   const isHtml = kind === 'html';
   const isMarkdown = kind === 'markdown' || converted;
+  const previewDocument = useMemo(
+    () => (isHtml ? htmlPreviewDocument(editedBody) : ''),
+    [isHtml, editedBody]
+  );
 
   return (
     <div className="flex flex-col h-full">
@@ -899,11 +919,9 @@ function EditableTextViewer({
       {tab === 'preview' ? (
         isHtml ? (
           <iframe
-            srcDoc={editedBody}
+            srcDoc={previewDocument}
             className="w-full flex-1 border-0"
-            // Scripts run, but in an opaque origin: the agent's HTML cannot
-            // reach the app window, its storage or the Tauri bridge.
-            sandbox="allow-scripts"
+            sandbox={HTML_PREVIEW_SANDBOX}
             title={t('chat.artifact.htmlPreview')}
           />
         ) : isMarkdown ? (

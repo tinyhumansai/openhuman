@@ -1648,6 +1648,13 @@ const messages: TranslationMap = {
     'اختر طريقة أدناه: راسل بوت OpenHuman المُدار لربطه، أو الصق رمز البوت الخاص بك من @BotFather.',
   'channels.connectHelp.slackNote':
     'تبحث عن Slack؟ يتصل Slack كتطبيق من خلال الاتصالات → OAuth، وليس كقناة مراسلة هنا.',
+  'channels.yuanbao.allowAnyone': 'السماح لأي شخص بمراسلة البوت',
+  'channels.yuanbao.allowAnyoneHint': 'يمكن لأي شخص يعثر على البوت التحدث إلى وكيلك.',
+  'channels.yuanbao.allowedUsers': 'معرّفات مستخدمي Yuanbao المسموح بها',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'معرّفات مستخدمي Yuanbao مفصولة بفواصل يُسمح لها بمراسلة البوت',
+  'channels.yuanbao.allowedUsersRequired':
+    'أضف معرّف مستخدم Yuanbao واحدًا على الأقل، أو اسمح لأي شخص بمراسلة البوت',
   'channels.yuanbao.connect': 'اتصال',
   'channels.yuanbao.connecting': 'جارٍ الاتصال…',
   'channels.yuanbao.fieldRequired': '{field} مطلوب',
@@ -2282,6 +2289,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'التفعيل على أي حال',
   'flows.enableApproval.granting': 'جارٍ الموافقة…',
   'flows.enableApproval.error': 'تعذر حفظ الموافقات. يرجى المحاولة مرة أخرى.',
+  'flows.enableApproval.changed':
+    'تغيّر سير العمل هذا بعد مراجعتك له، لذا لم تتم الموافقة على أي شيء ولم يتم تشغيله. راجعه مرة أخرى.',
+  'flows.enableApproval.changedAfterApproval':
+    'تغيّر سير العمل هذا بعد حفظ موافقاتك، لذا لم يتم تشغيله. راجعه مرة أخرى.',
+  'flows.enableApproval.changedAfterSave':
+    'قام شخص آخر بتغيير سير العمل هذا بعد حفظك له. حمّل الإصدار الحالي لمراجعته.',
   'flows.enableApproval.blockedHint': 'محظور بموجب إعدادات وصول الوكيل لديك.',
   'flows.enableApproval.dynamicHint': 'يُحدد أثناء تشغيل سير العمل، وسيطلب إذنك عند الحاجة.',
   'flows.enableApproval.agentHint': 'قد تطلب خطوة الذكاء الاصطناعي هذه إذنًا منفصلًا لإجراءاتها.',

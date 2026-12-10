@@ -198,7 +198,7 @@ fn linked_fixture_manifest() -> tinybus::module::manifest::ModuleManifest {
 
 #[tokio::test]
 async fn a_matching_config_binding_is_pinned_to_workspace_policy_and_credential() {
-    let _guard = route_lock().lock().await;
+    let _guard = route_lock().write().await;
     let scratch = tempfile::tempdir().expect("create isolated binding fixture");
     let mut selected = Config {
         config_path: scratch.path().join("config.toml"),
@@ -288,7 +288,7 @@ async fn a_session_from_another_issuer_is_not_a_matching_connector_credential() 
 
 #[tokio::test]
 async fn a_ready_connector_never_probes_after_the_selected_session_expires() {
-    let _route_guard = route_lock().lock().await;
+    let _route_guard = route_lock().write().await;
     let scratch = tempfile::tempdir().expect("create isolated expired-session fixture");
     let mut config = Config::default();
     config.config_path = scratch.path().join("config.toml");
@@ -343,7 +343,7 @@ async fn a_ready_connector_never_probes_after_the_selected_session_expires() {
 
 #[tokio::test]
 async fn load_scope_is_captured_only_when_the_module_receives_selected_paths_and_policy() {
-    let _guard = route_lock().lock().await;
+    let _guard = route_lock().write().await;
     let scratch = tempfile::tempdir().expect("create isolated load-scope fixture");
     let mut config = Config::default();
     config.config_path = scratch.path().join("config.toml");
@@ -372,7 +372,7 @@ async fn load_scope_is_captured_only_when_the_module_receives_selected_paths_and
 
 #[tokio::test]
 async fn existing_readonly_call_returns_a_matching_ready_response_with_a_bound() {
-    let _route_guard = route_lock().lock().await;
+    let _route_guard = route_lock().write().await;
     let scratch = tempfile::tempdir().expect("create selected connector workspace");
     let mut config = Config::default();
     config.config_path = scratch.path().join("config.toml");
@@ -533,4 +533,12 @@ async fn an_absent_connector_does_not_start_runtime_or_load_the_module() {
         before
     );
     assert!(!crate::modules::runtime::is_started());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_existing_readonly_call_gives_up_while_another_route_is_being_set() {
+    let _route_guard = route_lock().write().await;
+    let config = Config::default();
+    let outcome = call_existing_readonly::<_, serde_json::Value>(&config, "Member", ()).await;
+    assert_eq!(outcome.err(), Some(ExistingCallError::Unavailable));
 }

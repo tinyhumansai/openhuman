@@ -28,6 +28,10 @@ pub enum Recorded {
     Duplicate,
 }
 
+/// Metadata flag on the rows this module records. The agent session already
+/// holds those turns, so only rows without it are imported as history.
+const SESSION_TURN: &str = "sessionTurn";
+
 /// The stored id of the inbound message.
 pub fn inbound_message_id(message_id: &str) -> String {
     format!("user:{message_id}")
@@ -104,6 +108,7 @@ pub async fn record_inbound(
                 "replyTarget": params.chat_id,
                 "sourceEvent": "channel_relay_inbound",
                 "sourceMessageId": params.message_id,
+                SESSION_TURN: true,
             }),
             sender: "user".to_string(),
             created_at: now,
@@ -138,6 +143,7 @@ pub async fn record_reply(
                 "replyTarget": params.chat_id,
                 "sourceEvent": "channel_relay_reply",
                 "sourceMessageId": params.message_id,
+                SESSION_TURN: true,
             }),
             sender: "assistant".to_string(),
             created_at: Utc::now().to_rfc3339(),
@@ -147,8 +153,9 @@ pub async fn record_reply(
     Ok(())
 }
 
-/// The thread's earlier turns as the channel pipeline's per-chat history:
-/// user and assistant rows before `message_id`, the most recent `limit`.
+/// The thread's earlier legacy turns as the channel pipeline's per-chat
+/// history: unflagged user and assistant rows before `message_id`, the most
+/// recent `limit`.
 pub async fn prior_turns(
     ctx: &DispatchCtx,
     workspace_dir: &Path,
@@ -168,7 +175,8 @@ pub async fn prior_turns(
     Ok(rows.into_iter().skip(skip).collect())
 }
 
-/// `messages` up to (not including) the one with id `current`, as history.
+/// Unflagged `messages` up to (not including) the one with id `current`, as
+/// history.
 fn to_history(
     messages: &[ConversationMessage],
     current: &str,
@@ -176,6 +184,7 @@ fn to_history(
     messages
         .iter()
         .take_while(|message| message.id != current)
+        .filter(|message| message.extra_metadata.get(SESSION_TURN) != Some(&json!(true)))
         .filter_map(|message| match message.sender.as_str() {
             "user" => Some(tinyagents_session::transcript::TranscriptMessage::user(
                 message.content.clone(),

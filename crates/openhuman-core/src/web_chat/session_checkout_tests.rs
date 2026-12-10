@@ -84,7 +84,7 @@ fn seed_legacy_thread_transcript(workspace_dir: &Path, stem: &str, thread_id: &s
     }
 }
 
-fn prose(history: &[TranscriptEntry]) -> Vec<String> {
+pub(super) fn prose(history: &[TranscriptEntry]) -> Vec<String> {
     history
         .iter()
         .filter_map(|message| match message {
@@ -113,7 +113,7 @@ pub(super) async fn host_seeded_with(config: &Config, marker: &str) -> OpenHuman
     host
 }
 
-async fn evict(thread_id: &str) {
+pub(super) async fn evict(thread_id: &str) {
     thread_sessions(&DispatchCtx::ambient())
         .lock_owned()
         .await
@@ -432,6 +432,7 @@ fn sample_fingerprint() -> SessionCacheFingerprint {
         autonomy_signature: r#"{"approval_required":true,"action_dir":"/home/u/w"}"#.to_string(),
         model_registry_signature: r#"[{"id":"m","provider":"p","vision":false}]"#.to_string(),
         workspace_dir: std::path::PathBuf::from("/ws/a"),
+        tool_scope_signature: "on=shell;off=".to_string(),
     }
 }
 

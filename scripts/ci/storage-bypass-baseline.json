@@ -57,13 +57,6 @@
   },
   {
     "rule": "json-write",
-    "path": "crates/openhuman-core/src/config/schema/load/atomic_commit.rs",
-    "line": 166,
-    "text": "} else if fs::write(backup_path, as_upgraded).await.is_err() {",
-    "occurrence": 1
-  },
-  {
-    "rule": "json-write",
     "path": "crates/openhuman-core/src/config/schema/load/source/file.rs",
     "line": 91,
     "text": "let mut temp_file = OpenOptions::new()",

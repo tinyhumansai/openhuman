@@ -22,13 +22,12 @@ import {
   useState,
 } from 'react';
 import rehypeHighlight from 'rehype-highlight';
-import rehypeKatex from 'rehype-katex';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 
 import { ExternalSchemeLink } from '../../features/conversations/tools/mcpUi/LinkActions';
 import { classifyHref, transformChatUrl } from '../../features/conversations/utils/format';
-import { hasLatexContent, normalizeLatexDelimiters } from '../../utils/latex';
+import { hasLatexContent, KATEX_REHYPE_PLUGIN, normalizeLatexDelimiters } from '../../utils/latex';
 import { extractLanguage, extractTextContent } from '../markdown/CodeBlock';
 import { MarkdownImage } from '../markdown/MarkdownImage';
 import { CitationMarker, type CitationSource } from './elements/inline-citation';
@@ -91,7 +90,7 @@ function linkifyCitationMarkers(text: string, sourceCount: number): string {
 const GFM_REMARK_PLUGINS = [remarkGfm];
 const MATH_REMARK_PLUGINS = [remarkGfm, remarkMath];
 const HIGHLIGHT_REHYPE_PLUGINS = [rehypeHighlight];
-const MATH_REHYPE_PLUGINS = [rehypeHighlight, rehypeKatex];
+const MATH_REHYPE_PLUGINS = [rehypeHighlight, KATEX_REHYPE_PLUGIN];
 
 /** Chat links minus workspace references, which this surface cannot open. */
 function transformAssistantUrl(url: string): string {
@@ -150,7 +149,7 @@ const MarkdownTextImpl = ({ citations }: { citations: boolean }) => {
         // gated as before. Runs before the smooth reveal, so the text is
         // normalised once rather than per frame.
         preprocess={preprocess}
-        className="aui-md"
+        className="aui-md overflow-x-auto overflow-y-hidden [contain:paint]"
         urlTransform={transformAssistantUrl}
         components={defaultComponents}
         defer

@@ -28,6 +28,11 @@ const validateFlow = vi.hoisted(() => vi.fn());
 const listFlowConnections = vi.hoisted(() => vi.fn());
 const runFlowDetached = vi.hoisted(() => vi.fn());
 const setFlowEnabled = vi.hoisted(() => vi.fn());
+const getApprovalManifest = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(() =>
+    Promise.reject(new Error('manifest unavailable'))
+  )
+);
 // Backs the projected `FlowRunsSidebar` (real, not stubbed): now that the Back
 // button + run history live in the shell's sidebar region (`SidebarContent`),
 // every `renderEditor` mounts a `SidebarSlotProvider`/`SidebarSlotOutlet`, so
@@ -35,7 +40,8 @@ const setFlowEnabled = vi.hoisted(() => vi.fn());
 // block, not just the side-panel-switching tests. Default to an empty list so
 // `useFlowRunsQuery`/`useFlowRunsLiveRefresh` always see a real array.
 const listFlowRuns = vi.hoisted(() => vi.fn<(flowId: string) => Promise<FlowRun[]>>());
-vi.mock('../../services/api/flowsApi', () => ({
+vi.mock('../../services/api/flowsApi', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../services/api/flowsApi')>()),
   getFlow,
   updateFlow,
   createFlow,
@@ -43,6 +49,7 @@ vi.mock('../../services/api/flowsApi', () => ({
   listFlowConnections,
   runFlowDetached,
   setFlowEnabled,
+  getApprovalManifest,
   listFlowRuns,
 }));
 // Default to an empty list (see the doc comment above) — overridden per test
@@ -423,6 +430,31 @@ describe('FlowCanvasPage', () => {
       'agent',
       'trigger',
     ]);
+  });
+
+  it('tells the user when another save landed before the approval check, and reloads on request', async () => {
+    getFlow.mockResolvedValue(makeFlow());
+    updateFlow.mockResolvedValue(makeFlow({ updated_at: '2026-01-02T00:00:00Z' }));
+    getApprovalManifest.mockResolvedValueOnce({
+      version: '2026-01-03T00:00:00Z',
+      gate_installed: true,
+      entries: [],
+      missing: [],
+    });
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('flow-canvas-legend-toggle'));
+    fireEvent.click(screen.getByTestId('flow-palette-item-agent'));
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    fireEvent.click(screen.getByTestId('flow-action-confirm-accept'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('flow-canvas-changed-after-save')).toBeInTheDocument()
+    );
+    getFlow.mockClear();
+    fireEvent.click(screen.getByTestId('flow-canvas-changed-after-save-reload'));
+    await waitFor(() => expect(getFlow).toHaveBeenCalledTimes(1));
   });
 
   // Issue B21: `flows_update` re-validates/normalizes the graph server-side
@@ -1303,7 +1335,7 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
 
       expect(updateFlow).toHaveBeenCalledTimes(1);
       expect(setFlowEnabled).toHaveBeenCalledTimes(1);
-      expect(setFlowEnabled).toHaveBeenCalledWith('test-id', true);
+      expect(setFlowEnabled).toHaveBeenCalledWith('test-id', true, '2026-01-01T00:00:00Z');
     });
 
     it('calls setFlowEnabled with the newly-created id on a draft', async () => {
@@ -1347,7 +1379,7 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
 
       expect(createFlow).toHaveBeenCalledTimes(1);
       await waitFor(() => expect(setFlowEnabled).toHaveBeenCalledTimes(1));
-      expect(setFlowEnabled).toHaveBeenCalledWith('created-id', true);
+      expect(setFlowEnabled).toHaveBeenCalledWith('created-id', true, '2026-01-01T00:00:00Z');
     });
 
     it('on a draft "Save & enable", runs enable BEFORE navigating, and swallows an enable failure (flow saved, armed from its own page)', async () => {
@@ -1411,7 +1443,9 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
       // navigate to the real flow and let the user arm it there. (Contrast the
       // existing-flow rethrow test above, which keeps the proposal for retry.)
       expect(createFlow).toHaveBeenCalledTimes(1);
-      await waitFor(() => expect(setFlowEnabled).toHaveBeenCalledWith('created-id', true));
+      await waitFor(() =>
+        expect(setFlowEnabled).toHaveBeenCalledWith('created-id', true, '2026-01-01T00:00:00Z')
+      );
       expect(caughtErr).toBeUndefined();
       // Navigation to the real flow happened afterward (its page fetches it).
       await waitFor(() => expect(getFlow).toHaveBeenCalledWith('created-id'));

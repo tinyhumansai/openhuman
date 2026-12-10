@@ -214,7 +214,7 @@ pub(crate) async fn admit_runtime_message(
     // falls through to the normal dispatch (the user is redirecting). Mirrors
     // the same intercept in `web_chat/`.
     if channel_has_approval_surface(&msg.channel)
-        && try_route_approval_reply(&msg, &history_key).await
+        && try_route_approval_reply(&msg, &history_key, target_channel.as_ref()).await
     {
         return None;
     }

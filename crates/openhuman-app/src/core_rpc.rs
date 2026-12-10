@@ -16,6 +16,14 @@ pub(crate) fn core_rpc_url_value() -> String {
     })
 }
 
+/// Builder for clients that send the core bearer: they connect to the core
+/// directly and return redirects to the caller.
+pub(crate) fn core_client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+}
+
 pub(crate) fn apply_auth(builder: RequestBuilder) -> Result<RequestBuilder, String> {
     let token = crate::core_process::current_rpc_token()
         .ok_or_else(|| "core RPC token is not initialized".to_string())?;

@@ -1951,6 +1951,13 @@ const en: TranslationMap = {
     'Looking for Slack? Slack connects as an app under Connections → OAuth, not as a messaging channel here.',
 
   // Web
+  'channels.yuanbao.allowAnyone': 'Let anyone message the bot',
+  'channels.yuanbao.allowAnyoneHint': 'Anyone who finds the bot can talk to your agent.',
+  'channels.yuanbao.allowedUsers': 'Allowed Yuanbao user IDs',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'Comma-separated Yuanbao user IDs that may message the bot',
+  'channels.yuanbao.allowedUsersRequired':
+    'Add at least one Yuanbao user ID, or let anyone message the bot',
   'channels.yuanbao.connect': 'Connect',
   'channels.yuanbao.connecting': 'Connecting…',
   'channels.yuanbao.fieldRequired': '{field} is required',
@@ -2739,6 +2746,12 @@ const en: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Enable anyway',
   'flows.enableApproval.granting': 'Approving…',
   'flows.enableApproval.error': 'Could not save the approvals. Please try again.',
+  'flows.enableApproval.changed':
+    'This workflow changed after you reviewed it, so nothing was approved or turned on. Review it again.',
+  'flows.enableApproval.changedAfterApproval':
+    'This workflow changed after your approvals were saved, so it was not turned on. Review it again.',
+  'flows.enableApproval.changedAfterSave':
+    'Someone else changed this workflow after you saved it. Load the current version to review it.',
   'flows.enableApproval.blockedHint': 'Blocked by your agent access settings.',
   'flows.enableApproval.dynamicHint': 'Chosen while the workflow runs; it will ask you if needed.',
   'flows.enableApproval.agentHint': 'This AI step may ask separately for its own actions.',
