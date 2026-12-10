@@ -457,6 +457,34 @@ describe('FlowCanvasPage', () => {
     await waitFor(() => expect(getFlow).toHaveBeenCalledTimes(1));
   });
 
+  it('clears the changed-after-save warning when a later save checks the revision it saved', async () => {
+    getFlow.mockResolvedValue(makeFlow());
+    updateFlow.mockResolvedValue(makeFlow({ updated_at: '2026-01-02T00:00:00Z' }));
+    const manifest = { gate_installed: true, entries: [], missing: [] };
+    getApprovalManifest.mockClear();
+    getApprovalManifest
+      .mockResolvedValueOnce({ ...manifest, version: '2026-01-03T00:00:00Z' })
+      .mockResolvedValueOnce({ ...manifest, version: '2026-01-02T00:00:00Z' });
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('flow-canvas-legend-toggle'));
+    fireEvent.click(screen.getByTestId('flow-palette-item-agent'));
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    fireEvent.click(screen.getByTestId('flow-action-confirm-accept'));
+    await waitFor(() =>
+      expect(screen.getByTestId('flow-canvas-changed-after-save')).toBeInTheDocument()
+    );
+
+    fireEvent.click(screen.getByTestId('flow-palette-item-agent'));
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    fireEvent.click(screen.getByTestId('flow-action-confirm-accept'));
+    await waitFor(() => expect(getApprovalManifest).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.queryByTestId('flow-canvas-changed-after-save')).not.toBeInTheDocument()
+    );
+  });
+
   // Issue B21: `flows_update` re-validates/normalizes the graph server-side
   // before persisting, so the canonical response can legitimately differ from
   // what the client sent (schema migration, id defaults, etc.). Previously the
