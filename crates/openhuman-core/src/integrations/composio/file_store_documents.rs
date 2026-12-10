@@ -113,22 +113,30 @@ impl Docs {
 
     /// Whether the one-time import of the legacy `integrations/<name>` file
     /// finished in this scope.
-    pub(super) fn legacy_imported(&self, name: &str) -> Result<bool> {
-        import_state::is_done(&self.repo, IMPORT_OWNER, &import_step(name))
+    pub(super) fn legacy_imported(&self, workspace: &Path, name: &str) -> Result<bool> {
+        Ok(
+            import_state::is_done(&self.repo, IMPORT_OWNER, &import_step(workspace, name))?
+                || import_state::is_done(&self.repo, IMPORT_OWNER, &name_only_step(name))?,
+        )
     }
 
     /// Records the import of `name` as finished without importing anything.
-    pub(super) fn finish_legacy(&self, name: &str) -> Result<()> {
-        import_state::set_done(&self.repo, IMPORT_OWNER, &import_step(name))
+    pub(super) fn finish_legacy(&self, workspace: &Path, name: &str) -> Result<()> {
+        import_state::set_done(&self.repo, IMPORT_OWNER, &import_step(workspace, name))
     }
 
     /// Stores `value` under `name` only when no value is stored there yet
     /// (the one-time import of a pre-documents state file), then records the
     /// import in `tsd.migrations` so it never runs again. The legacy file is
     /// not modified. Returns whether the value was written.
-    pub(super) fn import_if_absent(&self, name: &str, value: serde_json::Value) -> Result<bool> {
+    pub(super) fn import_if_absent(
+        &self,
+        workspace: &Path,
+        name: &str,
+        value: serde_json::Value,
+    ) -> Result<bool> {
         log::debug!("[composio:store] document import id={name}");
-        let step = import_step(name);
+        let step = import_step(workspace, name);
         let repo = self.repo.clone();
         let body_repo = repo.clone();
         let body_step = step.clone();
@@ -149,7 +157,14 @@ impl Docs {
     }
 }
 
-fn import_step(name: &str) -> String {
+fn import_step(workspace: &Path, name: &str) -> String {
+    import_state::step_id(
+        IMPORT_KIND,
+        &format!("{name}@{}", crate::storage::source_key(workspace)),
+    )
+}
+
+fn name_only_step(name: &str) -> String {
     import_state::step_id(IMPORT_KIND, name)
 }
 
