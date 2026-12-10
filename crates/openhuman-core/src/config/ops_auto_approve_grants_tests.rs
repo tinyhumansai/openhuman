@@ -166,3 +166,35 @@ async fn a_rejected_patch_keeps_the_grant_of_a_tool_it_would_remove() {
     assert_eq!(cfg.autonomy.auto_approve, vec!["shell"]);
     assert_eq!(granted_tools(&gate, &ctx), ["shell"]);
 }
+
+#[tokio::test]
+async fn a_dropped_settings_request_still_finishes_its_edit() {
+    let _g = ENV_LOCK.lock().await;
+    let tmp = tempdir().unwrap();
+    unsafe {
+        std::env::set_var("OPENHUMAN_WORKSPACE", tmp.path());
+    }
+    let ctx = DispatchCtx::process_default();
+
+    // Poll the request once, then drop it, as a disconnecting client would.
+    let patch = AutonomySettingsPatch {
+        max_actions_per_hour: Some(500),
+        ..Default::default()
+    };
+    let _ = tokio::time::timeout(
+        std::time::Duration::ZERO,
+        load_and_apply_autonomy_settings(&ctx, patch),
+    )
+    .await;
+
+    // The next edit waits for the dropped one, which still lands.
+    load_and_apply_autonomy_settings(&ctx, AutonomySettingsPatch::default())
+        .await
+        .expect("second edit");
+    let reloaded = load_config_with_timeout().await.expect("reload");
+    assert_eq!(reloaded.autonomy.max_actions_per_hour, 500);
+
+    unsafe {
+        std::env::remove_var("OPENHUMAN_WORKSPACE");
+    }
+}

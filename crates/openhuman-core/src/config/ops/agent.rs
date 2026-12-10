@@ -174,17 +174,25 @@ pub async fn load_and_apply_autonomy_settings(
     ctx: &DispatchCtx,
     update: AutonomySettingsPatch,
 ) -> Result<Outcome<serde_json::Value>, String> {
-    let _guard = auto_approve_write_lock().lock().await;
-    let mut config = ctx.load_config().await?;
-    let gate = crate::security::approval::ApprovalGate::try_global();
-    apply_autonomy_with_tool_grants(gate, ctx, &mut config, update).await
+    // Runs as its own task so a dropped request cannot release the lock while a
+    // grant change it started is still in flight.
+    let task_ctx = ctx.clone();
+    ctx.spawn(async move {
+        let _guard = auto_approve_write_lock().lock().await;
+        let mut config = task_ctx.load_config().await?;
+        let gate = crate::security::approval::ApprovalGate::try_global();
+        apply_autonomy_with_tool_grants(gate, &task_ctx, &mut config, update).await
+    })
+    .await
+    .map_err(|error| format!("autonomy settings task failed: {error}"))?
 }
 
 /// [`apply_autonomy_settings`], keeping the gate's whole-tool grants in step
 /// with the `auto_approve` list: a tool leaving the list loses its grant before
 /// the list is saved, and a tool joining it is granted after. The patch is
 /// validated before any grant changes. Callers hold `auto_approve_write_lock`
-/// from loading the config until this returns.
+/// from loading the config until this returns, inside a spawned task so the
+/// lock outlives a dropped request.
 ///
 /// The gate's grant calls block on the engine, so they run on a blocking
 /// thread rather than the caller's runtime.
@@ -249,6 +257,15 @@ fn auto_approve_write_lock() -> &'static tokio::sync::Mutex<()> {
 /// reload the live policy. Idempotent — a no-op (no disk write) when the tool is
 /// already allow-listed. Backs the `ApproveAlwaysForTool` approval decision.
 pub async fn add_auto_approve_tool(ctx: &DispatchCtx, tool_name: &str) -> Result<(), String> {
+    // Its own task, as in `load_and_apply_autonomy_settings`.
+    let task_ctx = ctx.clone();
+    let tool_name = tool_name.to_string();
+    ctx.spawn(async move { add_auto_approve_tool_locked(&task_ctx, &tool_name).await })
+        .await
+        .map_err(|error| format!("auto_approve task failed: {error}"))?
+}
+
+async fn add_auto_approve_tool_locked(ctx: &DispatchCtx, tool_name: &str) -> Result<(), String> {
     let _guard = auto_approve_write_lock().lock().await;
     let mut config = ctx.load_config().await?;
     if config.autonomy.auto_approve.iter().any(|t| t == tool_name) {
