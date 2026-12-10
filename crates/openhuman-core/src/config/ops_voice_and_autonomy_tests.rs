@@ -614,7 +614,9 @@ async fn removing_a_tool_from_auto_approve_revokes_its_grant() {
     let _g = ENV_LOCK.lock().await;
     let tmp = tempdir().unwrap();
     let mut cfg = tmp_config(&tmp);
-    let gate = std::sync::Arc::new(crate::security::approval::ApprovalGate::for_test(tmp.path()));
+    let gate = std::sync::Arc::new(crate::security::approval::ApprovalGate::for_test(
+        tmp.path(),
+    ));
     let ctx = DispatchCtx::process_default();
 
     apply_autonomy_settings(&mut cfg, auto_approve_patch(&["shell", "curl"]))
@@ -641,7 +643,9 @@ async fn a_tool_added_back_to_auto_approve_is_granted_again() {
     let _g = ENV_LOCK.lock().await;
     let tmp = tempdir().unwrap();
     let mut cfg = tmp_config(&tmp);
-    let gate = std::sync::Arc::new(crate::security::approval::ApprovalGate::for_test(tmp.path()));
+    let gate = std::sync::Arc::new(crate::security::approval::ApprovalGate::for_test(
+        tmp.path(),
+    ));
     let ctx = DispatchCtx::process_default();
 
     for tools in [&["shell"][..], &[], &["shell"]] {
@@ -723,7 +727,9 @@ async fn a_rejected_patch_keeps_the_grant_of_a_tool_it_would_remove() {
     let _g = ENV_LOCK.lock().await;
     let tmp = tempdir().unwrap();
     let mut cfg = tmp_config(&tmp);
-    let gate = std::sync::Arc::new(crate::security::approval::ApprovalGate::for_test(tmp.path()));
+    let gate = std::sync::Arc::new(crate::security::approval::ApprovalGate::for_test(
+        tmp.path(),
+    ));
     let ctx = DispatchCtx::process_default();
     agent::apply_autonomy_with_tool_grants(
         Some(gate.clone()),

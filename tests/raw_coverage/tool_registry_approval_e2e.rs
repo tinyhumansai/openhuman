@@ -863,7 +863,10 @@ async fn approval_rpc_decision_paths_persist_always_allow_and_recent_audit() {
             ),
         ]
     );
-    assert_eq!(field(&rows[1], "request_id").as_deref(), Some(request_id.as_str()));
+    assert_eq!(
+        field(&rows[1], "request_id").as_deref(),
+        Some(request_id.as_str())
+    );
 
     let config_after = Config::load_or_init()
         .await
