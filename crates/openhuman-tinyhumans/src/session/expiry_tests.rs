@@ -77,6 +77,17 @@ fn is_session_expired_error_matches_openhuman_backend_path_401() {
 }
 
 #[test]
+fn is_session_expired_error_matches_prefixed_and_token_expired_backend_401s() {
+    let body = r#"{"success":false,"error":"Token expired","errorCode":"TOKEN_EXPIRED"}"#;
+    assert!(is_session_expired_error(&format!(
+        "session_get_user: GET /auth/me failed (401 Unauthorized): {body}"
+    )));
+    assert!(is_session_expired_error(&format!(
+        "list integrations failed (401 Unauthorized): {body}"
+    )));
+}
+
+#[test]
 fn is_session_expired_error_does_not_match_discord_api_error() {
     // Issue #2286: Discord bot token 401 must not clear the user session.
     assert!(!is_session_expired_error(

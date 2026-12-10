@@ -38,7 +38,19 @@ use openhuman_embed::__host::core::observability::register_session_expiry_predic
 /// The id the predicate registers under.
 const PREDICATE_ID: &str = "tinyhumans";
 
-/// Whether `msg` is a backend path 401: `"{METHOD} /path failed (401 …): …"`.
+fn has_backend_method_path_401(candidate: &str) -> bool {
+    const HEADER: &str = " failed (";
+    ["GET /", "POST /", "PUT /", "DELETE /", "PATCH /"]
+        .iter()
+        .any(|verb| candidate.starts_with(verb))
+        && candidate
+            .find(HEADER)
+            .is_some_and(|at| candidate[at + HEADER.len()..].starts_with("401"))
+}
+
+/// Whether `msg` is a backend path 401: `"{METHOD} /path failed (401 …): …"`,
+/// optionally prefixed with an op/tool label (`"session_get_user: GET /auth/me failed (401 …)"`),
+/// or a backend 401 carrying the canonical `TOKEN_EXPIRED` errorCode (#8609).
 ///
 /// HEAD and OPTIONS are intentionally excluded — the backend client only
 /// issues the five listed verbs (GET/POST/PUT/DELETE/PATCH) for REST JSON
@@ -46,13 +58,15 @@ const PREDICATE_ID: &str = "tinyhumans";
 /// header itself — the first ` failed (` — so a 500 whose body mentions a 401
 /// (`"status":401`, `upstream failed (401 …)`) is not an expired session.
 pub fn is_backend_path_unauthorized(msg: &str) -> bool {
-    const HEADER: &str = " failed (";
-    ["GET /", "POST /", "PUT /", "DELETE /", "PATCH /"]
-        .iter()
-        .any(|verb| msg.starts_with(verb))
-        && msg
-            .find(HEADER)
-            .is_some_and(|at| msg[at + HEADER.len()..].starts_with("401"))
+    if has_backend_method_path_401(msg) {
+        return true;
+    }
+    if let Some((_, rest)) = msg.split_once(": ") {
+        if has_backend_method_path_401(rest) {
+            return true;
+        }
+    }
+    msg.contains(" failed (401") && msg.contains("\"errorCode\":\"TOKEN_EXPIRED\"")
 }
 
 /// The one status rule for the backend: only a 401 on a request authenticated

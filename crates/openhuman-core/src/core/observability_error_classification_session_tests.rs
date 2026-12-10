@@ -444,6 +444,41 @@ fn does_not_classify_unrelated_messages_as_session_expired() {
 }
 
 #[test]
+fn classifies_token_expired_401_and_socket_connect_as_session_expired() {
+    let body = r#"{"success":false,"error":"Token expired","errorCode":"TOKEN_EXPIRED"}"#;
+    for raw in [
+        format!("OpenHuman API error (401 Unauthorized): {body}"),
+        format!("OpenHuman streaming API error (401 Unauthorized): {body}"),
+        format!("OpenHuman returned HTTP 401: {body}"),
+        format!("Embedding API error (401 Unauthorized): {body}"),
+        format!("Embedding API error 401 Unauthorized: {body}"),
+        "SIO CONNECT: Socket.IO connect error: Token expired".to_string(),
+    ] {
+        assert_eq!(
+            expected_error_kind(&raw),
+            Some(ExpectedErrorKind::SessionExpired),
+            "expected SessionExpired for: {raw}"
+        );
+        assert!(
+            is_session_expired_message(&raw),
+            "expected is_session_expired_message for: {raw}"
+        );
+    }
+
+    // BYO-key / generic prose must remain actionable.
+    for raw in [
+        r#"OpenAI API error (401 Unauthorized): {"error":"Token expired"}"#,
+        "Token expired",
+    ] {
+        assert_eq!(
+            expected_error_kind(raw),
+            None,
+            "BYO-key / bare Token expired must stay actionable: {raw}"
+        );
+    }
+}
+
+#[test]
 fn report_error_does_not_panic_with_many_tags() {
     let err = anyhow::anyhow!("multi-tag");
     report_error(

@@ -70,6 +70,20 @@ const PLAN_REQUIRED_HEAD: &str = "_PLAN_REQUIRED] memory API ";
 /// At the JSON-RPC dispatch boundary the same strict match controls
 /// `DomainEvent::SessionExpired` publication, so downstream/provider 401s stay
 /// recoverable and do not clear the stored app session.
+fn is_openhuman_expired_token_body(msg: &str) -> bool {
+    msg.contains("\"error\":\"Invalid token\"")
+        || msg.contains("\"error\":\"Token expired\"")
+        || msg.contains("\"errorCode\":\"TOKEN_EXPIRED\"")
+}
+
+fn has_openhuman_scoped_401_prefix(msg: &str) -> bool {
+    msg.contains("OpenHuman API error (401")
+        || msg.contains("OpenHuman streaming API error (401")
+        || msg.contains("OpenHuman returned HTTP 401")
+        || msg.contains("Embedding API error (401")
+        || msg.contains("Embedding API error 401")
+}
+
 pub fn is_session_expired_message(msg: &str) -> bool {
     // #8081: tinymemory's hosted mapping words every 403, including
     // `[MEMORY_PLAN_REQUIRED]` (memory not in the account's plan), as "the
@@ -84,55 +98,16 @@ pub fn is_session_expired_message(msg: &str) -> bool {
         || lower.contains("no backend session token")
         || lower.contains("session jwt required")
         || msg.contains("SESSION_EXPIRED")
-        || (msg.contains("OpenHuman API error (401") && msg.contains("\"error\":\"Invalid token\""))
-        || (msg.contains("Embedding API error (401") && msg.contains("\"error\":\"Invalid token\""))
-        // OPENHUMAN-TAURI-4P0 — OpenHuman backend's "Invalid token" 401
-        // envelope. Both anchors must be present: the OpenHuman-scoped
-        // `"OpenHuman API error (401"` prefix (so a third-party provider's
-        // `"OpenAI API error (401 Unauthorized): invalid_api_key"` cannot
-        // match), AND the envelope-shaped `"\"error\":\"Invalid token\""`
-        // (so bare prose mentions of "invalid token" — Discord OAuth
-        // failures, generic upstream errors covered by #2286 — stay
-        // actionable in Sentry).
-        || (msg.contains("OpenHuman API error (401")
-            && msg.contains("\"error\":\"Invalid token\""))
-        // TAURI-RUST-4K5 — same OpenHuman backend "Invalid token" envelope
-        // wrapped by `tinyinference-embeddings/src/cloud.rs` with the
-        // `"Embedding API error"` prefix instead of `"OpenHuman API error"`.
-        // Same conjunctive-anchor pattern as 4P0: the embedding-scoped
-        // prefix gates the match so a third-party BYO-key embedding 401
-        // (e.g. OpenAI/Voyage/Cohere rejecting the user's own API key)
-        // stays actionable — guarded by
-        // `does_not_classify_embedding_byo_key_401_as_session_expired`.
-        || (msg.contains("Embedding API error (401")
-            && msg.contains("\"error\":\"Invalid token\""))
-        // TAURI-RUST-1EE — same OpenHuman backend "Invalid token" envelope
-        // wrapped by the streaming-chat path at
-        // `inference/provider/compatible.rs:949` with the
-        // `"OpenHuman streaming API error"` prefix. The `streaming` token
-        // between `OpenHuman` and `API error` means the 4P0 anchor
-        // (`"OpenHuman API error (401"`) does not match it, so the
-        // streaming path needs its own prefix arm. Same conjunctive-anchor
-        // pattern keeps third-party BYO-key streaming 401s
-        // (`"OpenAI streaming API error (401): invalid_api_key"`)
-        // escalating — guarded by
-        // `does_not_classify_streaming_byo_key_401_as_session_expired`.
-        || (msg.contains("OpenHuman streaming API error (401")
-            && msg.contains("\"error\":\"Invalid token\""))
-        // TAURI-RUST-N — same OpenHuman backend "Invalid token" envelope
-        // wrapped by the tinyagents `ProviderError::Display` format
-        // (`TinyAgentsError::Provider(Box<ProviderError>)`). The historical
-        // `OpenHumanBackendModel` delegated to `OpenAiModel`
-        // which formats errors as `"{provider} returned HTTP {status}: {body}"`,
-        // producing `"OpenHuman returned HTTP 401: ..."` — different from the
-        // `"OpenHuman API error (401"` prefix the classic `api_error` path emits.
-        // Same conjunctive-anchor pattern: scoped to `"OpenHuman returned HTTP
-        // {status}"` (so a third-party BYO-key 401 from a provider whose label
-        // contains "OpenHuman" cannot match) AND the envelope-shaped
-        // `"\"error\":\"Invalid token\""` (so bare prose mentions of "invalid
-        // token" stay actionable).
-        || (msg.contains("OpenHuman returned HTTP 401")
-            && msg.contains("\"error\":\"Invalid token\""))
+        // #8609: Socket.IO connect rejections carrying `Token expired` from the
+        // OpenHuman backend mean the app session JWT lapsed, not a transport outage.
+        || msg.contains("Socket.IO connect error: Token expired")
+        // OPENHUMAN-TAURI-4P0 / TAURI-RUST-4K5 / TAURI-RUST-1EE / TAURI-RUST-N / #8609 —
+        // conjunctive anchor: an OpenHuman- or Embedding-scoped 401 prefix PLUS the
+        // backend's expired-token JSON envelope (`"error":"Invalid token"`,
+        // `"error":"Token expired"`, or `"errorCode":"TOKEN_EXPIRED"`). Third-party
+        // BYO-key 401s (OpenAI / Anthropic / Voyage / Cohere) and bare prose mentions
+        // still escalate to Sentry as actionable.
+        || (has_openhuman_scoped_401_prefix(msg) && is_openhuman_expired_token_body(msg))
 }
 
 /// Detect a remote MCP server's connect-time 401 — the user must sign in to
