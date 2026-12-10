@@ -174,7 +174,13 @@ export const startLoopbackOauthListener = async (
 const callbackState = (url: string): string | null => {
   const queryStart = url.indexOf('?');
   const query = queryStart === -1 ? '' : url.slice(queryStart + 1);
-  return new URLSearchParams(query).get('state');
+  for (const pair of query.split('&')) {
+    const eq = pair.indexOf('=');
+    if (eq !== -1 && pair.slice(0, eq) === 'state') {
+      return new URLSearchParams(pair).get('state');
+    }
+  }
+  return null;
 };
 
 export const appendState = (uri: string, state: string): string => {
