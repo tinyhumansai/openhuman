@@ -53,13 +53,13 @@ pub async fn apply_browser_settings(
     }
     if let Some(width) = update.viewport_width {
         if !(320..=3840).contains(&width) {
-            return Err("viewport_width must be 320..=3840".into());
+            return Err("invalid params: viewport_width must be 320..=3840".into());
         }
         browser.viewport_width = width;
     }
     if let Some(height) = update.viewport_height {
         if !(240..=2160).contains(&height) {
-            return Err("viewport_height must be 240..=2160".into());
+            return Err("invalid params: viewport_height must be 240..=2160".into());
         }
         browser.viewport_height = height;
     }
@@ -68,7 +68,7 @@ pub async fn apply_browser_settings(
     }
     if let Some(mode) = update.profile_mode {
         if mode != "fresh" && mode != "persistent" {
-            return Err("profile_mode must be fresh or persistent".into());
+            return Err("invalid params: profile_mode must be fresh or persistent".into());
         }
         browser.profile_mode = mode;
     }
@@ -79,17 +79,17 @@ pub async fn apply_browser_settings(
         browser.download_dir = nonempty(path);
     }
     if browser.profile_mode == "persistent" && browser.profile_path.is_none() {
-        return Err("persistent profile requires profile_path".into());
+        return Err("invalid params: persistent profile requires profile_path".into());
     }
     if let Some(steps) = update.max_task_steps {
         if !(1..=100).contains(&steps) {
-            return Err("max_task_steps must be 1..=100".into());
+            return Err("invalid params: max_task_steps must be 1..=100".into());
         }
         browser.max_task_steps = steps;
     }
     if let Some(timeout) = update.task_timeout_secs {
         if !(5..=600).contains(&timeout) {
-            return Err("task_timeout_secs must be 5..=600".into());
+            return Err("invalid params: task_timeout_secs must be 5..=600".into());
         }
         browser.task_timeout_secs = timeout;
     }

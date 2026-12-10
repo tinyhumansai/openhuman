@@ -106,7 +106,13 @@ export default function BrowserConnectionsPanel({
     };
   }, [refresh]);
 
+  const persistentProfilePathMissing =
+    settings.profile_mode === 'persistent' && !(settings.profile_path ?? '').trim();
+
   const save = async () => {
+    if (persistentProfilePathMissing) {
+      return;
+    }
     setBusy(true);
     setMessage('');
     try {
@@ -311,7 +317,7 @@ export default function BrowserConnectionsPanel({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <span />
-        <Button disabled={busy} onClick={save}>
+        <Button disabled={busy || persistentProfilePathMissing} onClick={save}>
           {t('connections.browser.save')}
         </Button>
       </div>

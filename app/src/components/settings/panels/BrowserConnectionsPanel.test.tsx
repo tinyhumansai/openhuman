@@ -234,4 +234,23 @@ describe('BrowserConnectionsPanel', () => {
     expect(await screen.findByText('connections.browser.chromeNotReady')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Chrome unavailable');
   });
+
+  it('disables Save when persistent profile mode has no profile path (#8635)', async () => {
+    renderWithProviders(<BrowserConnectionsPanel />);
+    await screen.findByText('selenium.dev');
+
+    fireEvent.change(screen.getByLabelText('connections.browser.profileMode'), {
+      target: { value: 'persistent' },
+    });
+
+    const saveButton = screen.getByRole('button', { name: 'connections.browser.save' });
+    expect(saveButton).toBeDisabled();
+    fireEvent.click(saveButton);
+    expect(mocks.update).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('connections.browser.profilePath'), {
+      target: { value: '/tmp/chrome-profile' },
+    });
+    expect(saveButton).toBeEnabled();
+  });
 });
