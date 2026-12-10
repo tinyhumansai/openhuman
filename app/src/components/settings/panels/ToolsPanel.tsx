@@ -124,6 +124,12 @@ const ToolsPanel = ({ embedded = false, bare = false }: ToolsPanelProps = {}) =>
       const disabledTools = getEnabledRustToolNames(
         idsWhere(false).filter(id => defaultOn.has(id) || touched.includes(id) || savedOff.has(id))
       );
+      console.debug('[ToolsPanel] handleSave', {
+        enabled: enabledTools.length,
+        disabled: disabledTools.length,
+        touched: touched.length,
+        savedOff: savedOff.size,
+      });
 
       await setOnboardingTasks({
         accessibilityPermissionGranted: onboardingTasks?.accessibilityPermissionGranted ?? false,
