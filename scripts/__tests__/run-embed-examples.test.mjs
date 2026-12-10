@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assertExampleOutput, discoverExamples, offlineEnvironment, runExamples } from "../run-embed-examples.mjs";
+import { assertExampleOutput, cargoInvocation, discoverExamples, offlineEnvironment, runExamples } from "../run-embed-examples.mjs";
 
 test("the runner strips inherited live credentials and operator workspace settings", () => {
   assert.deepEqual(offlineEnvironment({ PATH: "bin", OPENHUMAN_EXAMPLE_LIVE: "1", OPENHUMAN_EXAMPLE_API_KEY: "secret", OPENHUMAN_BACKEND_API_KEY: "secret", OPENHUMAN_STORAGE_URL: "remote", OPENHUMAN_WORKSPACE: "operator", OPENHUMAN_KEYRING_MASTER_KEY: "operator-key", OPENHUMAN_KEYRING_MASTER_KEY_FILE: "operator-file", OPENHUMAN_KEYRING_BACKEND: "os" }), { PATH: "bin" });
@@ -78,4 +78,54 @@ test("a forced dev profile builds release-declared measurements in the dev profi
   assert.ok(calls.get("linux_fleet").includes("--no-default-features"));
   assert.equal(featureArgument(calls.get("linux_fleet")), "mcp,storage-sqlite");
   assert.ok(featureArgument(calls.get("mcp")).split(",").includes("mcp"));
+});
+
+test("win32 runs ci-cancel-aware.sh through bash when bash is available", () => {
+  const calls = [];
+  let bashProbes = 0;
+  runExamples({
+    examples: [{ name: "skills", features: ["skills"] }, { name: "mcp", features: ["mcp"] }],
+    environment: { PATH: "C:\\Windows\\System32" },
+    platform: "win32",
+    run(command, args, options) {
+      if (command === "bash" && args[0] === "--version") {
+        bashProbes += 1;
+        return { status: 0, stdout: "GNU bash\n", stderr: "" };
+      }
+      calls.push({ command, args, options });
+      const name = args[args.indexOf("--example") + 1];
+      return { status: 0, stdout: `EXAMPLE_OK ${name}\n`, stderr: "" };
+    },
+  });
+  assert.equal(bashProbes, 1);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].command, "bash");
+  assert.ok(calls[0].args[0].endsWith("ci-cancel-aware.sh"));
+  assert.equal(calls[0].args[1], "cargo");
+});
+
+test("win32 falls back to invoking cargo directly when bash is unavailable", () => {
+  const calls = [];
+  runExamples({
+    examples: [{ name: "telegram", features: ["channels"] }],
+    environment: { PATH: "C:\\Windows\\System32" },
+    platform: "win32",
+    run(command, args, options) {
+      if (command === "bash" && args[0] === "--version") {
+        return { error: Object.assign(new Error("spawnSync bash ENOENT"), { code: "ENOENT" }), status: null, stdout: "", stderr: "" };
+      }
+      calls.push({ command, args, options });
+      return { status: 0, stdout: "EXAMPLE_OK telegram\n", stderr: "" };
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].command, "cargo");
+  assert.equal(calls[0].args[0], "run");
+  assert.equal(calls[0].args.some((arg) => arg.endsWith("ci-cancel-aware.sh")), false);
+});
+
+test("cargoInvocation preserves direct wrapper execution on non-win32 platforms", () => {
+  const invocation = cargoInvocation(["run", "--quiet"], { platform: "linux", hasBash: false });
+  assert.ok(invocation.command.endsWith("ci-cancel-aware.sh"));
+  assert.deepEqual(invocation.args, ["cargo", "run", "--quiet"]);
 });
