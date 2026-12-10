@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 
 use super::helpers::{
     action_dir_for_context, extension_for_content_type, file_path, readonly_autonomy_block,
-    sanitize_filename, validate_file_id, DOWNLOADS_DIR,
+    sanitize_filename, validate_file_id, write_download,
 };
 use crate::integrations::IntegrationClient;
 use openhuman_embed::__host::security::SecurityPolicy;
@@ -78,20 +78,10 @@ impl StorageDownloadFileTool {
                 )
             });
 
-        let dir = action_dir.join(DOWNLOADS_DIR);
-        if let Err(e) = tokio::fs::create_dir_all(&dir).await {
-            return Ok(ToolResult::error(format!(
-                "failed to create downloads dir {}: {e}",
-                dir.display()
-            )));
-        }
-        let path = dir.join(&filename);
-        if let Err(e) = tokio::fs::write(&path, &body).await {
-            return Ok(ToolResult::error(format!(
-                "failed to write {}: {e}",
-                path.display()
-            )));
-        }
+        let path = match write_download(action_dir, &filename, &body).await {
+            Ok(path) => path,
+            Err(e) => return Ok(ToolResult::error(e)),
+        };
         tracing::debug!(
             "[file_storage] saved file_id={} → {} ({} bytes)",
             file_id,
