@@ -1,4 +1,6 @@
+use super::task_actions::task_inputs;
 use super::*;
+use tinycomputer_bus::agent::TaskId;
 use tinycomputer_bus::browser::{LocateBy, Locator, Target};
 
 fn web_chat() -> AgentTurnOrigin {
@@ -560,6 +562,9 @@ async fn an_unknown_task_id_is_refused_before_the_module() {
         json!({"action": "task_cancel", "task_id": id}),
     ] {
         let error = tool.run(&args, Some(&web_chat())).await.unwrap_err();
-        assert!(error.to_string().contains("No browser task"), "{args}: {error}");
+        assert!(
+            error.to_string().contains("No browser task"),
+            "{args}: {error}"
+        );
     }
 }
