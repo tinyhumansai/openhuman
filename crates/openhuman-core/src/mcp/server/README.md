@@ -12,7 +12,7 @@ TinyMCP owns MCP framing, protocol state, callbacks, and HTTP admission through 
 - Enforce `SecurityPolicy` per call: read tools require `ToolOperation::Read`; `agent.run_subagent` and the two write tools (`memory.learn`, `memory.forget`) require `ToolOperation::Act`.
 - Run write tools (`memory.learn`, `memory.forget`) through a dedicated write-dispatch + audit pipeline that records every attempt (success and rejection) to the MCP write-audit log.
 - Serve bundled prompt assets and TinyFlows' two bus-owned agent archetypes as MCP resources under the `openhuman://prompts/...` URI scheme. Static markdown is embedded; flow prompts are fetched with the request's scoped config.
-- Provide two transports: newline-delimited JSON-RPC over stdio, and Axum-based Streamable HTTP + SSE with session-id and protocol-version handshakes and optional bearer auth.
+- Provide two transports: newline-delimited JSON-RPC over stdio, and Axum-based Streamable HTTP + SSE with session-id and protocol-version handshakes and required bearer auth.
 - Capture client provenance from `initialize` `clientInfo.name` into a per-session `source_type` (e.g. `mcp:claude-desktop`) used for audit attribution.
 
 ## Session lifetime and cleanup
@@ -117,7 +117,7 @@ No `store.rs`. The only durable side effect is the **MCP write-audit log**, writ
 - **Explicit rejection over silent clamping** throughout: over-cap `k`, oversize/over-count tags, blank required strings, and unexpected arguments all error rather than being trimmed/dropped.
 - **Write audit is fire-and-forget but mandatory:** rejections are audited even before config is loaded (`audit_write_rejection_without_config`), and `dispatch_write_tool` returns `Ok(tool_error(...))` (not `Err`) on RPC-handler failure so the client gets an MCP `isError` result while the failure is still recorded.
 - **Protocol negotiation:** owned by TinyMCP and covered by its module protocol fixtures. The host routes HTTP methods and passes raw headers/frames without parsing MCP methods.
-- **HTTP security:** bearer auth is optional (`--auth-token`); the default bind is `127.0.0.1:9300`.
+- **HTTP security:** HTTP always requires a bearer, from `OPENHUMAN_MCP_AUTH_TOKEN` or else the `mcp.token` beside `config.toml` (a new one is created owner-only; on Unix an existing file is reused only when it is ours with no group or other access, elsewhere any existing regular, non-symlink file is reused); `--auth-token` is rejected and the default bind is `127.0.0.1:9300`.
 - **Resource catalog parity is CI-enforced:** static prompt files are `include_str!`-embedded and the `catalog_mirrors_builtins` test fails if a built-in subagent lacks a matching `openhuman://prompts/agents/<id>` entry. Flow resource reads fetch their current text through TinyFlows Copilot.
 - **`agent.run_subagent` limits:** runs a fresh single-turn agent session tagged with an `mcp:<agent_id>:<uuid>` event context.
 - **stdio logging defaults to `warn`** on stderr (so failures surface in client UIs); `--verbose` → `debug`; a user-set `RUST_LOG` always wins. Stdout is reserved for protocol messages only.

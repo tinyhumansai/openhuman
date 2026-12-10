@@ -143,7 +143,12 @@ pub(in super::super) async fn run_subagent_via_graph(
     // the checkpoint invokes a crate `ChatModel` without naming `Provider`
     // (issue #4249, Phase 3 / Motion A).
     let summary_model = source
-        .build_summarizer(model, temperature, thread_id.as_deref())
+        .build_summarizer_controlled(
+            model,
+            temperature,
+            thread_id.as_deref(),
+            run_context.host_controls(),
+        )
         .await?;
 
     // Resolve the sub-agent model's effective context window so the harness runs

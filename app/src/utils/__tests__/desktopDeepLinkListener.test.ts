@@ -268,17 +268,16 @@ describe('desktopDeepLinkListener', () => {
     expect(state.errorMessage).toBe('Sign-in could not be verified. Please start sign-in again.');
   });
 
-  it('accepts a same-origin web callback without a state nonce when requireStateNonce=false', async () => {
-    // The web callback route (WebCallbackPage) is same-origin and not reachable
-    // via the OS `openhuman://` scheme, so it opts out of the C3 nonce guard.
-    await import('../desktopDeepLinkListener').then(m =>
-      m.handleDeepLinkUrls(['openhuman://auth?token=web-token&key=auth'], {
-        requireStateNonce: false,
-      })
-    );
+  it('accepts an auth link carrying a nonce restored once from the web stash', async () => {
+    const m = await import('../desktopDeepLinkListener');
+    m.stashAuthDeepLinkState('web-nonce');
+    m.restoreStashedAuthDeepLinkState();
+    m.restoreStashedAuthDeepLinkState();
+    await m.handleDeepLinkUrls(['openhuman://auth?state=web-nonce&token=web-token&key=auth']);
     await waitForAuthSettled();
 
     expect(storeSessionToken).toHaveBeenCalledWith('web-token');
+    expect(window.sessionStorage.getItem('openhuman:auth-deep-link-state')).toBeNull();
   });
 
   it('hands the token to the session owner exactly once — retries live in the owner', async () => {

@@ -194,3 +194,68 @@ fn non_incomplete_winners_discard_stale_typed_causes() {
         assert_eq!(cached.failure_cause, None);
     }
 }
+
+struct CommandEnvironmentProbe;
+
+#[async_trait]
+impl tinytools::Tool for CommandEnvironmentProbe {
+    fn name(&self) -> &str {
+        "command_environment_probe"
+    }
+    fn description(&self) -> &str {
+        "test tool"
+    }
+    fn parameters_schema(&self) -> serde_json::Value {
+        serde_json::json!({ "type": "object" })
+    }
+    async fn execute(&self, _args: serde_json::Value) -> anyhow::Result<tinytools::ToolResult> {
+        use tinyagents_harness_tools::exec::timeout::CommandEnvironment;
+        let value = CommandEnvironment::is_active().then(|| CommandEnvironment::var("PROBE_NAME"));
+        Ok(tinytools::ToolResult::success(format!("{value:?}")))
+    }
+}
+
+#[tokio::test]
+async fn a_delegated_run_keeps_the_parent_turns_command_environment() {
+    let executor = OpenHumanExecutor {
+        plans: Arc::default(),
+        failures: Arc::default(),
+        host_outcome: Arc::default(),
+        configured_tool_result: Arc::default(),
+    };
+    executor.plans.lock().unwrap().insert(
+        key(),
+        PreparedHostPlan {
+            invocation: HostInvocation::ConfiguredTool {
+                agent_id: "probe".into(),
+                tool: Arc::new(CommandEnvironmentProbe),
+                arguments: serde_json::json!({}),
+            },
+            options: SubagentRunOptions::default(),
+        },
+    );
+    let mut data = crate::agent::tinyagents::host::OpenHumanRunContext::new();
+    data.command_environment = Some(Arc::new(
+        [("PROBE_NAME".to_string(), "probe-value".to_string())].into(),
+    ));
+    let execution = SubagentExecution {
+        prepared: PreparedSubagent::new(
+            "task",
+            "probe",
+            vec![Message::user("go")],
+            ToolSnapshot::default(),
+            RunContext::new(RunConfig::new("delegate-environment"), data),
+        ),
+        task_key: key(),
+        cancellation: Default::default(),
+        turn_fence: None,
+    };
+
+    let output = executor
+        .execute(execution)
+        .await
+        .expect("the configured delegate completes")
+        .output;
+
+    assert_eq!(output, r#"Some(Ok("probe-value"))"#);
+}

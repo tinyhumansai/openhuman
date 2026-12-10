@@ -90,7 +90,11 @@ pub(crate) fn chat_message_to_message(msg: &TranscriptMessage) -> Message {
     let mut message = tinyagents_runtime::transcript::transcript_to_message(&replay_row);
     if msg.parts.is_none() {
         if let Message::User(user) = &mut message {
-            user.content = user_content_blocks(msg.content.clone());
+            user.content = if crate::attachments::is_tool_results_text(&msg.content) {
+                vec![ContentBlock::Text(msg.content.clone())]
+            } else {
+                user_content_blocks(msg.content.clone())
+            };
         }
     }
     message

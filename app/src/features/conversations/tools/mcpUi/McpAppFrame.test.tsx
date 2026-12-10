@@ -40,6 +40,12 @@ async function mountFrame() {
   return { view, handlers: bridges.options[0]!.handlers };
 }
 
+async function armedAllow() {
+  const allow = screen.getByRole('button', { name: 'Allow' });
+  await waitFor(() => expect(allow).toBeEnabled());
+  return allow;
+}
+
 beforeEach(() => {
   bridges.options = [];
   bridges.updates = [];
@@ -70,7 +76,7 @@ describe('McpAppFrame tool decisions', () => {
     await screen.findByTestId('mcp-ui-confirm');
     expect(screen.getAllByTestId('mcp-ui-confirm')).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    fireEvent.click(await armedAllow());
     await expect(first).resolves.toEqual({ tool: 'check_payment' });
     await expect(second).resolves.toEqual({ tool: 'check_payment' });
 
@@ -113,7 +119,8 @@ describe('McpAppFrame tool decisions', () => {
     act(() => {
       approved = handlers.callTool('place_order', { item: 'tea' });
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Allow' }));
+    await screen.findByTestId('mcp-ui-confirm');
+    fireEvent.click(await armedAllow());
     await expect(approved).resolves.toEqual({ tool: 'place_order' });
 
     let sameArgs!: Promise<unknown>;
@@ -142,11 +149,11 @@ describe('McpAppFrame tool decisions', () => {
     await screen.findByTestId('mcp-ui-confirm');
     expect(screen.getAllByTestId('mcp-ui-confirm')).toHaveLength(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    fireEvent.click(await armedAllow());
     await expect(first).resolves.toEqual({ tool: 'place_order' });
 
     await waitFor(() => expect(screen.getByTestId('mcp-ui-confirm')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    fireEvent.click(await armedAllow());
     await expect(second).resolves.toEqual({ tool: 'place_order' });
     expect(screen.queryByTestId('mcp-ui-confirm')).toBeNull();
 
@@ -156,6 +163,29 @@ describe('McpAppFrame tool decisions', () => {
     });
     await expect(again).resolves.toEqual({ tool: 'place_order' });
     expect(screen.queryByTestId('mcp-ui-confirm')).toBeNull();
+  });
+
+  it('does not let a repeated Allow click answer the next queued call', async () => {
+    const { handlers } = await mountFrame();
+
+    let first!: Promise<unknown>;
+    let second!: Promise<unknown>;
+    act(() => {
+      first = handlers.callTool('place_order', { item: 'tea' });
+      second = handlers.callTool('place_order', { item: 'cake' });
+    });
+    await screen.findByTestId('mcp-ui-confirm');
+
+    fireEvent.click(await armedAllow());
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    await expect(first).resolves.toEqual({ tool: 'place_order' });
+
+    expect(screen.getByTestId('mcp-ui-confirm')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Allow' })).toBeDisabled();
+    expect(api.toolCall).not.toHaveBeenCalledWith('shop', 'place_order', { item: 'cake' }, true);
+
+    fireEvent.click(await armedAllow());
+    await expect(second).resolves.toEqual({ tool: 'place_order' });
   });
 
   it('rejects still-queued confirmations when the view unmounts', async () => {

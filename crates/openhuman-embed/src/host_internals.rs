@@ -552,6 +552,7 @@ pub mod skills {
 }
 
 pub mod storage {
+    pub use openhuman_core::storage::replace_file::replace_file;
     pub use openhuman_core::storage::{
         block_on, block_on_anyhow, clear, configured_url, driver_is_shared, install,
         install_for_url, installed, installed_url, open, url_from, StorageBackend, StorageUrl,

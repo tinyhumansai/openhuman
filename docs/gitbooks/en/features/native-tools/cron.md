@@ -22,6 +22,8 @@ For one-shot or recurring scheduled tasks, there is also a `schedule` tool in [S
 
 Agent jobs run a full model turn each time they fire, so they must be at least five minutes apart. `cron_add` and `cron_update` reject a tighter cron expression or `every_ms` for an agent job, and they say which two runs would be too close. For example, `*/7 * * * *` fires at :56 and again at :00. Shell jobs have no such limit.
 
+On a multi-user (SaaS) host, an agent job a user's chat schedules cannot name a model that runs on the host itself, such as a local runtime or a Claude subprocess: `cron_add` refuses it. Leave `model` unset to use the default.
+
 ## What it is good for
 
 - Daily or weekly digests delivered to your messaging channel.

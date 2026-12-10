@@ -190,3 +190,43 @@ async fn agent_ref_gate_reads_the_registry_of_the_explicit_context() {
         "tenant B must not see tenant A's agent: {for_b:?}"
     );
 }
+
+fn agent_ctx(agent_id: &str) -> crate::core::runtime::DispatchCtx {
+    let root =
+        crate::core::runtime::CoreContext::for_test(crate::core::runtime::DomainSet::full(), None);
+    crate::core::runtime::DispatchCtx::new(crate::core::runtime::agent_scope::test_agent_context(
+        &root, agent_id,
+    ))
+}
+
+fn orchestrator_graph() -> Value {
+    graph(json!({
+        "nodes": [
+            { "id": "t", "kind": "trigger", "name": "Manual" },
+            { "id": "a", "kind": "agent", "name": "Plan",
+              "config": { "agent_ref": "orchestrator", "prompt": "outline it" } }
+        ],
+        "edges": [ { "from_node": "t", "to_node": "a" } ]
+    }))
+}
+
+#[tokio::test]
+async fn agent_ref_naming_another_agent_is_rejected_for_a_flow_that_belongs_to_an_agent() {
+    let tmp = TempDir::new().unwrap();
+    let config = test_config(&tmp);
+    let errors = validate_agent_refs(&agent_ctx("alpha"), &config, &orchestrator_graph()).await;
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(
+        errors[0].contains("orchestrator") && errors[0].contains("alpha"),
+        "{errors:?}"
+    );
+}
+
+#[tokio::test]
+async fn agent_ref_naming_the_flows_own_agent_is_accepted() {
+    let tmp = TempDir::new().unwrap();
+    let config = test_config(&tmp);
+    let errors =
+        validate_agent_refs(&agent_ctx("orchestrator"), &config, &orchestrator_graph()).await;
+    assert!(errors.is_empty(), "{errors:?}");
+}

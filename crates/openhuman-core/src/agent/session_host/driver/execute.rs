@@ -230,6 +230,7 @@ impl SessionDriver<OpenHumanRunContext> for OpenHumanSessionDriver {
             let now = Instant::now();
             now + deadline.close_budget(now)
         });
+        let host_controls = request.run_context.data.host_controls();
         // A Stop during close or repair also returns accepted rounds (#7776).
         let accepted_history = request.history.clone();
         let stopped = || {
@@ -248,6 +249,7 @@ impl SessionDriver<OpenHumanRunContext> for OpenHumanSessionDriver {
                 &self.model_name,
                 self.temperature,
                 request.run_context.data.thread_id.as_deref(),
+                host_controls.as_ref(),
                 self.dispatcher.as_ref(),
                 &request.history,
                 &user_message,
@@ -316,6 +318,7 @@ impl SessionDriver<OpenHumanRunContext> for OpenHumanSessionDriver {
                         &self.model_name,
                         self.temperature,
                         request.run_context.data.thread_id.as_deref(),
+                        host_controls.as_ref(),
                         self.dispatcher.as_ref(),
                         contract,
                         &history,

@@ -468,8 +468,19 @@ async fn start_chat_inner(
     // Chat-native approval: if this thread has a parked approval and the message
     // is a yes/no reply, route it to the gate rather than starting a new turn.
     if let Some(gate) = crate::security::approval::ApprovalGate::try_global() {
-        if let Some(request_id) = gate.pending_for_thread(&thread_id) {
+        let pending = gate.pending_requests_for_thread(&thread_id);
+        if let Some(request_id) = pending.first().cloned() {
             if let Some(decision) = crate::security::approval::parse_approval_reply(&message) {
+                if pending.len() > 1 {
+                    log::info!(
+                        "[web-channel] typed approval reply not routed: {} approvals parked thread_id={}",
+                        pending.len(),
+                        thread_id
+                    );
+                    return Err(StartChatError::Other(
+                        crate::security::approval::SEVERAL_APPROVALS_REPLY.into(),
+                    ));
+                }
                 match gate.decide(&request_id, decision) {
                     Ok(Some(_)) => {
                         log::info!(

@@ -612,6 +612,43 @@ async fn save_keeps_config_and_backup_owner_only_readable() {
     assert_eq!(mode_after, 0o600, "an overwriting save must not re-widen");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_save_publishes_the_backup_as_a_new_owner_only_file() {
+    use std::io::{Read, Seek, SeekFrom};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let config_path = tmp.path().join("config.toml");
+    let backup_path = tmp.path().join("config.toml.bak");
+    let config = Config {
+        config_path: config_path.clone(),
+        workspace_dir: tmp.path().join("workspace"),
+        ..Default::default()
+    };
+    config.save().await.expect("first save");
+
+    std::fs::write(&backup_path, "earlier backup\n").unwrap();
+    std::fs::set_permissions(&backup_path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let mut reader = std::fs::File::open(&backup_path).unwrap();
+    let earlier_inode = reader.metadata().unwrap().ino();
+
+    config.save().await.expect("second save");
+    config.save().await.expect("third save");
+
+    let mut seen = String::new();
+    reader.seek(SeekFrom::Start(0)).unwrap();
+    reader.read_to_string(&mut seen).unwrap();
+    assert_eq!(seen, "earlier backup\n");
+
+    let backup = std::fs::metadata(&backup_path).unwrap();
+    assert_ne!(backup.ino(), earlier_inode);
+    assert_eq!(backup.permissions().mode() & 0o777, 0o600);
+    assert!(std::fs::read_to_string(&backup_path)
+        .unwrap()
+        .contains("default_temperature"));
+}
+
 #[tokio::test]
 async fn load_or_init_recovers_from_non_utf8_config() {
     let tmp = tempfile::tempdir().unwrap();
