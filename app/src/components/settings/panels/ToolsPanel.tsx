@@ -70,6 +70,8 @@ const ToolsPanel = ({ embedded = false, bare = false }: ToolsPanelProps = {}) =>
   // Prevents the useEffect from re-initializing state immediately after a save
   // (the core state update triggers a re-render before the ref resets).
   const savingRef = useRef(false);
+  // Tools the user switched in this panel since it loaded.
+  const [touched, setTouched] = useState<string[]>([]);
 
   const onboardingTasks = snapshot.localState.onboardingTasks;
 
@@ -98,6 +100,7 @@ const ToolsPanel = ({ embedded = false, bare = false }: ToolsPanelProps = {}) =>
   }, [onboardingTasks?.enabledTools, onboardingTasks?.disabledTools]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = (toolId: string) => {
+    setTouched(prev => (prev.includes(toolId) ? prev : [...prev, toolId]));
     setEnabled(prev => ({ ...prev, [toolId]: !prev[toolId] }));
     setDirty(true);
   };
@@ -113,11 +116,13 @@ const ToolsPanel = ({ embedded = false, bare = false }: ToolsPanelProps = {}) =>
 
       // Expand UI toggle IDs to the Rust tool names the session builder filters on.
       const enabledTools = getEnabledRustToolNames(idsWhere(true));
-      // Only a default-on tool needs an explicit switch-off; a default-off
-      // tool stays off unless enabled (and the Browser setting can enable it).
+      // A switch-off is written for a default-on tool, and for any tool the
+      // user switched off here or earlier. An untouched default-off tool is
+      // left out, so the Browser setting can still enable it.
       const defaultOn = new Set(getDefaultEnabledTools());
+      const savedOff = new Set(normalizeEnabledToolList(onboardingTasks?.disabledTools ?? []));
       const disabledTools = getEnabledRustToolNames(
-        idsWhere(false).filter(id => defaultOn.has(id))
+        idsWhere(false).filter(id => defaultOn.has(id) || touched.includes(id) || savedOff.has(id))
       );
 
       await setOnboardingTasks({

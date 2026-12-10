@@ -88,6 +88,21 @@ describe('<ToolsPanel />', () => {
     expect(saved.disabledTools).not.toContain('browser_open');
   });
 
+  it('saves a switch-off for a default-off tool the user turned on and off', async () => {
+    render(<ToolsPanel />);
+
+    const browser = screen.getByRole('switch', { name: /Browser Automation/ });
+    await waitFor(() => expect(browser).toHaveAttribute('aria-checked', 'false'));
+    fireEvent.click(browser);
+    fireEvent.click(browser);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(mocks.setOnboardingTasks).toHaveBeenCalledTimes(1));
+    const saved = mocks.setOnboardingTasks.mock.calls[0][0];
+    expect(saved.disabledTools).toContain('browser');
+    expect(saved.disabledTools).not.toContain('browser_open');
+  });
+
   it('switching Web Search off switches off every web search tool', async () => {
     render(<ToolsPanel />);
 
