@@ -105,6 +105,7 @@ fn account_with_config() -> (tempfile::TempDir, StdPathBuf, SecurityPolicy) {
     (tmp, account, policy)
 }
 
+#[cfg(feature = "security-module")]
 #[tokio::test]
 async fn the_account_config_file_is_refused_with_the_policy_disabled() {
     let (_tmp, account, policy) = account_with_config();
@@ -399,4 +400,22 @@ fn tool_settings_match_only_when_tier_scope_forbidden_paths_and_privacy_agree() 
         session.decides_tools_like(&rooted),
         "a session's own working-folder root is not a settings change"
     );
+}
+
+#[cfg(all(unix, feature = "security-module"))]
+#[tokio::test]
+async fn a_symlinked_account_config_is_refused_by_its_requested_path() {
+    let (_tmp, account, policy) = account_with_config();
+    let real = account.join("real.toml");
+    fs::write(&real, "[autonomy]\n").unwrap();
+    fs::remove_file(account.join("config.toml")).unwrap();
+    std::os::unix::fs::symlink(&real, account.join("config.toml")).unwrap();
+    let absolute = account.join("config.toml").to_string_lossy().into_owned();
+    for target in [absolute.as_str(), "../config.toml"] {
+        let error = policy.validate_path(target).await.expect_err(target);
+        assert!(
+            error.contains(tinytools::status::POLICY_BLOCKED_MARKER),
+            "{target}: got {error}"
+        );
+    }
 }

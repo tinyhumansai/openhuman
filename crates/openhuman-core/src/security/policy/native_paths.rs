@@ -109,6 +109,10 @@ impl SecurityPolicy {
         if crate::security::switch::disabled().is_some() {
             return self.resolve_unchecked(path, parent).await;
         }
+        if self.requested_path_names_account_config(path) {
+            log::debug!("[security][path] account config file refused");
+            return Err(policy_denied(path));
+        }
         let scope = self.native_path_policy();
         #[cfg(feature = "security-module")]
         let result = crate::modules::security::validate_host_path(scope, path, parent).await;
@@ -123,6 +127,31 @@ impl SecurityPolicy {
             return Err(policy_denied(path));
         }
         Ok(resolved)
+    }
+
+    /// Whether `path`, as requested and lexically normalised, is the account
+    /// config file, so a symlinked `config.toml` is refused before resolution.
+    fn requested_path_names_account_config(&self, path: &str) -> bool {
+        let Some(account_dir) = self.workspace_dir.parent() else {
+            return false;
+        };
+        let expanded = PathBuf::from(self.expand_tilde(path));
+        let absolute = if expanded.is_absolute() {
+            expanded
+        } else {
+            self.action_dir.join(expanded)
+        };
+        let mut normalised = PathBuf::new();
+        for component in absolute.components() {
+            match component {
+                std::path::Component::ParentDir => {
+                    normalised.pop();
+                }
+                std::path::Component::CurDir => {}
+                other => normalised.push(other),
+            }
+        }
+        normalised == account_dir.join(ACCOUNT_CONFIG_FILE)
     }
 
     /// Whether `resolved` is the account config file beside `workspace_dir`,
