@@ -136,6 +136,27 @@ async fn the_account_config_file_is_refused_with_the_policy_disabled() {
     );
 }
 
+#[cfg(feature = "security-module")]
+#[tokio::test]
+async fn every_path_check_route_treats_the_account_config_as_internal() {
+    use super::module_gate::PathKind;
+
+    let (_tmp, account, policy) = account_with_config();
+    let config = account.join("config.toml");
+    let notes = account.join("workspace/notes.md");
+    for kind in [
+        PathKind::StringAllowed,
+        PathKind::ResolvedRead,
+        PathKind::ResolvedWrite,
+    ] {
+        assert!(!policy.path_allowed(kind, &config).await, "{kind:?}");
+    }
+    assert!(policy.is_internal(&config).await);
+    // Only the config file changes answer: a workspace file is still readable.
+    assert!(policy.path_allowed(PathKind::ResolvedRead, &notes).await);
+    assert!(!policy.is_internal(&notes).await);
+}
+
 // -- security disabled (`crate::security::switch`) -----------------
 
 /// With security disabled every gate this policy answers allows: paths resolve

@@ -144,7 +144,7 @@ impl SecurityPolicy {
 
     /// Whether `path`, as requested and lexically normalised, is the account
     /// config file, so a symlinked `config.toml` is refused before resolution.
-    fn requested_path_names_account_config(&self, path: &str) -> bool {
+    pub(super) fn requested_path_names_account_config(&self, path: &str) -> bool {
         let Some(account_dir) = self.workspace_dir.parent() else {
             return false;
         };
@@ -169,7 +169,7 @@ impl SecurityPolicy {
 
     /// Whether `resolved` is the account config file beside `workspace_dir`,
     /// compared lexically and through both canonical forms.
-    async fn is_account_config(&self, resolved: &Path) -> bool {
+    pub(super) async fn is_account_config(&self, resolved: &Path) -> bool {
         let Some(account_dir) = self.workspace_dir.parent() else {
             return false;
         };
@@ -185,6 +185,30 @@ impl SecurityPolicy {
             || tokio::fs::canonicalize(resolved)
                 .await
                 .is_ok_and(|target| target == canonical_config)
+    }
+
+    /// Whether `path` names the account config file, as requested or once
+    /// resolved: the check [`Self::validate_native_path`] applies, for the
+    /// path-check routes.
+    pub(super) async fn names_account_config(&self, path: &Path) -> bool {
+        self.requested_path_names_account_config(&path.to_string_lossy())
+            || self.is_account_config(path).await
+    }
+
+    /// [`Self::names_account_config`] for a synchronous caller.
+    pub(super) fn names_account_config_blocking(&self, path: &Path) -> bool {
+        if self.requested_path_names_account_config(&path.to_string_lossy()) {
+            return true;
+        }
+        let Some(account_dir) = self.workspace_dir.parent() else {
+            return false;
+        };
+        let Ok(dir) = std::fs::canonicalize(account_dir) else {
+            return false;
+        };
+        let canonical_config = dir.join(ACCOUNT_CONFIG_FILE);
+        path == canonical_config
+            || std::fs::canonicalize(path).is_ok_and(|target| target == canonical_config)
     }
 }
 
