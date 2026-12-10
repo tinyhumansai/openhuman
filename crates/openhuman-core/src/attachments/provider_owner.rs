@@ -8,6 +8,40 @@ use tinyagents_harness::multimodal::{
     ResolvedAttachment, ResolvedMedia, TextExtractor,
 };
 
+const UNTYPABLE_IMAGE: &str = "image attachment type cannot be determined";
+
+/// Keep attachment markers inside folded tool-result turns as plain text.
+fn demote_tool_result_markers(messages: &mut [Message]) {
+    use tinyagents_harness::multimodal::markers::{FILE_MARKER_PREFIX, IMAGE_MARKER_PREFIX};
+    for message in messages {
+        let Message::User(user) = message else {
+            continue;
+        };
+        if !matches!(user.content.first(), Some(ContentBlock::Text(text))
+            if super::super::is_tool_results_text(text))
+        {
+            continue;
+        }
+        for block in &mut user.content {
+            if let ContentBlock::Text(text) = block {
+                let files = text.matches(FILE_MARKER_PREFIX).count();
+                let images = text.matches(IMAGE_MARKER_PREFIX).count();
+                if files + images == 0 {
+                    continue;
+                }
+                tracing::debug!(
+                    files,
+                    images,
+                    "[attachments] demote_tool_result_markers: kept tool-result markers as text"
+                );
+                *text = text
+                    .replace(FILE_MARKER_PREFIX, "[FILE :")
+                    .replace(IMAGE_MARKER_PREFIX, "[IMAGE :");
+            }
+        }
+    }
+}
+
 pub(super) fn wrap(
     ctx: &crate::core::runtime::DispatchCtx,
     inner: Arc<dyn ChatModel<()>>,
@@ -32,7 +66,10 @@ pub(super) fn wrap(
     let model = MediaRequestModel::new(
         inner,
         request_config,
-        |_, request| Ok(super::super::take_request_scope(&mut request.metadata)),
+        |_, request| {
+            demote_tool_result_markers(&mut request.messages);
+            Ok(super::super::take_request_scope(&mut request.metadata))
+        },
         host.clone(),
         extractor,
     );
@@ -209,7 +246,7 @@ impl MediaSourceResolver<AttachmentAccessScope> for AttachmentModel {
                         None,
                     )
                 })
-                .ok_or_else(|| "image attachment type cannot be determined".to_string())?;
+                .ok_or_else(|| UNTYPABLE_IMAGE.to_string())?;
         } else if let Some(mime_hint) = metadata.mime_hint.as_deref() {
             // Typed per-block metadata is authoritative for that reference.
             // Marker references pass no hint and retain source detection.
@@ -356,6 +393,7 @@ impl MediaHistoryFallback<AttachmentAccessScope> for AttachmentModel {
         if !error.contains(super::super::SOURCE_MISSING_MARKER)
             && !error.contains("attachments are disabled for this origin")
             && !error.contains("remote attachment fetch is disabled")
+            && !error.contains(UNTYPABLE_IMAGE)
         {
             return None;
         }

@@ -18,6 +18,8 @@ pub(crate) mod legacy;
 pub(crate) mod parts;
 pub(crate) mod provider;
 pub(crate) mod secure_open;
+mod staging;
+pub(crate) use staging::stage;
 
 /// Per-model-call attachment authority copied from the live agent context.
 /// The provider wrapper removes its request carrier before forwarding it.
@@ -339,6 +341,36 @@ fn filename(name: &str) -> String {
     }
 }
 
+/// The MIME type an upload is recorded with. An image type is kept only when
+/// the bytes carry a supported image signature.
+pub(crate) fn stored_mime(mime: &str, bytes: &[u8]) -> String {
+    if !mime.starts_with("image/") {
+        return mime.into();
+    }
+    tinyagents_harness::multimodal::mime::image_mime_from_magic(bytes)
+        .unwrap_or("application/octet-stream")
+        .into()
+}
+
+/// Refuse a turn's attachments when a configured limit is zero or exceeded.
+pub(crate) fn check_counts(config: &Config, images: usize, files: usize) -> anyhow::Result<()> {
+    let (max_images, _) = config.multimodal.effective_limits();
+    let (max_files, _, _) = config.multimodal_files.effective_limits();
+    if images > max_images
+        || files > max_files
+        || (images > 0 && config.multimodal.max_images == 0)
+        || (images + files > 0 && config.multimodal_files.max_files == 0)
+    {
+        anyhow::bail!("attachment count exceeds configured limit");
+    }
+    Ok(())
+}
+
+/// Whether `text` is a folded tool-result turn rather than something a person sent.
+pub(crate) fn is_tool_results_text(text: &str) -> bool {
+    text.starts_with(tinytools_agent::render::TOOL_RESULTS_PREFIX)
+}
+
 async fn save(
     config: &Config,
     thread: &str,
@@ -347,6 +379,7 @@ async fn save(
     bytes: &[u8],
     scope: &AttachmentAccessScope,
 ) -> anyhow::Result<Attachment> {
+    let mime = stored_mime(mime, bytes);
     let root = action_root(config, scope);
     // Validate the complete prospective destination before creating even the
     // workspace root. This checks existing symlink ancestors as well as the
@@ -419,7 +452,7 @@ async fn save(
         } else {
             name.into()
         },
-        mime: mime.into(),
+        mime,
         size_bytes: bytes.len(),
     })
 }
@@ -445,105 +478,6 @@ pub(crate) async fn store_scoped_channel_media(
         ..Default::default()
     };
     save(config, thread, name, mime, bytes, &scope).await
-}
-
-/// Stage every original before scanning or persistence. Failure rejects the
-/// turn rather than silently discarding an accepted upload.
-pub(crate) async fn stage(
-    message: &str,
-    thread: &str,
-    config: &Config,
-    scope: &AttachmentAccessScope,
-) -> anyhow::Result<String> {
-    let (text, images) = markers::parse_image_markers(message);
-    let (_, files) = markers::parse_file_markers(&text);
-    if scope.external_channel && (!images.is_empty() || !files.is_empty()) {
-        anyhow::bail!("local attachment reads are disabled for external channel input");
-    }
-    let (max_images, image_mb) = config.multimodal.effective_limits();
-    let (max_files, file_mb, max_text) = config.multimodal_files.effective_limits();
-    if images.len() > max_images
-        || files.len() > max_files
-        || (config.multimodal_files.max_files == 0 && (!files.is_empty() || !images.is_empty()))
-    {
-        anyhow::bail!("attachment count exceeds configured limit");
-    }
-    let client = fetch_client();
-    let mut out = String::new();
-    let mut rest = message;
-    loop {
-        let next = [("[IMAGE:", true), ("[FILE:", false)]
-            .into_iter()
-            .filter_map(|(prefix, image)| rest.find(prefix).map(|start| (start, prefix, image)))
-            .min_by_key(|(start, _, _)| *start);
-        let Some((start, prefix, image)) = next else {
-            out.push_str(rest);
-            break;
-        };
-        out.push_str(&rest[..start]);
-        let tail = &rest[start + prefix.len()..];
-        let end = tail
-            .find(']')
-            .ok_or_else(|| anyhow::anyhow!("unterminated attachment marker"))?;
-        let source = tail[..end].trim();
-        if source.is_empty() {
-            anyhow::bail!("empty attachment reference");
-        }
-        let max_bytes = if image { image_mb } else { file_mb } * 1024 * 1024;
-        let remote = remote_fetch_allowed(
-            config,
-            if image {
-                config.multimodal.allow_remote_fetch
-            } else {
-                config.multimodal_files.allow_remote_fetch
-            },
-        );
-        let limits = FileLimits {
-            max_files: max_files.max(1),
-            max_file_size_mb: max_bytes / 1024 / 1024,
-            max_extracted_text_chars: max_text,
-            allow_remote_fetch: remote,
-            allowed_mime_types: Vec::new(),
-        };
-        let source = if !source.starts_with("data:")
-            && !source.starts_with("http://")
-            && !source.starts_with("https://")
-        {
-            let local = legacy::migrate_path(config, source, scope)
-                .await?
-                .unwrap_or_else(|| source.into());
-            resolve_path(config, &local, scope)
-                .await?
-                .to_string_lossy()
-                .into_owned()
-        } else {
-            source.to_string()
-        };
-        let resolved = resolve_attachment(
-            &source,
-            &limits,
-            max_bytes,
-            &client,
-            UnknownMimePolicy::Accept,
-        )
-        .await?;
-        if image && !resolved.mime.starts_with("image/") {
-            anyhow::bail!("image attachment does not contain a supported image type");
-        }
-        let attachment = save(
-            config,
-            thread,
-            &resolved.name,
-            &resolved.mime,
-            &resolved.bytes,
-            scope,
-        )
-        .await?;
-        out.push_str(&attachment.marker());
-        rest = &tail[end + 1..];
-    }
-
-    Ok(out)
 }
 
 /// Explicit image forwarding for delegation. A filename mentioned in prose
