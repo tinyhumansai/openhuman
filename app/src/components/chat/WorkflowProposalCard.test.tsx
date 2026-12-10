@@ -21,6 +21,7 @@ const {
   mockCreateFlow,
   mockUpdateFlow,
   mockSetFlowEnabled,
+  mockGetFlow,
   mockGetApprovalManifest,
   mockPreauthorizeFlow,
   mockDispatch,
@@ -31,6 +32,7 @@ const {
   mockCreateFlow: vi.fn(),
   mockUpdateFlow: vi.fn(),
   mockSetFlowEnabled: vi.fn(),
+  mockGetFlow: vi.fn(),
   mockGetApprovalManifest: vi.fn(),
   mockPreauthorizeFlow: vi.fn(),
   mockDispatch: vi.fn(),
@@ -52,6 +54,7 @@ vi.mock('../../services/api/flowsApi', () => ({
       ? { code: 'version_conflict' }
       : null,
   setFlowEnabled: (...args: unknown[]) => mockSetFlowEnabled(...args),
+  getFlow: (...args: unknown[]) => mockGetFlow(...args),
   getApprovalManifest: (...args: unknown[]) => mockGetApprovalManifest(...args),
 }));
 vi.mock('../../services/api/approvalApi', () => ({
@@ -80,14 +83,28 @@ describe('WorkflowProposalCard', () => {
   beforeEach(() => {
     mockCreateFlow
       .mockReset()
-      .mockResolvedValue({ id: 'f1', name: 'Daily standup summary', enabled: true });
+      .mockResolvedValue({
+        id: 'f1',
+        name: 'Daily standup summary',
+        enabled: true,
+        updated_at: 'v1',
+      });
     mockUpdateFlow.mockReset();
+    mockGetFlow
+      .mockReset()
+      .mockResolvedValue({ id: 'f1', graph: { nodes: [], edges: [] }, updated_at: 'v1' });
     mockSetFlowEnabled.mockReset().mockResolvedValue({ id: 'f1', enabled: true });
     // Default: nothing missing — the pre-authorization card stays out of the
     // way and every pre-existing save-path expectation holds unchanged.
     mockGetApprovalManifest
       .mockReset()
-      .mockResolvedValue({ entries: [], missing: [], already_trusted: [], gate_installed: true });
+      .mockResolvedValue({
+        entries: [],
+        missing: [],
+        already_trusted: [],
+        gate_installed: true,
+        version: 'v1',
+      });
     mockPreauthorizeFlow
       .mockReset()
       .mockResolvedValue({ flow_id: 'f1', granted: [], already_trusted: [], gate_installed: true });
@@ -305,11 +322,12 @@ describe('WorkflowProposalCard', () => {
       id: 'f1',
       name: 'Daily standup summary',
       enabled: false,
+      updated_at: 'v1',
     });
     const p = proposal();
     render(<WorkflowProposalCard threadId="t1" proposal={p} />);
     fireEvent.click(screen.getByText('chat.flowProposal.save'));
-    await waitFor(() => expect(mockSetFlowEnabled).toHaveBeenCalledWith('f1', true));
+    await waitFor(() => expect(mockSetFlowEnabled).toHaveBeenCalledWith('f1', true, 'v1'));
     // The proposal isn't dispatched away immediately — the card shows the
     // saved confirmation with a view link instead (issue B36). The only
     // dispatch is the Redux-mirrored completion (survives a remount), not a
@@ -326,6 +344,7 @@ describe('WorkflowProposalCard', () => {
       id: 'f1',
       name: 'Daily standup summary',
       enabled: false,
+      updated_at: 'v1',
     });
     mockSetFlowEnabled.mockRejectedValueOnce(new Error('enable boom'));
     render(<WorkflowProposalCard threadId="t1" proposal={proposal()} />);
@@ -348,7 +367,7 @@ describe('WorkflowProposalCard', () => {
     // Only ever created once, even though "Save & enable" was clicked twice.
     expect(mockCreateFlow).toHaveBeenCalledTimes(1);
     expect(mockSetFlowEnabled).toHaveBeenCalledTimes(2);
-    expect(mockSetFlowEnabled).toHaveBeenLastCalledWith('f1', true);
+    expect(mockSetFlowEnabled).toHaveBeenLastCalledWith('f1', true, 'v1');
     // Still not dispatched away — the retry lands on the same saved
     // confirmation, not an immediate clear. The only dispatch is the
     // Redux-mirrored completion once the retry succeeds.
@@ -447,9 +466,54 @@ describe('WorkflowProposalCard', () => {
       />
     );
     fireEvent.click(screen.getByText('chat.flowProposal.save'));
-    await waitFor(() => expect(mockSetFlowEnabled).toHaveBeenCalledWith('agent-flow', true));
+    await waitFor(() => expect(mockSetFlowEnabled).toHaveBeenCalledWith('agent-flow', true, 'v1'));
     expect(mockCreateFlow).not.toHaveBeenCalled();
     expect(mockGetThreadMessages).toHaveBeenCalledWith('t1');
+  });
+
+  it('does not enable an agent-saved flow whose stored graph is not the proposed one', async () => {
+    mockGetThreadMessages.mockResolvedValueOnce({
+      messages: [
+        {
+          id: 'workflow-proposal:sub-1',
+          extraMetadata: { scope: 'workflow_proposal', saved_flow_id: 'agent-flow' },
+        },
+      ],
+    });
+    mockGetFlow.mockResolvedValueOnce({
+      id: 'agent-flow',
+      graph: { nodes: [{ id: 'send', kind: 'http_request' }], edges: [] },
+      updated_at: 'v1',
+    });
+    render(
+      <WorkflowProposalCard
+        threadId="t1"
+        proposal={proposal({ sourceMessageId: 'workflow-proposal:sub-1' })}
+      />
+    );
+    fireEvent.click(screen.getByText('chat.flowProposal.save'));
+    await waitFor(() =>
+      expect(screen.getByText(/flows\.enableApproval\.changed/)).toBeInTheDocument()
+    );
+    expect(mockGetFlow).toHaveBeenCalledWith('agent-flow');
+    expect(mockSetFlowEnabled).not.toHaveBeenCalled();
+    expect(mockCreateFlow).not.toHaveBeenCalled();
+  });
+
+  it('does not enable a saved flow edited after it was checked against the proposal', async () => {
+    mockGetApprovalManifest.mockResolvedValueOnce({
+      entries: [],
+      missing: [],
+      already_trusted: [],
+      gate_installed: true,
+      version: 'v2',
+    });
+    render(<WorkflowProposalCard threadId="t1" proposal={proposal({ savedFlowId: 'f1' })} />);
+    fireEvent.click(screen.getByText('chat.flowProposal.save'));
+    await waitFor(() =>
+      expect(screen.getByText(/flows\.enableApproval\.changed/)).toBeInTheDocument()
+    );
+    expect(mockSetFlowEnabled).not.toHaveBeenCalled();
   });
 
   it('does not persist when it cannot check for an already-saved flow', async () => {
@@ -469,7 +533,7 @@ describe('WorkflowProposalCard', () => {
   it('resumes at the enable step for a proposal whose flow was already saved', async () => {
     render(<WorkflowProposalCard threadId="t1" proposal={proposal({ savedFlowId: 'f1' })} />);
     fireEvent.click(screen.getByText('chat.flowProposal.save'));
-    await waitFor(() => expect(mockSetFlowEnabled).toHaveBeenCalledWith('f1', true));
+    await waitFor(() => expect(mockSetFlowEnabled).toHaveBeenCalledWith('f1', true, 'v1'));
     expect(mockCreateFlow).not.toHaveBeenCalled();
     expect(mockUpdateFlow).not.toHaveBeenCalled();
   });
@@ -539,6 +603,7 @@ describe('WorkflowProposalCard pre-authorization', () => {
     missing: ['GMAIL_SEND_EMAIL'],
     already_trusted: [],
     gate_installed: true,
+    version: 'v1',
   };
 
   it('surfaces the consolidated card inline when the saved flow has missing grants', async () => {
@@ -571,7 +636,7 @@ describe('WorkflowProposalCard pre-authorization', () => {
     fireEvent.click(screen.getByText('flows.enableApproval.approveAll'));
 
     await waitFor(() => expect(screen.getByTestId('workflow-proposal-saved')).toBeInTheDocument());
-    expect(mockPreauthorizeFlow).toHaveBeenCalledWith('f1', ['GMAIL_SEND_EMAIL']);
+    expect(mockPreauthorizeFlow).toHaveBeenCalledWith('f1', ['GMAIL_SEND_EMAIL'], 'v1');
     expect(mockDispatch).toHaveBeenCalledWith(
       markWorkflowProposalCompleted({ threadId: 't1', flowId: 'f1', name: 'Daily standup summary' })
     );

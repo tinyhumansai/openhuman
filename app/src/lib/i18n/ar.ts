@@ -2278,6 +2278,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'التفعيل على أي حال',
   'flows.enableApproval.granting': 'جارٍ الموافقة…',
   'flows.enableApproval.error': 'تعذر حفظ الموافقات. يرجى المحاولة مرة أخرى.',
+  'flows.enableApproval.changed':
+    'تغيّر سير العمل هذا بعد مراجعتك له، لذا لم تتم الموافقة على أي شيء ولم يتم تشغيله. راجعه مرة أخرى.',
+  'flows.enableApproval.changedAfterApproval':
+    'تغيّر سير العمل هذا بعد حفظ موافقاتك، لذا لم يتم تشغيله. راجعه مرة أخرى.',
+  'flows.enableApproval.changedAfterSave':
+    'قام شخص آخر بتغيير سير العمل هذا بعد حفظك له. حمّل الإصدار الحالي لمراجعته.',
   'flows.enableApproval.blockedHint': 'محظور بموجب إعدادات وصول الوكيل لديك.',
   'flows.enableApproval.dynamicHint': 'يُحدد أثناء تشغيل سير العمل، وسيطلب إذنك عند الحاجة.',
   'flows.enableApproval.agentHint': 'قد تطلب خطوة الذكاء الاصطناعي هذه إذنًا منفصلًا لإجراءاتها.',

@@ -103,7 +103,7 @@ const PAYLOAD_ENVELOPE_KEYS = new Set(['json', 'raw', 'text']);
  * to prove a sibling envelope field (`raw`/`text`) is actually a duplicate of
  * the selected value before we discard it — see {@link unwrapPayloadEnvelope}.
  */
-function deepEqual(a: unknown, b: unknown): boolean {
+export function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (Array.isArray(a) || Array.isArray(b)) {
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;

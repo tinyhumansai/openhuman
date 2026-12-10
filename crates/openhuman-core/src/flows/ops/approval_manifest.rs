@@ -76,7 +76,10 @@ pub(crate) async fn approval_manifest_json(
 
 /// RPC: the approval manifest for a saved flow (by `id`) or a candidate
 /// `graph`, joined against the flow's existing `flow_tool_trust` grants so
-/// the save+enable card can ask only for what's missing.
+/// the save+enable card can ask only for what's missing. For a saved flow,
+/// `version` is the `updated_at` of the revision the manifest was computed
+/// from; granting or enabling from the card passes it back as
+/// `expected_version` so a later edit is never approved unseen.
 ///
 /// With the approval gate uninstalled (`OPENHUMAN_APPROVAL_GATE=0`) nothing
 /// ever parks and nothing was ever granted, so `missing` and `already_trusted`
@@ -89,7 +92,7 @@ pub async fn flows_approval_manifest(
     graph_json: Option<Value>,
 ) -> Result<Outcome<Value>, String> {
     tracing::debug!(target: "flows", id = ?id, has_graph = graph_json.is_some(), "[flows] flows_approval_manifest: entry");
-    let (graph, flow_id) = match (id, graph_json) {
+    let (graph, flow_id, version) = match (id, graph_json) {
         (Some(id), _) => {
             let flow = store::get_flow(config, id)
                 .map_err(|e| e.to_string())?
@@ -98,9 +101,10 @@ pub async fn flows_approval_manifest(
             (
                 serde_json::to_value(flow.graph).map_err(|e| e.to_string())?,
                 Some(id.to_string()),
+                Some(flow.updated_at),
             )
         }
-        (None, Some(graph_json)) => (graph_json, None),
+        (None, Some(graph_json)) => (graph_json, None, None),
         (None, None) => return Err("provide 'id' or 'graph'".to_string()),
     };
 
@@ -140,13 +144,14 @@ pub async fn flows_approval_manifest(
         if entries.len() == 1 { "y" } else { "ies" },
         missing.len()
     );
-    tracing::debug!(target: "flows", entries = entries.len(), missing = missing.len(), gate_installed, "[flows] flows_approval_manifest: exit");
+    tracing::debug!(target: "flows", entries = entries.len(), missing = missing.len(), gate_installed, version = ?version, "[flows] flows_approval_manifest: exit");
     Ok(Outcome::single_log(
         json!({
             "entries": entries,
             "missing": missing,
             "already_trusted": already_trusted,
             "gate_installed": gate_installed,
+            "version": version,
         }),
         log,
     ))

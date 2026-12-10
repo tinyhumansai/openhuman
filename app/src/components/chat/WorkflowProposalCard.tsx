@@ -2,11 +2,17 @@ import debug from 'debug';
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { useFlowPreauthorization } from '../../hooks/useFlowPreauthorization';
+import { FlowChangedError, useFlowPreauthorization } from '../../hooks/useFlowPreauthorization';
 import { FLOW_CANVAS_DRAFT_ROUTE, type FlowCanvasDraftState } from '../../lib/flows/canvasDraft';
+import { sameWorkflowGraph } from '../../lib/flows/graphDiff';
 import type { WorkflowGraph } from '../../lib/flows/types';
 import { useT } from '../../lib/i18n/I18nContext';
-import { createFlow, parseFlowVersionConflict, updateFlow } from '../../services/api/flowsApi';
+import {
+  createFlow,
+  getFlow,
+  parseFlowVersionConflict,
+  updateFlow,
+} from '../../services/api/flowsApi';
 import { threadApi } from '../../services/api/threadApi';
 import {
   clearWorkflowProposalForThread,
@@ -332,6 +338,7 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
       return;
     }
     try {
+      let reviewedVersion: string;
       if (!flowId) {
         // A proposal that revises a saved flow (`flow_id` on its payload) is
         // written onto that flow; only a brand-new proposal creates one.
@@ -350,11 +357,12 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
         // second click (e.g. while the pre-authorization card below is open),
         // a remount or a reload can never persist the flow again.
         markSaved(flow.id);
+        reviewedVersion = flow.updated_at;
         if (flow.enabled) {
           // Already live — surface the pre-authorization card when grants
           // are missing; otherwise this is the terminal success state.
           log('save: flow persisted enabled id=%s — running pre-auth check', flow.id);
-          const cardShown = await preauth.checkAfterSave(flow.id, true);
+          const cardShown = await preauth.checkAfterSave(flow.id, true, reviewedVersion);
           setSaving(false);
           if (!cardShown) {
             markSourceMessageConsumed();
@@ -367,12 +375,23 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
         // is the user's own explicit "Save & enable" — not the copilot's
         // silent autosave Rule 1 guards against — so arm it now.
         log('save: flow persisted disabled (Rule 1) — arming explicitly id=%s', flow.id);
+      } else {
+        // Enable only the graph this card shows: the recorded flow may have
+        // been saved by the agent, or edited since.
+        const stored = await getFlow(flowId);
+        if (!sameWorkflowGraph(stored.graph, proposal.graph)) {
+          log('save: stored flow %s is not the proposed graph — not enabling', flowId);
+          setErrorMsg(t('flows.enableApproval.changed'));
+          setSaving(false);
+          return;
+        }
+        reviewedVersion = stored.updated_at;
       }
       // Enable through the pre-authorization check: enables directly when no
       // grants are missing, otherwise the card renders below and the enable
       // waits for "Approve all" (settled via the hook's onSettled above).
       log('save: routing enable through pre-authorization check id=%s', flowId);
-      const enabledNow = await preauth.beginEnable(flowId);
+      const enabledNow = await preauth.beginEnable(flowId, reviewedVersion);
       log('save: beginEnable settled id=%s enabledNow=%s', flowId, enabledNow);
       setSaving(false);
       if (enabledNow) {
@@ -382,12 +401,16 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
       }
     } catch (e) {
       log('save failed (createFlow/updateFlow/enable): %o', e);
+      const changedSinceReview =
+        e instanceof FlowChangedError || (flowPersisted && parseFlowVersionConflict(e) !== null);
       setErrorMsg(
-        flowPersisted
-          ? t('chat.flowProposal.enableError')
-          : parseFlowVersionConflict(e)
-            ? t('chat.flowProposal.versionConflict')
-            : t('chat.flowProposal.error')
+        changedSinceReview
+          ? t('flows.enableApproval.changed')
+          : flowPersisted
+            ? t('chat.flowProposal.enableError')
+            : parseFlowVersionConflict(e)
+              ? t('chat.flowProposal.versionConflict')
+              : t('chat.flowProposal.error')
       );
       setSaving(false);
     }
@@ -518,7 +541,7 @@ const WorkflowProposalCard: React.FC<Props> = ({ threadId, proposal, onSaved }) 
               <FlowPreauthorizationCard
                 entries={preauth.pending.manifest.entries}
                 busy={preauth.busy}
-                errorMsg={preauth.errorKey ? t('flows.enableApproval.error') : null}
+                errorMsg={preauth.errorKey ? t(preauth.errorKey) : null}
                 onApproveAll={() => void preauth.approveAll()}
                 onDeny={() => void preauth.deny()}
               />

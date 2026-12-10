@@ -2325,6 +2325,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'फिर भी चालू करें',
   'flows.enableApproval.granting': 'स्वीकृत किया जा रहा है…',
   'flows.enableApproval.error': 'स्वीकृतियाँ सहेजी नहीं जा सकीं। कृपया फिर से प्रयास करें।',
+  'flows.enableApproval.changed':
+    'आपकी समीक्षा के बाद यह वर्कफ़्लो बदल गया, इसलिए कुछ भी स्वीकृत या चालू नहीं किया गया। इसकी फिर से समीक्षा करें।',
+  'flows.enableApproval.changedAfterApproval':
+    'आपकी स्वीकृतियाँ सहेजे जाने के बाद यह वर्कफ़्लो बदल गया, इसलिए इसे चालू नहीं किया गया। इसकी फिर से समीक्षा करें।',
+  'flows.enableApproval.changedAfterSave':
+    'आपके सहेजने के बाद किसी और ने यह वर्कफ़्लो बदल दिया है। इसकी समीक्षा के लिए वर्तमान संस्करण लोड करें।',
   'flows.enableApproval.blockedHint': 'आपकी एजेंट पहुँच सेटिंग्स द्वारा अवरुद्ध।',
   'flows.enableApproval.dynamicHint': 'वर्कफ़्लो चलते समय तय होता है; ज़रूरत पड़ने पर आपसे पूछेगा।',
   'flows.enableApproval.agentHint': 'यह AI चरण अपने कार्यों के लिए अलग से अनुमति माँग सकता है।',

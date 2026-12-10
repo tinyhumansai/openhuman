@@ -5,6 +5,7 @@ import { preauthorizeFlow } from '../services/api/approvalApi';
 import {
   type ApprovalManifest,
   getApprovalManifest,
+  parseFlowVersionConflict,
   setFlowEnabled,
 } from '../services/api/flowsApi';
 
@@ -25,6 +26,18 @@ export interface FlowPreauthorizationPending {
   enableOnApprove: boolean;
 }
 
+/** The flow is no longer the revision the user reviewed. */
+export class FlowChangedError extends Error {
+  constructor(flowId: string) {
+    super(`flow ${flowId} changed since it was reviewed`);
+    this.name = 'FlowChangedError';
+  }
+}
+
+const CHANGED_KEY = 'flows.enableApproval.changed';
+const CHANGED_AFTER_GRANT_KEY = 'flows.enableApproval.changedAfterApproval';
+const ERROR_KEY = 'flows.enableApproval.error';
+
 export type FlowPreauthorizationOutcome =
   /** Nothing to ask — the flow proceeded without the card. */
   | 'no-card'
@@ -37,14 +50,18 @@ export type FlowPreauthorizationOutcome =
  * Orchestrates the consolidated flow pre-authorization card ("Approve all" /
  * "Deny") shown when a flow is saved and enabled:
  *
- * - `beginEnable(flowId)` — the enable path (list-row toggle, "Save & enable").
- *   Fetches the approval manifest; enables directly when nothing is missing,
- *   otherwise surfaces the card and defers the enable to "Approve all".
- * - `checkAfterSave(flowId, isEnabled)` — the canvas save path, where the flow
- *   may already be enabled. Surfaces the card only when grants are missing;
+ * - `beginEnable(flowId, reviewedVersion?)` — the enable path (list-row
+ *   toggle, "Save & enable"). Fetches the approval manifest; enables directly
+ *   when nothing is missing, otherwise surfaces the card and defers the enable
+ *   to "Approve all". With `reviewedVersion`, a manifest for any other
+ *   revision throws {@link FlowChangedError} instead of enabling it.
+ * - `checkAfterSave(flowId, isEnabled, reviewedVersion?)` — the canvas save
+ *   path, where the flow may already be enabled. Surfaces the card only when grants are missing;
  *   "Deny" then turns the flow off ("saved but not live").
  * - `approveAll()` / `deny()` — resolve the pending card. Approve batches the
- *   grants via `openhuman.approval_preauthorize_flow`, then enables. Deny
+ *   grants via `openhuman.approval_preauthorize_flow`, then enables, both
+ *   bound to the manifest's `version`: when the flow changed after the card
+ *   was shown, nothing is granted or enabled and the card reports it. Deny
  *   ensures the flow is disabled.
  *
  * Fail-open on manifest errors: a broken manifest RPC must never make a flow
@@ -60,16 +77,21 @@ export function useFlowPreauthorization(opts?: {
   const onSettled = opts?.onSettled;
 
   const beginEnable = useCallback(
-    async (flowId: string): Promise<boolean> => {
-      log('beginEnable: id=%s', flowId);
+    async (flowId: string, reviewedVersion?: string): Promise<boolean> => {
+      log('beginEnable: id=%s pinned=%s', flowId, reviewedVersion !== undefined);
       let manifest: ApprovalManifest | null = null;
       try {
         manifest = await getApprovalManifest({ id: flowId });
       } catch (err) {
         log('beginEnable: manifest fetch failed, enabling without card: %o', err);
       }
+      if (manifest && reviewedVersion !== undefined && manifest.version !== reviewedVersion) {
+        log('beginEnable: id=%s manifest is for a later revision — not enabling', flowId);
+        throw new FlowChangedError(flowId);
+      }
+      const version = manifest?.version ?? reviewedVersion;
       if (!manifest || !manifest.gate_installed || !needsCard(manifest)) {
-        await setFlowEnabled(flowId, true);
+        await setFlowEnabled(flowId, true, version);
         log('beginEnable: enabled without card (missing=%d)', manifest?.missing.length ?? -1);
         onSettled?.('no-card', flowId);
         return true;
@@ -87,7 +109,7 @@ export function useFlowPreauthorization(opts?: {
   );
 
   const checkAfterSave = useCallback(
-    async (flowId: string, isEnabled: boolean): Promise<boolean> => {
+    async (flowId: string, isEnabled: boolean, reviewedVersion?: string): Promise<boolean> => {
       log('checkAfterSave: id=%s enabled=%s', flowId, isEnabled);
       if (!isEnabled) return false;
       let manifest: ApprovalManifest;
@@ -96,6 +118,10 @@ export function useFlowPreauthorization(opts?: {
       } catch (err) {
         log('checkAfterSave: manifest fetch failed — skipping card: %o', err);
         return false;
+      }
+      if (reviewedVersion !== undefined && manifest.version !== reviewedVersion) {
+        log('checkAfterSave: id=%s manifest is for a later revision', flowId);
+        throw new FlowChangedError(flowId);
       }
       if (!manifest.gate_installed || !needsCard(manifest)) {
         onSettled?.('no-card', flowId);
@@ -118,29 +144,37 @@ export function useFlowPreauthorization(opts?: {
     if (!pending || busy) return;
     setBusy(true);
     setErrorKey(null);
+    let granted = false;
     try {
       // A blocked-only card has nothing to grant — skip the RPC and just
       // proceed to the enable ("Enable anyway"): the tier gate keeps
       // blocking at runtime, the card's job was the save-time warning.
+      const { version } = pending.manifest;
       if (pending.manifest.missing.length > 0) {
-        const result = await preauthorizeFlow(pending.flowId, pending.manifest.missing);
+        const result = await preauthorizeFlow(pending.flowId, pending.manifest.missing, version);
         log(
           'approveAll: id=%s granted=%d already=%d',
           pending.flowId,
           result.granted.length,
           result.already_trusted.length
         );
+        granted = true;
       } else {
         log('approveAll: id=%s nothing approvable (blocked-only card)', pending.flowId);
       }
       if (pending.enableOnApprove) {
-        await setFlowEnabled(pending.flowId, true);
+        await setFlowEnabled(pending.flowId, true, version ?? undefined);
       }
       setPending(null);
       onSettled?.('approved', pending.flowId);
     } catch (err) {
-      log('approveAll failed: id=%s err=%o', pending.flowId, err);
-      setErrorKey('flows.enableApproval.error');
+      const changed = parseFlowVersionConflict(err) !== null;
+      if (changed) {
+        log('approveAll failed: id=%s changed=true', pending.flowId);
+      } else {
+        log('approveAll failed: id=%s err=%o', pending.flowId, err);
+      }
+      setErrorKey(changed ? (granted ? CHANGED_AFTER_GRANT_KEY : CHANGED_KEY) : ERROR_KEY);
     } finally {
       setBusy(false);
     }
@@ -159,7 +193,7 @@ export function useFlowPreauthorization(opts?: {
       onSettled?.('denied', pending.flowId);
     } catch (err) {
       log('deny failed: id=%s err=%o', pending.flowId, err);
-      setErrorKey('flows.enableApproval.error');
+      setErrorKey(ERROR_KEY);
     } finally {
       setBusy(false);
     }

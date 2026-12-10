@@ -192,11 +192,19 @@ describe('preauthorizeFlow', () => {
       logs: ['granted'],
     });
 
-    const result = await preauthorizeFlow('flow-1', ['flows_http_request', 'GMAIL_SEND_EMAIL']);
+    const result = await preauthorizeFlow(
+      'flow-1',
+      ['flows_http_request', 'GMAIL_SEND_EMAIL'],
+      'v1'
+    );
 
     expect(mockCallCoreRpc).toHaveBeenCalledWith({
       method: 'openhuman.approval_preauthorize_flow',
-      params: { flow_id: 'flow-1', tool_names: ['flows_http_request', 'GMAIL_SEND_EMAIL'] },
+      params: {
+        flow_id: 'flow-1',
+        tool_names: ['flows_http_request', 'GMAIL_SEND_EMAIL'],
+        expected_version: 'v1',
+      },
     });
     expect(result.granted).toEqual(['flows_http_request']);
     expect(result.already_trusted).toEqual(['GMAIL_SEND_EMAIL']);
@@ -206,8 +214,12 @@ describe('preauthorizeFlow', () => {
   it('defaults sparse payloads instead of throwing (gate-absent core)', async () => {
     mockCallCoreRpc.mockResolvedValue({ result: null, logs: [] });
 
-    const result = await preauthorizeFlow('flow-1', ['x']);
+    const result = await preauthorizeFlow('flow-1', ['x'], null);
 
+    expect(mockCallCoreRpc).toHaveBeenCalledWith({
+      method: 'openhuman.approval_preauthorize_flow',
+      params: { flow_id: 'flow-1', tool_names: ['x'] },
+    });
     expect(result).toEqual({
       flow_id: 'flow-1',
       granted: [],
@@ -219,6 +231,6 @@ describe('preauthorizeFlow', () => {
   it('propagates rejection from callCoreRpc', async () => {
     mockCallCoreRpc.mockRejectedValueOnce(new Error('rpc down'));
 
-    await expect(preauthorizeFlow('flow-1', ['x'])).rejects.toThrow('rpc down');
+    await expect(preauthorizeFlow('flow-1', ['x'], null)).rejects.toThrow('rpc down');
   });
 });

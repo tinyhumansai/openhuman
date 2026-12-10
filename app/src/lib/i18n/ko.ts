@@ -2300,6 +2300,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': '그래도 켜기',
   'flows.enableApproval.granting': '승인하는 중…',
   'flows.enableApproval.error': '승인을 저장하지 못했습니다. 다시 시도해 주세요.',
+  'flows.enableApproval.changed':
+    '검토 후 이 워크플로가 변경되어 아무것도 승인되거나 켜지지 않았습니다. 다시 검토하세요.',
+  'flows.enableApproval.changedAfterApproval':
+    '승인이 저장된 후 이 워크플로가 변경되어 켜지지 않았습니다. 다시 검토하세요.',
+  'flows.enableApproval.changedAfterSave':
+    '저장한 후 다른 사람이 이 워크플로를 변경했습니다. 검토하려면 현재 버전을 불러오세요.',
   'flows.enableApproval.blockedHint': '에이전트 접근 설정에 의해 차단되었습니다.',
   'flows.enableApproval.dynamicHint': '워크플로 실행 중에 결정되며, 필요하면 다시 묻습니다.',
   'flows.enableApproval.agentHint':
