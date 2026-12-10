@@ -128,9 +128,11 @@ pub(super) async fn reload_config_or(
 
 /// Point every process-global store at `config`'s workspace after a
 /// credential change: cron seeds (including memory's cron jobs), the core
-/// context, conversation persistence, and the process-global cost tracker. Returns log lines for
-/// the RPC outcome.
-pub(super) fn rebind_after_credential_change(
+/// context, the security policy, the approval gate, conversation persistence,
+/// the process-global cost tracker and the workspace hooks. Returns log lines
+/// for the RPC outcome.
+pub(super) async fn rebind_after_credential_change(
+    ctx: &DispatchCtx,
     config: &Config,
     _reason: &str,
 ) -> Result<Vec<String>, String> {
@@ -158,6 +160,10 @@ pub(super) fn rebind_after_credential_change(
     // autonomy settings, not the ones the previous profile booted with.
     crate::security::live_policy::install_from_config(config);
     logs.push("security policy loaded from the active profile".to_string());
+    if let Some(gate) = crate::security::approval::ApprovalGate::try_global() {
+        gate.rebind(config);
+        logs.push("approval gate bound to active workspace".to_string());
+    }
     if let Err(error) = crate::cron::system_jobs::ensure_memory_jobs(config) {
         logs.push(format!("memory cron jobs not seeded: {error}"));
     }
@@ -169,5 +175,7 @@ pub(super) fn rebind_after_credential_change(
     logs.push("conversation persistence bound to active workspace".to_string());
     crate::platform::cost::rebind_global(config.cost.clone(), &config.workspace_dir);
     logs.push("cost tracker bound to active workspace".to_string());
+    crate::hooks::init(ctx, config).await;
+    logs.push("hooks loaded from the active profile".to_string());
     Ok(logs)
 }

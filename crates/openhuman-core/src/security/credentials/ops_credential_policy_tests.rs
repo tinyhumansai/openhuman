@@ -61,3 +61,25 @@ async fn signing_in_and_out_loads_each_profiles_security_policy() {
         .unwrap();
     fixture::assert_process_policy_is(&pre_login, "after sign-out");
 }
+
+#[tokio::test]
+async fn signing_in_moves_the_approval_gate_to_the_users_workspace() {
+    use crate::credentials::test_support as fixture;
+    let _inference = crate::inference::inference_test_guard_async().await;
+    let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
+    let _policy = fixture::ProcessPolicyReset::new();
+    let tmp = TempDir::new().unwrap();
+    let _home = EnvVarGuard::set("HOME", tmp.path());
+    let _env = EnvVarGuard::unset_many(&["OPENHUMAN_STORAGE_URL", "OPENHUMAN_WORKSPACE"]);
+    fixture::seed_plain_profile_configs(tmp.path(), &["user-42"]);
+    let pre_login = crate::config::load_config_with_timeout().await.unwrap();
+    let gate = fixture::ApprovalGateOn::new(&pre_login);
+
+    let user_scoped = sign_in_as(&pre_login, "user-42").await;
+
+    assert_ne!(user_scoped.workspace_dir, pre_login.workspace_dir);
+    assert_eq!(
+        gate.gate.config_snapshot().workspace_dir,
+        user_scoped.workspace_dir
+    );
+}

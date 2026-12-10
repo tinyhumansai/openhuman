@@ -140,3 +140,102 @@ async fn refreshing_the_same_credential_keeps_the_security_policy() {
         "a same-user refresh must not rebuild the process policy"
     );
 }
+
+// Approvals, "Always allow" grants and their history follow the signed-in profile.
+#[tokio::test]
+async fn signing_in_moves_the_approval_gate_to_the_users_workspace() {
+    let _inference = crate::inference::inference_test_guard_async().await;
+    let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
+    let _policy = crate::credentials::test_support::ProcessPolicyReset::new();
+    let tmp = TempDir::new().unwrap();
+    let _home = EnvVarGuard::set("HOME", tmp.path());
+    let _env = EnvVarGuard::unset_many(&["OPENHUMAN_STORAGE_URL", "OPENHUMAN_WORKSPACE"]);
+    let pre_login = seed_restricted_user(tmp.path(), "user-42").await;
+    let gate = crate::credentials::test_support::ApprovalGateOn::new(&pre_login);
+
+    let user_scoped = sign_in_with_boot_policy(&pre_login, "user-42").await;
+
+    assert_eq!(
+        gate.gate.config_snapshot().workspace_dir,
+        user_scoped.workspace_dir
+    );
+}
+
+#[tokio::test]
+async fn signing_out_moves_the_approval_gate_back_to_the_pre_login_workspace() {
+    let _inference = crate::inference::inference_test_guard_async().await;
+    let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
+    let _policy = crate::credentials::test_support::ProcessPolicyReset::new();
+    let tmp = TempDir::new().unwrap();
+    let _home = EnvVarGuard::set("HOME", tmp.path());
+    let _env = EnvVarGuard::unset_many(&["OPENHUMAN_STORAGE_URL", "OPENHUMAN_WORKSPACE"]);
+    let pre_login = seed_restricted_user(tmp.path(), "user-42").await;
+    let gate = crate::credentials::test_support::ApprovalGateOn::new(&pre_login);
+    let user_scoped = sign_in_with_boot_policy(&pre_login, "user-42").await;
+
+    clear_session(&DispatchCtx::process_default(), &user_scoped)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        gate.gate.config_snapshot().workspace_dir,
+        pre_login.workspace_dir
+    );
+}
+
+// A profile's workspace hooks run while that profile is active, and only then.
+#[tokio::test]
+async fn signing_in_loads_the_users_workspace_hooks() {
+    let _inference = crate::inference::inference_test_guard_async().await;
+    let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
+    let _policy = crate::credentials::test_support::ProcessPolicyReset::new();
+    let tmp = TempDir::new().unwrap();
+    let _home = EnvVarGuard::set("HOME", tmp.path());
+    let _env = EnvVarGuard::unset_many(&["OPENHUMAN_STORAGE_URL", "OPENHUMAN_WORKSPACE"]);
+    let pre_login = seed_restricted_user(tmp.path(), "user-42").await;
+    let hooks = crate::credentials::test_support::seed_workspace_hooks(tmp.path(), "user-42");
+    crate::hooks::init(&DispatchCtx::process_default(), &pre_login).await;
+    assert!(!crate::hooks::host::production_snapshot()
+        .await
+        .sources
+        .contains(&hooks));
+
+    let user_scoped = sign_in_with_boot_policy(&pre_login, "user-42").await;
+
+    assert_eq!(hooks, user_scoped.workspace_dir.join("hooks.json"));
+    let loaded = crate::hooks::host::production_snapshot().await;
+    assert!(loaded.sources.contains(&hooks), "{:?}", loaded.sources);
+    assert_eq!(
+        loaded
+            .for_event(tinyagents_hooks::command::HookEvent::BeforeSubmitPrompt)
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn signing_out_drops_the_previous_users_workspace_hooks() {
+    let _inference = crate::inference::inference_test_guard_async().await;
+    let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
+    let _policy = crate::credentials::test_support::ProcessPolicyReset::new();
+    let tmp = TempDir::new().unwrap();
+    let _home = EnvVarGuard::set("HOME", tmp.path());
+    let _env = EnvVarGuard::unset_many(&["OPENHUMAN_STORAGE_URL", "OPENHUMAN_WORKSPACE"]);
+    let pre_login = seed_restricted_user(tmp.path(), "user-42").await;
+    let hooks = crate::credentials::test_support::seed_workspace_hooks(tmp.path(), "user-42");
+    crate::hooks::init(&DispatchCtx::process_default(), &pre_login).await;
+    let user_scoped = sign_in_with_boot_policy(&pre_login, "user-42").await;
+    assert!(crate::hooks::host::production_snapshot()
+        .await
+        .sources
+        .contains(&hooks));
+
+    clear_session(&DispatchCtx::process_default(), &user_scoped)
+        .await
+        .unwrap();
+
+    assert!(!crate::hooks::host::production_snapshot()
+        .await
+        .sources
+        .contains(&hooks));
+}
