@@ -261,9 +261,21 @@ case "$ARCH" in
   *) echo "Unsupported arch: $ARCH"; exit 1 ;;
 esac
 VERSION=<version>   # the release you want, from the Releases page
-curl -fsSL "https://github.com/tinyhumansai/openhuman/releases/download/v${VERSION}/openhuman-core-${VERSION}-${TARGET}.tar.gz" \
-  | tar -xz -C /usr/local/bin
-openhuman-core --version
+URL="https://github.com/tinyhumansai/openhuman/releases/download/v${VERSION}/openhuman-core-${VERSION}-${TARGET}.tar.gz"
+(
+  BIN=/usr/local/bin
+  # `set -e` is off in a subshell followed by `&&`, so each step checks itself.
+  STAGE="$(mktemp -d)" || exit 1
+  # Unpack beside the live files, in a directory only this run uses.
+  NEW="$(mktemp -d "$BIN/.openhuman-core.XXXXXX")" || { rm -rf "$STAGE"; exit 1; }
+  trap 'rm -rf "$STAGE" "$NEW"' EXIT
+  curl -fsSL -o "$STAGE/core.tar.gz" "$URL" || exit 1
+  tar --no-same-owner -xzf "$STAGE/core.tar.gz" -C "$NEW" || exit 1
+  [ -x "$NEW/openhuman-core" ] || { echo "archive has no openhuman-core" >&2; exit 1; }
+  # Modules left by an older release are dropped; newer ones come from the archive.
+  rm -rf "$BIN/bundled-modules" || exit 1
+  for f in "$NEW"/*; do n="${f##*/}"; [ ! -d "$f" ] || rm -rf "$BIN/$n" || exit 1; mv "$f" "$BIN/$n" || exit 1; done
+) && openhuman-core --version
 ```
 
 Then run `openhuman-core serve` under your service manager of choice

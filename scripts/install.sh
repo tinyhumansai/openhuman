@@ -177,7 +177,7 @@ resolve_asset_url() {
   local json_path="$1" os="$2" arch="$3"
   local key="${os}-${arch}"
   local url
-  url=$(python3 - "$json_path" "$key" <<'PY'
+  url=$(python3 -I - "$json_path" "$key" <<'PY'
 import json, sys
 path, key = sys.argv[1], sys.argv[2]
 try:
@@ -237,7 +237,7 @@ linux_package_preference() {
 
 resolve_release_asset_metadata() {
   local json_path="$1" os_name="$2" arch="$3" linux_asset_kind="${4:-appimage}"
-  python3 - "$json_path" "$os_name" "$arch" "$linux_asset_kind" <<'PY'
+  python3 -I - "$json_path" "$os_name" "$arch" "$linux_asset_kind" <<'PY'
 import json, re, sys
 path, os_name, arch, linux_asset_kind = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 with open(path, "r", encoding="utf-8") as f:
@@ -356,7 +356,7 @@ resolve_from_latest_json() {
     local rc=$?
     if [[ $rc -eq 3 ]]; then
       log_warn "Platform ${OS}-${ARCH} not found in latest.json. Resolved URL will be empty — check if a Linux build has been published."
-      log_warn "$(cat "${LATEST_JSON_PATH}" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("Available platforms: " + ", ".join(sorted(d.get("platforms",{}).keys())))' 2>/dev/null || true)"
+      log_warn "$(cat "${LATEST_JSON_PATH}" | python3 -I -c 'import json,sys; d=json.load(sys.stdin); print("Available platforms: " + ", ".join(sorted(d.get("platforms",{}).keys())))' 2>/dev/null || true)"
     else
       log_warn "Failed to parse latest.json (exit $rc)."
     fi
@@ -367,7 +367,7 @@ resolve_from_latest_json() {
   ASSET_NAME="$(basename "${ASSET_URL}")"
 
   # Extract version from latest.json
-  LATEST_VERSION="$(python3 -c "
+  LATEST_VERSION="$(python3 -I -c "
 import json, sys
 with open('${LATEST_JSON_PATH}') as f: d = json.load(f)
 print(d.get('version', ''))
@@ -423,7 +423,7 @@ resolve_release_digest() {
     return 0
   fi
   local digest
-  digest="$(python3 - "${RELEASE_JSON_PATH}" "${ASSET_NAME}" <<'PY'
+  digest="$(python3 -I - "${RELEASE_JSON_PATH}" "${ASSET_NAME}" <<'PY'
 import json, sys
 path, name = sys.argv[1], sys.argv[2]
 with open(path, "r", encoding="utf-8") as f:
