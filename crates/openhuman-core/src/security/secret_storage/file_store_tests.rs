@@ -4,8 +4,9 @@ use std::collections::VecDeque;
 use std::path::Path;
 
 use super::{
-    fingerprint, lock_for_write, lock_path_for, quarantine_corrupt, reserve_temp_file,
-    temp_path_for, write_atomic,
+    fingerprint, format_quarantine_failed_error_message, format_quarantined_error_message,
+    lock_for_write, lock_path_for, quarantine_corrupt, reserve_temp_file, temp_path_for,
+    write_atomic,
 };
 
 #[test]
