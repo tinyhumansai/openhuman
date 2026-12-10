@@ -39,13 +39,7 @@ pub(super) async fn run_agent_job_for_run(
     let name = job.name.clone().unwrap_or_else(|| "cron-job".to_string());
     let prefixed_prompt = build_run_prompt(ctx, config, job, &name).await;
 
-    // Apply per-job model override onto a cloned Config, so the Agent
-    // sees it through the normal `default_model` path without mutating
-    // the caller's config.
-    let mut effective = config.clone();
-    if let Some(model) = job.model.clone() {
-        effective.default_model = Some(model);
-    }
+    let mut effective = job_config(config, job.model.as_deref());
 
     // When an agent_id is set, resolve the built-in definition and apply
     // its model hint, iteration cap, and prompt body so the cron job
@@ -465,6 +459,23 @@ async fn host_agent_for_job(job: &CronJob) -> Option<crate::agent::host_agents::
         return host_agents::resolve_leased(id);
     }
     host_agents::resolve_or_open(id).await
+}
+
+/// `config` with the job's model applied, on a clone.
+fn job_config(config: &Config, job_model: Option<&str>) -> Config {
+    let mut effective = config.clone();
+    if let Some(model) = job_model {
+        if config
+            .profile_providers
+            .as_ref()
+            .is_some_and(|providers| providers.has_direct_chat())
+        {
+            tracing::debug!("[cron] job model ignored on the operator chat route");
+        } else {
+            effective.default_model = Some(model.to_string());
+        }
+    }
+    effective
 }
 
 #[cfg(test)]
