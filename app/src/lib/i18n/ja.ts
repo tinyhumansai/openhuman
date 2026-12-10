@@ -1901,6 +1901,7 @@ const messages: TranslationMap = {
   'chat.flowProposal.error': 'ワークフローを保存できませんでした。もう一度お試しください。',
   'chat.flowProposal.versionConflict':
     'この提案の作成後にワークフローが変更されたため、上書きしませんでした。新しい改訂を依頼してください。',
+  'chat.flowProposal.loadError': '比較用の保存済みフローを読み込めませんでした。',
   'chat.flowProposal.enableError':
     'ワークフローは保存されましたが、有効化できませんでした。もう一度お試しいただくか、ワークフローページから有効化してください。',
   // Terminal success state (issue B36): shown once the flow is saved and
@@ -1947,6 +1948,13 @@ const messages: TranslationMap = {
     'Slackをお探しですか？Slackは、ここでのメッセージングチャネルではなく、接続 → OAuthの下でアプリとして接続されます。',
 
   // Web
+  'channels.yuanbao.allowAnyone': '誰でもボットにメッセージを送れるようにする',
+  'channels.yuanbao.allowAnyoneHint': 'ボットを見つけた人は誰でもエージェントと会話できます。',
+  'channels.yuanbao.allowedUsers': '許可する Yuanbao ユーザー ID',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'ボットにメッセージを送れる Yuanbao ユーザー ID（カンマ区切り）',
+  'channels.yuanbao.allowedUsersRequired':
+    'Yuanbao ユーザー ID を 1 つ以上追加するか、誰でもボットにメッセージを送れるようにしてください',
   'channels.yuanbao.connect': '接続',
   'channels.yuanbao.connecting': '接続中…',
   'channels.yuanbao.fieldRequired': '{field}は必須です',
@@ -2444,7 +2452,17 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': '提案された変更',
   'flows.copilot.added': '{count} 件追加',
   'flows.copilot.removed': '{count} 件削除',
-  'flows.copilot.noChanges': 'この提案にノードの変更はありません。',
+  'flows.copilot.noChanges': 'この提案にステップや接続の変更はありません。',
+  'flows.copilot.field.kind': '種類',
+  'flows.copilot.field.name': '名前',
+  'flows.copilot.field.ports': 'ポート',
+  'flows.copilot.field.typeVersion': '種類のバージョン',
+  'flows.copilot.field.config': '設定',
+  'flows.copilot.field.requireApproval': '承認を必須にする',
+  'flows.copilot.changed': '{count} 件変更',
+  'flows.copilot.connectionsChanged': '接続を {count} 件変更',
+  'flows.copilot.diff.before': '変更前',
+  'flows.copilot.diff.after': '変更後',
   'flows.copilot.acceptAndSave': '承認して保存',
   'flows.copilot.saveAndEnable': '保存して有効化',
   'flows.copilot.saving': '保存中…',
@@ -2733,6 +2751,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'とにかく有効化',
   'flows.enableApproval.granting': '承認中…',
   'flows.enableApproval.error': '承認を保存できませんでした。もう一度お試しください。',
+  'flows.enableApproval.changed':
+    '確認後にこのワークフローが変更されたため、何も承認・有効化されませんでした。もう一度確認してください。',
+  'flows.enableApproval.changedAfterApproval':
+    '承認の保存後にこのワークフローが変更されたため、有効化されませんでした。もう一度確認してください。',
+  'flows.enableApproval.changedAfterSave':
+    '保存した後に、別の人がこのワークフローを変更しました。確認するには現在のバージョンを読み込んでください。',
   'flows.enableApproval.blockedHint': 'エージェントのアクセス設定によりブロックされています。',
   'flows.enableApproval.dynamicHint':
     'ワークフローの実行中に選択されます。必要に応じて確認を求められます。',

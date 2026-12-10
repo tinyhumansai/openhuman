@@ -224,6 +224,14 @@ pub(super) fn lookup(function: &str) -> Option<ControllerSchema> {
                     comment: "New enabled state.",
                     required: true,
                 },
+                FieldSchema {
+                    name: "expected_version",
+                    ty: TypeSchema::Option(Box::new(TypeSchema::String)),
+                    comment: "The flow's `updated_at` the change was reviewed against. When given \
+                              and the flow has changed since, nothing is changed and a \
+                              version_conflict error is returned.",
+                    required: false,
+                },
             ],
             outputs: vec![flow_output()],
         }),

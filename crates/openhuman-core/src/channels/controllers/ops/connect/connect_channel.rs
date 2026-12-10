@@ -65,7 +65,16 @@ pub(crate) async fn persist_prepared_connection(
     {
         return Err(malformed());
     }
-    let creds_map = credentials_value.as_object().ok_or_else(malformed)?;
+    let mut creds_map = credentials_value.as_object().ok_or_else(malformed)?.clone();
+    let mut config_update = prepared.config_update;
+    if let Some(ChannelConfigUpdate::Yuanbao(value)) = config_update.as_mut() {
+        apply_yuanbao_dm_access(
+            value,
+            config.channels_config.yuanbao.is_some(),
+            creds_map.remove("dm_access"),
+            creds_map.remove("allowed_users"),
+        )?;
+    }
     let local_only = channel_id == "imessage" && auth_mode == ChannelAuthMode::ManagedDm;
     let provider_key = credential_provider(channel_id, auth_mode);
     if !local_only {
@@ -77,7 +86,7 @@ pub(crate) async fn persist_prepared_connection(
             .and_then(Value::as_str)
             .map(str::to_owned);
         let fields = if creds_map.len() > 1 || (creds_map.len() == 1 && token.is_none()) {
-            Some(Value::Object(creds_map.clone()))
+            Some(Value::Object(creds_map))
         } else {
             None
         };
@@ -92,7 +101,7 @@ pub(crate) async fn persist_prepared_connection(
         .await
         .map_err(|error| format!("failed to store credentials: {error}"))?;
     }
-    if let Some(update) = prepared.config_update {
+    if let Some(update) = config_update {
         if let ChannelConfigUpdate::Email(value) = update {
             super::email::persist_email_config(config, value).await?;
         } else {
@@ -128,6 +137,55 @@ pub(crate) async fn persist_prepared_connection(
         format!("stored credentials for {provider_key}")
     };
     Ok(Outcome::single_log(prepared.result, log))
+}
+
+fn apply_yuanbao_dm_access(
+    update: &mut tinychannels_bus::config::YuanbaoConfig,
+    already_connected: bool,
+    dm_access: Option<Value>,
+    allowed_users: Option<Value>,
+) -> Result<(), String> {
+    let allowed_users = allowed_users.map(|value| parse_user_list(&value));
+    if let Some(users) = &allowed_users {
+        update.allowed_users = users.clone();
+    }
+    match dm_access
+        .as_ref()
+        .map(|value| value.as_str().map(str::trim))
+    {
+        Some(Some("open")) => update.dm_access = "open".to_owned(),
+        Some(Some("allowlist")) => update.dm_access = "allowlist".to_owned(),
+        Some(_) => return Err("dm_access must be \"allowlist\" or \"open\"".to_owned()),
+        None if already_connected => {}
+        None => update.dm_access = "allowlist".to_owned(),
+    }
+    if update.dm_access != "open" && update.allowed_users.is_empty() {
+        return Err(
+            "add at least one Yuanbao user ID to allowed_users, or set dm_access to \"open\""
+                .to_owned(),
+        );
+    }
+    tracing::info!(
+        target: "openhuman::channels",
+        dm_access = %update.dm_access,
+        allowed_users = update.allowed_users.len(),
+        "[yuanbao] connect: direct message access"
+    );
+    Ok(())
+}
+
+fn parse_user_list(value: &Value) -> Vec<String> {
+    let entries: Vec<&str> = match value {
+        Value::String(text) => text.split([',', '，', '\n']).collect(),
+        Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    entries
+        .into_iter()
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 fn update_matches_scope(

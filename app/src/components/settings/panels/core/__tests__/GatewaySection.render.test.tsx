@@ -9,6 +9,12 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 import { renderWithProviders } from '../../../../../test/test-utils';
+import {
+  getStoredCoreToken,
+  peekStoredRpcUrl,
+  storeCoreToken,
+  storeRpcUrl,
+} from '../../../../../utils/configPersistence';
 import GatewaySection from '../GatewaySection';
 
 const hoisted = vi.hoisted(() => ({
@@ -105,6 +111,22 @@ describe('GatewaySection', () => {
     fireEvent.click(await screen.findByTestId('gateway-use-desktop'));
 
     await waitFor(() => expect(localStorage.getItem('openhuman_core_mode')).toBe('local'));
+  });
+
+  test.each([
+    ['a gateway', 'desktop', 'gateway-use-builder'],
+    ['this computer', 'builder', 'gateway-use-desktop'],
+  ])('activating %s forgets a saved remote core', async (_name, active, button) => {
+    storeRpcUrl('https://remote.example/rpc');
+    storeCoreToken('remote-bearer');
+    hoisted.activeGatewayId.mockResolvedValue(active);
+    renderWithProviders(<GatewaySection available />);
+
+    fireEvent.click(await screen.findByTestId(button));
+
+    await waitFor(() => expect(hoisted.clearCoreRpcUrlCache).toHaveBeenCalled());
+    expect(peekStoredRpcUrl()).toBeNull();
+    expect(getStoredCoreToken()).toBeNull();
   });
 
   test('a failed activation is surfaced rather than swallowed', async () => {
