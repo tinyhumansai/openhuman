@@ -566,3 +566,106 @@ async fn a_disabled_component_overrides_an_installed_test_engine() {
     config.memory.engine = DISABLED_ENGINE.to_string();
     assert!(switched_off(&config));
 }
+
+const LOCAL_ONLY_REASON: &str = "Local-only privacy mode keeps memory on this device";
+
+fn counting_hosted_engine(binds: Arc<std::sync::atomic::AtomicUsize>) {
+    crate::memory::engine_registry::register_memory_engine(
+        TINYHUMANS_ENGINE,
+        crate::memory::engine_registry::EngineEntry {
+            build: Arc::new(move |_| {
+                let binds = Arc::clone(&binds);
+                Box::pin(async move {
+                    binds.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    Binding::On(crate::memory::engine_registry::bound_engine(
+                        TINYHUMANS_ENGINE,
+                        "https://hosted.example",
+                        Arc::new(tinymemory_api::conformance::ReferenceEngine::new()),
+                    ))
+                })
+            }),
+            free_background: None,
+        },
+    );
+}
+
+fn with_cortexdb_endpoint(config: &mut Config, endpoint: &str) {
+    config.memory.engine = CORTEXDB_ENGINE.to_string();
+    config.memory.engines.insert(
+        CORTEXDB_ENGINE.into(),
+        crate::config::schema::MemoryEngineSettings {
+            endpoint: Some(endpoint.into()),
+        },
+    );
+}
+
+#[tokio::test]
+async fn local_only_config_keeps_hosted_memory_off_without_binding() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = config_in(&tmp);
+    config.memory.engine = TINYHUMANS_ENGINE.to_string();
+    config.privacy.mode = crate::config::PrivacyMode::LocalOnly;
+    let binds = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    counting_hosted_engine(Arc::clone(&binds));
+
+    let binding = resolve(&config).await;
+    crate::memory::engine_registry::unregister_memory_engine(TINYHUMANS_ENGINE);
+
+    assert_eq!(off_reason(binding), LOCAL_ONLY_REASON);
+    assert_eq!(binds.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn local_only_live_policy_keeps_hosted_memory_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = config_in(&tmp);
+    config.memory.engine = TINYHUMANS_ENGINE.to_string();
+    let binds = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    counting_hosted_engine(Arc::clone(&binds));
+    let _privacy =
+        crate::security::live_policy::test_privacy_scope(crate::config::PrivacyMode::LocalOnly);
+
+    let binding = resolve(&config).await;
+    let rooted = bind_with_root(&config, None).await;
+    crate::memory::engine_registry::unregister_memory_engine(TINYHUMANS_ENGINE);
+
+    assert_eq!(off_reason(binding), LOCAL_ONLY_REASON);
+    assert!(matches!(rooted, Err(MemoryError::Off(_))));
+    assert_eq!(binds.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn local_only_keeps_a_remote_cortexdb_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = config_in(&tmp);
+    with_cortexdb_endpoint(&mut config, "https://cortex.example.com");
+    config.privacy.mode = crate::config::PrivacyMode::LocalOnly;
+
+    assert_eq!(off_reason(resolve(&config).await), LOCAL_ONLY_REASON);
+}
+
+#[tokio::test]
+async fn local_only_leaves_a_loopback_cortexdb_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = config_in(&tmp);
+    with_cortexdb_endpoint(&mut config, "http://127.0.0.1:8742");
+    config.privacy.mode = crate::config::PrivacyMode::LocalOnly;
+
+    let reason = off_reason(resolve(&config).await);
+    assert!(reason.contains("CortexDB API key"), "{reason}");
+}
+
+#[tokio::test]
+async fn standard_mode_still_binds_hosted_memory() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = config_in(&tmp);
+    config.memory.engine = TINYHUMANS_ENGINE.to_string();
+    let binds = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    counting_hosted_engine(Arc::clone(&binds));
+
+    let binding = resolve(&config).await;
+    crate::memory::engine_registry::unregister_memory_engine(TINYHUMANS_ENGINE);
+
+    assert!(binding.is_on());
+    assert_eq!(binds.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
