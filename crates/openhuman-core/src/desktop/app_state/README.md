@@ -21,7 +21,7 @@ The snapshot never talks to the backend. The user it reports is the payload the 
 ## Public surface
 
 - `AppStateSnapshot`: composite payload: `auth` (`AuthStateResponse`: `isAuthenticated`, `userId`, `user`, `profileId`, `credential`, `expiresAt`), `session_token`, `current_user` (= `auth.user`), `onboarding_completed`, `chat_onboarding_completed`, `analytics_enabled`, `local_state`, `keyring_status`, `runtime` (`RuntimeSnapshot { local_ai: LocalAiStatus, service: ServiceStatus }`), `health`, `config_recovered`.
-- `StoredAppState`: disk schema persisted to `<workspace_dir>/state/app-state.json` (`encryption_key`, `onboarding_tasks`, `keyring_consent`). `StoredOnboardingTasks` holds the shell-tracked onboarding flags plus `enabled_tools` and `connected_sources`.
+- `StoredAppState`: disk schema persisted to `<workspace_dir>/state/app-state.json` (`encryption_key`, `onboarding_tasks`, `keyring_consent`). `StoredOnboardingTasks` holds the shell-tracked onboarding flags plus `enabled_tools`, `disabled_tools` (the saved Settings → Tools switches) and `connected_sources`.
 - `StoredAppStatePatch`: partial update (`Option<Option<_>>` per field) applied by `update_local_state`.
 - `pub async fn snapshot() -> Result<Outcome<AppStateSnapshot>, String>`: full snapshot; one auth-profile load per call, no network.
 - `pub async fn update_local_state(StoredAppStatePatch) -> Result<Outcome<StoredAppState>, String>`: merge under `APP_STATE_FILE_LOCK` and save atomically.
@@ -42,7 +42,7 @@ The signed-in identity for prompts and Sentry is `credentials::identity::peek_cr
 
 - [`crates/openhuman-core/src/core/all.rs`](../../core/all.rs): registers `all_app_state_registered_controllers()`; the shell reaches them through `coreRpcClient` → `relay_http_rpc`.
 - [`crates/openhuman-core/src/core/runtime/bootstrap.rs`](../../core/runtime/bootstrap.rs): `latch_from_config` at runtime bootstrap.
-- [`crates/openhuman-core/src/agent/session_host/builder/factory.rs`](../../agent/session_host/builder/factory.rs): `load_stored_app_state` to read `onboarding_tasks.enabled_tools` for tool filtering.
+- [`crates/openhuman-core/src/agent/session_host/builder/factory/build_session.rs`](../../agent/session_host/builder/factory/build_session.rs): `crate::tools::ToolSelection::load` (in `tools/user_filter.rs`) calls `load_stored_app_state` to read the saved tool selection for tool filtering.
 - [`crates/openhuman-core/src/security/keyring_consent/ops.rs`](../../security/keyring_consent/ops.rs): persists the consent choice through `update_local_state`.
 
 ## Tests

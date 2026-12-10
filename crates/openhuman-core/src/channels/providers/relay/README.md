@@ -40,13 +40,17 @@ Each reply arrives on the caller's `GET /events?client_id=<client_id>` stream as
 ```
 
 Replies and progress use the compiled TinyChannels progressive contract; the
-relay sink does not expose provider reactions.
+relay sink does not expose provider reactions. The turns of one account share
+a TinyChannels callback runtime (`hosted_runtime.rs`) and are routed to their
+own scoped callback by turn id. A turn waits while its runtime, or the relay's
+runtime budget, is full. A turn whose output could not open still gets its
+failure reply on the relay sink.
 
 ## How a message runs
 
 1. `params.rs` validates the message. The confidential `PrepareChannelIdentity` operation returns the canonical thread id, `channel:<channel>/<sender>/<chat>`, shared with the backend-relayed inbound path. A user cannot create such a thread through `threads_upsert`, which reserves `channel:`.
 2. `store.rs` creates the thread in the workspace of the caller's config and appends the message (`user:<message_id>`). In a single-user core the process-wide channel persistence subscriber is told to skip this turn (`threads::store::claim_channel_turn`), so it is not mirrored under a second id; in SaaS that subscriber is not registered and the claim is a no-op.
-3. `ops.rs` builds a one-message `ChannelRuntimeContext` from the caller's config and policy (`channels::runtime::build_channel_turn_parts` with `PromptToolDescs::Registered`, then `runtime_context`): the caller's tools, model and workspace, never the process's channel runtime. The pipeline's per-chat history is seeded from the thread's earlier rows. The turn runs in the background under the caller's scope (`spawn_scoped`).
+3. `ops.rs` builds a one-message `ChannelRuntimeContext` from the caller's config and policy (`channels::runtime::build_channel_turn_parts` with `PromptToolDescs::Registered`, then `runtime_context`): the caller's tools, model and workspace, never the process's channel runtime. The selected agent's durable session holds the conversation; on its first resume it imports only the thread's legacy rows, never rows this module recorded (`sessionTurn`), so text a turn refused does not reach a later one. The turn runs in the background under the caller's scope (`spawn_scoped`).
 4. `process_channel_message` runs it like any channel message: slash commands, approval replies, then the orchestrator over `agent.run_turn` under the `ExternalChannel` origin.
 5. `channel.rs`'s `RelayChannel` turns each send into a `channel_outbound` event. `publish_web_channel_event` stamps the publishing context's tenant (`profile`, `agent`), and `/events` filters on it, so only the caller's stream carries it.
 6. The texts sent are appended to the thread as one reply (`assistant:<message_id>`).
@@ -61,6 +65,8 @@ relay sink does not expose provider reactions.
 | `store.rs` | Recording the inbound message and the reply; history from the thread |
 | `ops.rs` | `channel_relay_inbound` and the turn runner |
 | `schemas.rs` | The `channel.relay_inbound` controller |
+| `progressive.rs` | Per-turn scoped progressive callbacks and the turn router |
+| `hosted_runtime.rs` | Callback runtimes shared per account, with backpressure |
 
 Tests sit beside each file (`*_tests.rs`). `tests/saas_mode_e2e.rs::a_profile_holds_web_and_relayed_channel_threads` covers the SaaS path end to end.
 

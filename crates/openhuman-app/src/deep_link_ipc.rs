@@ -69,6 +69,9 @@ pub(crate) enum ForwardResult {
     Forwarded,
     /// Deep-link URL found in argv but no primary socket is listening.
     NoPrimary,
+    /// A primary owns the socket but its accept queue stayed full through
+    /// every connect attempt, so nothing was forwarded.
+    PrimaryBusy,
     /// The primary accepted the connection, but forwarding was not confirmed.
     /// The caller must not exit because the deep-link may have been lost.
     ForwardFailed,
@@ -127,14 +130,65 @@ fn peer_uid(stream: &UnixStream) -> Option<u32> {
         .map(|credentials| credentials.uid())
 }
 
+/// Connects without waiting on the listener: a socket whose accept queue is
+/// full fails with `WouldBlock` instead of blocking the launch.
+fn connect_nonblocking(path: &Path) -> std::io::Result<UnixStream> {
+    use nix::sys::socket::{connect, socket, AddressFamily, SockFlag, SockType, UnixAddr};
+    use std::os::fd::AsRawFd;
+
+    let fd = socket(
+        AddressFamily::Unix,
+        SockType::Stream,
+        SockFlag::SOCK_NONBLOCK | SockFlag::SOCK_CLOEXEC,
+        None,
+    )?;
+    connect(fd.as_raw_fd(), &UnixAddr::new(path)?)?;
+    let stream = UnixStream::from(fd);
+    stream.set_nonblocking(false)?;
+    Ok(stream)
+}
+
+const CONNECT_ATTEMPTS: u32 = 10;
+const CONNECT_RETRY_DELAY: Duration = Duration::from_millis(100);
+
+fn connect_with_retry(
+    path: &Path,
+    attempts: u32,
+    mut wait: impl FnMut(),
+) -> std::io::Result<UnixStream> {
+    let mut result = connect_nonblocking(path);
+    for _ in 1..attempts {
+        match &result {
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                wait();
+                result = connect_nonblocking(path);
+            }
+            _ => break,
+        }
+    }
+    result
+}
+
 fn try_forward_urls_as(urls: &[String], path: &Path, uid: u32) -> ForwardResult {
+    try_forward_urls_with(urls, path, uid, CONNECT_ATTEMPTS, || {
+        std::thread::sleep(CONNECT_RETRY_DELAY)
+    })
+}
+
+fn try_forward_urls_with(
+    urls: &[String],
+    path: &Path,
+    uid: u32,
+    attempts: u32,
+    wait: impl FnMut(),
+) -> ForwardResult {
     log::info!(
         "[deep-link-ipc] secondary: found {} deep-link URL(s), trying socket at {}",
         urls.len(),
         path.display()
     );
 
-    match UnixStream::connect(path) {
+    match connect_with_retry(path, attempts, wait) {
         Ok(mut stream) => {
             // Only our own primary may receive `openhuman://auth?token=…`.
             if peer_uid(&stream) != Some(uid) {
@@ -154,6 +208,14 @@ fn try_forward_urls_as(urls: &[String], path: &Path, uid: u32) -> ForwardResult 
                 );
             }
             result
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+            log::warn!(
+                "[deep-link-ipc] secondary: primary at {} is not accepting connections; \
+                 deep links not forwarded",
+                path.display()
+            );
+            ForwardResult::PrimaryBusy
         }
         Err(e) => {
             log::info!(
@@ -232,7 +294,7 @@ impl Drop for DeepLinkSocketGuard {
 ///
 /// Uses a bind-first approach to avoid the race where a secondary instance
 /// unconditionally removes a live primary's socket file: we only remove the
-/// file when we can confirm it is stale (connect fails).
+/// file when we can confirm it is stale (nothing is listening behind it).
 pub(crate) fn bind_and_listen() -> Option<DeepLinkSocketGuard> {
     bind_and_listen_as(socket_path(), nix::unistd::getuid().as_raw())
 }
@@ -254,9 +316,8 @@ fn bind_and_listen_as(path: PathBuf, uid: u32) -> Option<DeepLinkSocketGuard> {
             }
             // A socket file already exists.  Probe whether a live primary
             // is behind it before deciding to unlink.
-            match UnixStream::connect(&path) {
+            match connect_nonblocking(&path) {
                 Ok(_) => {
-                    // Live primary — this instance should not bind.
                     log::debug!(
                         "[deep-link-ipc] socket {} is live; skipping bind \
                          (primary already running)",
@@ -264,8 +325,20 @@ fn bind_and_listen_as(path: PathBuf, uid: u32) -> Option<DeepLinkSocketGuard> {
                     );
                     return None;
                 }
-                Err(_) => {
-                    // Stale socket from a previous crash — safe to remove.
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    log::warn!(
+                        "[deep-link-ipc] socket {} is live but not accepting; \
+                         skipping bind",
+                        path.display()
+                    );
+                    return None;
+                }
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+                    ) =>
+                {
                     log::debug!(
                         "[deep-link-ipc] removing stale socket at {}",
                         path.display()
@@ -283,6 +356,14 @@ fn bind_and_listen_as(path: PathBuf, uid: u32) -> Option<DeepLinkSocketGuard> {
                             return None;
                         }
                     }
+                }
+                Err(e) => {
+                    log::warn!(
+                        "[deep-link-ipc] could not probe socket at {} — deep-link \
+                         forwarding from secondary instances will not work: {e}",
+                        path.display()
+                    );
+                    return None;
                 }
             }
         }

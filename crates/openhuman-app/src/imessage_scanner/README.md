@@ -53,7 +53,8 @@ nanoseconds since 2001-01-01; `apple_ns_to_unix` and
 
 Both RPC calls go to the embedded core over HTTP, using
 `core_rpc::core_rpc_url_value` and `core_rpc::apply_auth` with one shared
-`reqwest::Client` (10 s timeout). A JSON-RPC error inside a 200 response (for
+`reqwest::Client` from `core_rpc::core_client_builder` (10 s timeout, no
+proxy, redirects not followed). A JSON-RPC error inside a 200 response (for
 example memory turned off) counts as a failed group.
 
 ## Layout

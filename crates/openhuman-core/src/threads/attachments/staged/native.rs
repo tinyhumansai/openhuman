@@ -192,6 +192,15 @@ pub(crate) async fn stage_native_channel_part(
         media.local_cache_path = None;
         media.content_type = Some(file.mime.clone());
         media.size_bytes = Some(file.size_bytes as u64);
+        // Refuse now what a later read would refuse (an image part whose
+        // bytes are not a supported image), so no unreadable reference is issued.
+        validate_native_attachment_policy(
+            &StoredAttachment {
+                part: part.clone(),
+                path: file.path.clone(),
+            },
+            config,
+        )?;
 
         let tenant = tenant_for(ctx)?;
         let repo = staged_repo(ctx, &config.workspace_dir)?;

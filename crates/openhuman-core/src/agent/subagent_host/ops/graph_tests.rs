@@ -680,3 +680,6 @@ async fn cap_hit_summarizes_a_resumable_checkpoint() {
 /// test can assert on a log line that has no other observable side effect.
 #[path = "graph_policy_tests.rs"]
 mod graph_policy_tests;
+
+#[path = "graph_checkpoint_budget_tests.rs"]
+mod graph_checkpoint_budget_tests;

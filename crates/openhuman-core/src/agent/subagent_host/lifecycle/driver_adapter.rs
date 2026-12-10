@@ -161,6 +161,34 @@ impl SubagentPlanner<crate::agent::tinyagents::host::OpenHumanRunContext, HostRe
     }
 }
 
+fn with_command_environment<F: std::future::Future>(
+    task_id: &str,
+    operation_name: &'static str,
+    environment: Option<Arc<std::collections::BTreeMap<String, String>>>,
+    operation: F,
+) -> impl std::future::Future<Output = F::Output> {
+    tracing::debug!(
+        task_id,
+        operation = operation_name,
+        explicit_environment = environment.is_some(),
+        "[subagent_host] command environment scope"
+    );
+    async move {
+        match environment {
+            Some(environment) => {
+                tinyagents_harness_tools::exec::timeout::CommandEnvironment::new(
+                    environment
+                        .iter()
+                        .map(|(name, value)| (name.clone(), value.clone())),
+                )
+                .scope(operation)
+                .await
+            }
+            None => operation.await,
+        }
+    }
+}
+
 struct OpenHumanExecutor {
     plans: Arc<Mutex<HashMap<SubagentTaskKey, PreparedHostPlan>>>,
     failures: Arc<Mutex<HashMap<SubagentTaskKey, SubagentRunError>>>,
@@ -196,6 +224,7 @@ impl SubagentExecutor<crate::agent::tinyagents::host::OpenHumanRunContext> for O
         options.message_run_queue = execution.prepared.run_context.run_queue.clone();
         let dispatch = options.run_context.dispatch_ctx();
         let origin = options.run_context.origin.clone();
+        let command_environment = options.run_context.command_environment.clone();
         let input = execution
             .prepared
             .input
@@ -220,6 +249,12 @@ impl SubagentExecutor<crate::agent::tinyagents::host::OpenHumanRunContext> for O
                         native,
                     ),
                 );
+                let run = Box::pin(with_command_environment(
+                    &task_key.task_id,
+                    "agent",
+                    command_environment,
+                    run,
+                ));
                 let result = match dispatch.into_core() {
                     Some(core) => {
                         crate::core::runtime::CoreContext::scope_with_turn_origin(core, origin, run)
@@ -271,6 +306,12 @@ impl SubagentExecutor<crate::agent::tinyagents::host::OpenHumanRunContext> for O
                         ) => (result, false),
                     }
                 });
+                let invoke = Box::pin(with_command_environment(
+                    &task_key.task_id,
+                    "configured_tool",
+                    command_environment,
+                    invoke,
+                ));
                 let result = match dispatch.into_core() {
                     Some(core) => {
                         crate::core::runtime::CoreContext::scope_with_turn_origin(

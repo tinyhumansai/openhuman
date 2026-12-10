@@ -194,6 +194,27 @@ async fn copy_to_path_copies_bytes() {
     assert_eq!(std::fs::read(&dst).unwrap(), b"deck-bytes");
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn copy_to_path_replaces_a_link_at_the_destination() {
+    let temp = tempfile::tempdir().unwrap();
+    let src = temp.path().join("src.pptx");
+    let elsewhere = temp.path().join("elsewhere.txt");
+    let dst = temp.path().join("dst.pptx");
+    std::fs::write(&src, b"deck-bytes").unwrap();
+    std::fs::write(&elsewhere, b"keep").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &dst).unwrap();
+
+    copy_to_path(&src, &dst).await.unwrap();
+
+    assert_eq!(std::fs::read(&elsewhere).unwrap(), b"keep");
+    assert!(!std::fs::symlink_metadata(&dst)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(std::fs::read(&dst).unwrap(), b"deck-bytes");
+}
+
 #[tokio::test]
 async fn download_rejects_bad_source() {
     // Source validation runs before the Downloads directory is touched,

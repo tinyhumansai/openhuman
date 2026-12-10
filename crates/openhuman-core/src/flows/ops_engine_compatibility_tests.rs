@@ -301,7 +301,13 @@ async fn flows_create_get_list_delete_roundtrip() {
     let listed = flows_list(&config).await.unwrap();
     assert_eq!(listed.value.len(), 1);
 
-    flows_delete(&config, &flow_id).await.unwrap();
+    flows_delete(
+        &crate::core::runtime::DispatchCtx::ambient(),
+        &config,
+        &flow_id,
+    )
+    .await
+    .unwrap();
     assert!(flows_get(&config, &flow_id).await.is_err());
     assert!(flows_list(&config).await.unwrap().value.is_empty());
 }

@@ -82,6 +82,7 @@ fn save_and_reload_stored_app_state_round_trips() {
         onboarding_tasks: Some(StoredOnboardingTasks {
             accessibility_permission_granted: true,
             enabled_tools: vec!["search".into()],
+            disabled_tools: vec!["shell".into()],
             connected_sources: vec!["telegram".into()],
             updated_at_ms: Some(42),
         }),

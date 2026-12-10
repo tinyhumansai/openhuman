@@ -44,7 +44,7 @@ use crate::agent::tinyagents::verify_before_finish;
 use super::ToolPolicyEnforcement;
 #[path = "turn_native_security.rs"]
 mod native_security;
-use native_security::NativeSubagentSecurityMiddleware;
+pub(super) use native_security::NativeSubagentSecurityMiddleware;
 
 struct OpenHumanCostEstimator;
 

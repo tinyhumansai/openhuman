@@ -88,6 +88,16 @@ pub(crate) fn task_recency_window_for_tool(
     window
 }
 
+/// Sandbox requirements a run keeps from the runs above it, whatever its own
+/// definition says. Each one is only ever raised: a sub-agent starts with its
+/// parent's and adds the parent's own mode
+/// ([`OpenHumanRunContext::set_definition_sandbox_mode`](super::OpenHumanRunContext::set_definition_sandbox_mode)).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct InheritedSandbox {
+    /// A run above this one jails its shell, so this run's shell is jailed too.
+    pub(crate) shell_jail: bool,
+}
+
 /// Minimal immutable authority view exposed to shared tools through the
 /// harness's typed state-view seam.
 #[derive(Clone, Debug, Default)]
@@ -97,6 +107,8 @@ pub(crate) struct HostOperationContext {
     /// [`OpenHumanRunContext::approval`](super::OpenHumanRunContext::approval).
     pub(crate) approval: crate::security::approval::ApprovalTurnContext,
     pub(crate) sandbox_mode: Option<SandboxMode>,
+    /// What the run keeps from the runs above it; see [`InheritedSandbox`].
+    pub(crate) inherited_sandbox: InheritedSandbox,
     /// Whether the run's definition opted its sandboxed shell into a files-only jail.
     pub(crate) sandbox_filesystem_only: bool,
     /// Whether the run's browser is view-only (`AgentExt::browser_view_only`).
@@ -205,6 +217,27 @@ pub(crate) fn sandbox_mode_for_tool(
         })
         .and_then(|context| context.state::<HostOperationContext>())
         .and_then(|host| host.sandbox_mode)
+}
+
+/// The sandbox mode the shell runs a command under: `Sandboxed` when a run
+/// above this one jails its shell ([`InheritedSandbox::shell_jail`]), else the
+/// run's own. Direct tool dispatch has no agent-specific mode.
+pub(crate) fn shell_sandbox_mode_for_tool(
+    context: Option<&dyn tinytools::ToolRunContext>,
+) -> Option<SandboxMode> {
+    context
+        .and_then(tinytools::ToolRunContext::host_extension)
+        .and_then(|extension| {
+            extension.downcast_ref::<tinyagents_harness::tool::ToolExecutionContext>()
+        })
+        .and_then(|context| context.state::<HostOperationContext>())
+        .and_then(|host| {
+            if host.inherited_sandbox.shell_jail {
+                Some(SandboxMode::Sandboxed)
+            } else {
+                host.sandbox_mode
+            }
+        })
 }
 
 /// Whether the run's own definition opted its sandboxed shell into a files-only

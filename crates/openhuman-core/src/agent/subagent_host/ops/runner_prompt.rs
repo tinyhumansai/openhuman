@@ -27,3 +27,14 @@ pub(super) async fn load_typed_prompt_source(
     prompt_context.flow_archetype_text = flow_archetype_text.as_deref();
     load_prompt_source(definition, &prompt_context)
 }
+
+/// The task text a `subagentStart` hook sees: the forwarded context is
+/// included only when the child receives it.
+pub(super) fn hook_task_text(options: &super::SubagentRunOptions, task_prompt: &str) -> String {
+    match options.context.as_deref() {
+        Some(context) if options.initial_history.is_none() => {
+            format!("[Context]\n{context}\n\n{task_prompt}")
+        }
+        _ => task_prompt.to_owned(),
+    }
+}

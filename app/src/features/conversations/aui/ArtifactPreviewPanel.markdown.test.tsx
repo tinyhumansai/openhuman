@@ -115,13 +115,25 @@ describe('ArtifactPreviewPanel — preview rendering by kind (#1535)', () => {
     expect(screen.getByText('one')).toBeTruthy();
   });
 
-  it('keeps rendering HTML kind in the sandboxed iframe (unchanged)', async () => {
-    renderPanel('html', '<h1>Hi</h1><p>body</p>');
+  it('renders HTML kind in a sandboxed frame that loads no other frames', async () => {
+    renderPanel('html', '<!doctype html><h1>Hi "there" &amp; you</h1>');
 
     const frame = await screen.findByTitle('chat.artifact.htmlPreview');
     expect(frame.tagName).toBe('IFRAME');
-    expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
-    expect(frame.getAttribute('srcdoc')).toContain('<h1>Hi</h1>');
+    const sandbox = 'allow-scripts allow-popups allow-popups-to-escape-sandbox';
+    expect(frame.getAttribute('sandbox')).toBe(sandbox);
+
+    const wrapper = new DOMParser().parseFromString(
+      frame.getAttribute('srcdoc') ?? '',
+      'text/html'
+    );
+    const policy = wrapper.head.querySelector('meta[http-equiv="Content-Security-Policy"]');
+    expect(policy?.getAttribute('content')).toBe("frame-src about:; object-src 'none'");
+    const inner = wrapper.body.querySelector('iframe');
+    expect(inner?.getAttribute('sandbox')).toBe(sandbox);
+    expect(inner?.getAttribute('srcdoc')).toBe(
+      '<!doctype html><base target="_blank"><h1>Hi "there" &amp; you</h1>'
+    );
   });
 
   it('keeps the editor read-only when the body failed to load', async () => {

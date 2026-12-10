@@ -80,8 +80,8 @@ describe('McpAppBridge', () => {
     expect(posted).toHaveLength(1);
     expect(posted[0]).toMatchObject({ method: 'ui/notifications/sandbox-resource-ready' });
     const html = (posted[0].params as { html: string }).html;
-    expect(html.startsWith('<html><head><script>')).toBe(true);
-    expect(html.endsWith('</head><body>cart</body></html>')).toBe(true);
+    expect(html.startsWith('<script>')).toBe(true);
+    expect(html.endsWith('</script><html><head></head><body>cart</body></html>')).toBe(true);
   });
 
   it('injects the host scripts for both flavors, the shim only for Apps SDK', () => {

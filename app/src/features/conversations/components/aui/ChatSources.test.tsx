@@ -311,4 +311,33 @@ describe('source favicons', () => {
       sourceDomain({ id: 'b', sourceType: 'url', url: REDIRECT, title: 'WWW.Reddit.com' })
     ).toBe('reddit.com');
   });
+
+  it('keys the favicon on the link host when a non-redirect title names another host', () => {
+    expect(
+      sourceDomain({
+        id: 'c',
+        sourceType: 'url',
+        url: 'https://pages.example.net/landing',
+        title: 'bank.example.com',
+      })
+    ).toBe('pages.example.net');
+  });
+
+  it('shows the full link in the badge tooltip', () => {
+    render(
+      <ChatSources
+        sources={[
+          {
+            id: 's1',
+            sourceType: 'url',
+            url: 'https://pages.example.net/a',
+            title: 'bank.example.com',
+          },
+        ]}
+      />
+    );
+    expect(screen.getByTestId('agent-source-row').getAttribute('title')).toBe(
+      'https://pages.example.net/a'
+    );
+  });
 });

@@ -489,7 +489,7 @@ fn ensure_rpc_token() -> String {
 
 /// Drive one Engine.IO v4 long-polling session: open, send the Socket.IO
 /// CONNECT with `auth`, then poll until the server either emits `ready` or
-/// disconnects the namespace. Returns everything the server sent.
+/// refuses the connect. Returns everything the server sent.
 async fn polling_handshake(base: &str, auth: serde_json::Value) -> String {
     let (_, received) = polling_handshake_with_sid(base, auth).await;
     received
@@ -525,16 +525,16 @@ async fn polling_handshake_with_sid(base: &str, auth: serde_json::Value) -> (Str
         .unwrap_or_default();
         received.push_str(&batch);
         received.push('\u{1e}');
-        if received.contains("\"ready\"") || received.split('\u{1e}').any(|p| p == "41") {
+        if received.contains("\"ready\"") || received.split('\u{1e}').any(is_connect_error) {
             break;
         }
     }
     (url, received)
 }
 
-/// H5: the handshake bearer gate, end to end over a real socket. Only the
-/// per-process core bearer gets `ready`; a missing or wrong token is
-/// disconnected before any event reaches the client.
+/// The handshake bearer gate, end to end over a real socket. Only the
+/// per-process core bearer gets `ready`; a missing or wrong token gets a
+/// connect error and never joins the namespace.
 #[tokio::test]
 async fn only_the_core_bearer_completes_the_socketio_handshake() {
     // Loopback-only fixture; bounded so a stalled poll fails fast instead of
@@ -636,7 +636,7 @@ fn keyring_approval_socket_payload_contains_only_operation_metadata() {
 
 async fn handshake_bearer_gate() {
     let token = ensure_rpc_token();
-    let (layer, _io) = super::attach_socketio();
+    let (layer, io) = super::attach_socketio();
     // The serving router stamps every request with its dispatch context; the
     // connect handler refuses a socket that arrives without one.
     let app = axum::Router::new().layer(layer).layer(axum::Extension(
@@ -656,11 +656,25 @@ async fn handshake_bearer_gate() {
         let received = polling_handshake(&base, auth).await;
         assert!(!received.contains("\"ready\""), "{label}: {received}");
         assert!(
-            received.split('\u{1e}').any(|packet| packet == "41"),
-            "{label} token must be disconnected: {received}"
+            received.split('\u{1e}').any(is_connect_error),
+            "{label} token must get a connect error: {received}"
+        );
+        assert!(
+            !received
+                .split('\u{1e}')
+                .any(|packet| packet.starts_with("40")),
+            "{label} token must not be connected: {received}"
+        );
+        assert!(
+            io.sockets().is_empty(),
+            "{label} token joined the namespace"
         );
     }
 
     let received = polling_handshake(&base, serde_json::json!({ "token": token })).await;
     assert!(received.contains("\"ready\""), "valid token: {received}");
+}
+
+fn is_connect_error(packet: &str) -> bool {
+    packet.starts_with("44")
 }
