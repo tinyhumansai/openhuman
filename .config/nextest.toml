@@ -57,3 +57,14 @@ test-group = 'doctor-e2e'
 [[profile.default.overrides]]
 filter = 'binary(/^doctor_e2e$/)'
 test-group = 'doctor-e2e'
+
+# `harness_embed` runs 100 turns at once to prove the harness keeps that many
+# agents in flight together, and each turn builds an agent. Under an
+# instrumented coverage build that alone outlasts the default five-minute kill
+# on a loaded runner, so the run is terminated before the test's own
+# `CONCURRENT_HANG_GUARD` can report the gate diagnostics it exists for
+# (#8752). Give the binary the time it needs to finish, or to fail on its own
+# guard with a useful message.
+[[profile.ci.overrides]]
+filter = 'binary(/^harness_embed$/)'
+slow-timeout = { period = "120s", terminate-after = 6 }
