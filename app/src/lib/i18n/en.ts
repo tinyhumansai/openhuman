@@ -1904,6 +1904,7 @@ const en: TranslationMap = {
   'chat.flowProposal.error': 'Could not save the workflow. Please try again.',
   'chat.flowProposal.versionConflict':
     'This workflow changed after the proposal was made, so it was not overwritten. Ask for a new revision.',
+  'chat.flowProposal.loadError': "Couldn't load the saved flow to compare.",
   'chat.flowProposal.enableError':
     'Workflow saved, but could not enable it. Try again, or enable it from the Workflows page.',
   // Terminal success state (issue B36): shown once the flow is saved and
@@ -2449,7 +2450,17 @@ const en: TranslationMap = {
   'flows.copilot.proposalTitle': 'Proposed changes',
   'flows.copilot.added': '{count} added',
   'flows.copilot.removed': '{count} removed',
-  'flows.copilot.noChanges': 'No node changes in this proposal.',
+  'flows.copilot.noChanges': 'No step or connection changes in this proposal.',
+  'flows.copilot.field.kind': 'Type',
+  'flows.copilot.field.name': 'Name',
+  'flows.copilot.field.ports': 'Ports',
+  'flows.copilot.field.typeVersion': 'Type version',
+  'flows.copilot.field.config': 'Setting',
+  'flows.copilot.field.requireApproval': 'Require approval',
+  'flows.copilot.changed': '{count} changed',
+  'flows.copilot.connectionsChanged': '{count} connections changed',
+  'flows.copilot.diff.before': 'Before',
+  'flows.copilot.diff.after': 'After',
   'flows.copilot.acceptAndSave': 'Accept & save',
   'flows.copilot.saveAndEnable': 'Save & enable',
   'flows.copilot.saving': 'Saving…',
