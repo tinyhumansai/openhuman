@@ -89,9 +89,10 @@ test("win32 runs ci-cancel-aware.sh through bash when bash is available", () => 
     environment: { PATH: "C:\\Windows\\System32" },
     platform: "win32",
     run(command, args, options) {
-      if (command === "bash" && args[0] === "--version") {
+      if (command === "bash" && args[0] === "-c") {
         bashProbes += 1;
-        return { status: 0, stdout: "GNU bash\n", stderr: "" };
+        assert.ok(args[3].endsWith("ci-cancel-aware.sh"));
+        return { status: 0, stdout: "", stderr: "" };
       }
       calls.push({ command, args, options });
       const name = args[args.indexOf("--example") + 1];
@@ -112,7 +113,7 @@ test("win32 falls back to invoking cargo directly when bash is unavailable", () 
     environment: { PATH: "C:\\Windows\\System32" },
     platform: "win32",
     run(command, args, options) {
-      if (command === "bash" && args[0] === "--version") {
+      if (command === "bash" && args[0] === "-c") {
         return { error: Object.assign(new Error("spawnSync bash ENOENT"), { code: "ENOENT" }), status: null, stdout: "", stderr: "" };
       }
       calls.push({ command, args, options });
@@ -123,6 +124,25 @@ test("win32 falls back to invoking cargo directly when bash is unavailable", () 
   assert.equal(calls[0].command, "cargo");
   assert.equal(calls[0].args[0], "run");
   assert.equal(calls[0].args.some((arg) => arg.endsWith("ci-cancel-aware.sh")), false);
+});
+
+test("win32 falls back to cargo when bash cannot read the Windows wrapper path (e.g. WSL bash.exe)", () => {
+  const calls = [];
+  runExamples({
+    examples: [{ name: "telegram", features: ["channels"] }],
+    environment: { PATH: "C:\\Windows\\System32" },
+    platform: "win32",
+    run(command, args, options) {
+      if (command === "bash" && args[0] === "-c") {
+        return { status: 1, stdout: "", stderr: "" };
+      }
+      calls.push({ command, args, options });
+      return { status: 0, stdout: "EXAMPLE_OK telegram\n", stderr: "" };
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].command, "cargo");
+  assert.equal(calls[0].args[0], "run");
 });
 
 test("cargoInvocation preserves direct wrapper execution on non-win32 platforms", () => {

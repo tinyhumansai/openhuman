@@ -30,8 +30,13 @@ export function assertExampleOutput(name, result) {
     throw new Error(`${name}: successful exit without behavioral assertion marker\n${result.stdout}`);
   }
 }
-export function probeBashShell({ run = spawnSync, environment = process.env } = {}) {
-  const probe = run("bash", ["--version"], { encoding: "utf8", env: environment, stdio: "ignore" });
+export function probeBashShell({ run = spawnSync, environment = process.env, wrapper = resolve(root, "scripts/ci-cancel-aware.sh") } = {}) {
+  // Probe with the actual wrapper path so a WSL bash.exe on PATH that cannot
+  // read Windows paths (e.g. C:\repo\scripts\ci-cancel-aware.sh) is rejected
+  // and falls back to invoking cargo directly.
+  const probe = run("bash", ["-c", 'test -r "$1"', "_", wrapper], {
+    cwd: root, encoding: "utf8", env: environment, stdio: "ignore",
+  });
   const available = Boolean(probe && !probe.error && probe.status === 0);
   return {
     available,
