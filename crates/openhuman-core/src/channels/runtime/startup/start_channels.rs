@@ -7,7 +7,6 @@ use super::turn_parts::{build_channel_turn_parts, runtime_context, PromptToolDes
 use crate::config::Config;
 use crate::core::bus::BUS;
 use crate::core::events::DomainEvent;
-use crate::security::SecurityPolicy;
 use anyhow::Result;
 use std::sync::{Arc, OnceLock, Weak};
 use tokio_util::sync::CancellationToken;
@@ -73,18 +72,7 @@ async fn start_channels_inner(mut config: Config, session: CancellationToken) ->
     // Install as the process-global live policy so runtime autonomy changes
     // (config.update_autonomy_settings) are reflected by `live_policy::current()`
     // and picked up by the next session.
-    let security = crate::security::live_policy::install(
-        Arc::new(
-            SecurityPolicy::from_config(
-                &config.autonomy,
-                &config.workspace_dir,
-                &config.action_dir,
-            )
-            .with_privacy_mode(config.privacy.mode),
-        ),
-        config.workspace_dir.clone(),
-        config.action_dir.clone(),
-    );
+    let security = crate::security::live_policy::install_from_config(&config);
     // NOTE: the live tool-execution timeout seed is done in
     // `core::runtime::subscribers::register_domain_subscribers` (unconditional core boot), NOT
     // here — `start_channels` is skipped when no channel is configured or
@@ -199,6 +187,7 @@ async fn start_channels_inner(mut config: Config, session: CancellationToken) ->
     let proactive_sub = crate::channels::proactive::ProactiveMessageSubscriber::new(
         Arc::clone(&channels_by_name),
         config.channels_config.active_channel.clone(),
+        config.agent.channel_agents.clone(),
     );
     // Expose its active-channel handle so the `channels_set_default` RPC can
     // switch the default channel at runtime without a restart (issue #3712).

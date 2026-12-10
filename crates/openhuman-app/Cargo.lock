@@ -4747,6 +4747,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tempfile",
  "tinymcp-bus",
+ "tinystoragedrivers-document",
  "tokio",
  "tokio-util",
  "toml 0.8.2",

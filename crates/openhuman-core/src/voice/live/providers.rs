@@ -145,6 +145,14 @@ pub(crate) fn live_config(
     live
 }
 
+/// Whether local-only privacy mode is on, in the saved config or the live policy
+/// (a mode switched on since the config was read still counts).
+fn local_only(config: &Config) -> bool {
+    use crate::config::PrivacyMode;
+    config.privacy.mode == PrivacyMode::LocalOnly
+        || crate::security::live_policy::current_privacy_mode() == PrivacyMode::LocalOnly
+}
+
 /// A provider ready to connect, with the configuration it must connect with.
 pub struct PreparedProvider {
     pub provider: Box<dyn LiveProvider>,
@@ -159,6 +167,21 @@ pub(crate) async fn prepare(
     provider: &str,
     live: LiveConfig,
 ) -> Result<PreparedProvider, LiveVoiceError> {
+    // Every live provider is a cloud service: the session's audio, prompt and
+    // tool results all go to it. Refuse before any ticket or connection.
+    if local_only(config) {
+        tracing::warn!(
+            provider,
+            "{LOG_PREFIX} local-only privacy mode: live session refused"
+        );
+        return Err(LiveVoiceError::new(
+            "local_only",
+            format!(
+                "Local-only privacy mode is active: this action needs external service \
+                 `{provider}`. Disable local-only mode in Settings to allow it."
+            ),
+        ));
+    }
     if let Some(entry) = super::registry::lookup(provider) {
         return super::registry::prepare_with(&entry, provider, config, live).await;
     }

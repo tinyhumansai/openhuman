@@ -402,12 +402,12 @@
   {
     "file": "crates/openhuman-core/src/modules/connectors.rs",
     "scope": "",
-    "name": "ROUTE_TURN",
-    "type": "tokio::sync::Mutex<()>",
+    "name": "ROUTE",
+    "type": "tokio::sync::RwLock<Option<u64>>",
     "count": 1,
     "category": "A",
-    "reason": "Test-only (cfg(test)): serializes each TinyConnectors call with the route it sets, because libtest runs a crate's tests in one process and the module's route is process-global; it guards no data and carries no tenant state.",
-    "verification": "flows/tinyflows/caps/tools/composio_tests.rs: backend_dispatch_forwards_the_workflow_connection_id"
+    "reason": "Composio route fingerprint and the lock that holds a call on it until it returns: calls on one route run together, a different route waits for them. It holds a hash, never tenant data or a credential.",
+    "verification": "integrations/composio/ops_no_session_and_cache_tests.rs: a_call_keeps_its_route_until_it_returns"
   },
   {
     "file": "crates/openhuman-core/src/modules/ops.rs",

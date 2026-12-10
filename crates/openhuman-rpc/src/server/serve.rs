@@ -92,6 +92,18 @@ pub async fn serve(
         ),
     };
 
+    let inherited = super::listen_port::take_handed_listener()?
+        .map(tokio::net::TcpListener::from_std)
+        .transpose()?;
+    let (resolved_host, host_source, resolved_port, port_source) = match &inherited {
+        Some(listener) => {
+            let addr = listener.local_addr()?;
+            let source = "handed-in socket";
+            (addr.ip().to_string(), source, addr.port(), source)
+        }
+        None => (resolved_host, host_source, resolved_port, port_source),
+    };
+
     log::debug!(
             "[core] Bind resolution: host={resolved_host} (from {host_source}), port={resolved_port} (from {port_source})"
         );
@@ -135,19 +147,27 @@ pub async fn serve(
     } else {
         super::listen_port::OccupiedByCore::Fallback
     };
-    let pick = super::listen_port::pick_listen_port_for_host_with(
-        host.as_str(),
-        preferred_port,
-        occupied_by_core,
-    )
-    .await
-    .map_err(|err| {
-        log::error!("[core] Failed to bind to {host}:{preferred_port}: {err}");
-        anyhow::Error::new(err)
-    })?;
-    let listen_port = pick.port;
-    let bind_addr = format!("{host}:{listen_port}");
-    let listener = pick.listener;
+    let (listener, listen_port, fallback_from) = match inherited {
+        Some(listener) => (listener, preferred_port, None),
+        None => {
+            let pick = super::listen_port::pick_listen_port_for_host_with(
+                host.as_str(),
+                preferred_port,
+                occupied_by_core,
+            )
+            .await
+            .map_err(|err| {
+                log::error!("[core] Failed to bind to {host}:{preferred_port}: {err}");
+                anyhow::Error::new(err)
+            })?;
+            (pick.listener, pick.port, pick.fallback_from)
+        }
+    };
+    let bind_addr = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]:{listen_port}")
+    } else {
+        format!("{host}:{listen_port}")
+    };
     if let Ok(local_addr) = listener.local_addr() {
         runtime.listener_bound(local_addr);
     }
@@ -213,7 +233,7 @@ pub async fn serve(
     if let Some(tx) = ready_tx {
         let _ = tx.send(EmbeddedReadySignal {
             port: listen_port,
-            fallback_from: pick.fallback_from,
+            fallback_from,
         });
     }
 

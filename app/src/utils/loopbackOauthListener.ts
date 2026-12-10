@@ -177,7 +177,7 @@ const callbackState = (url: string): string | null => {
   return new URLSearchParams(query).get('state');
 };
 
-const appendState = (uri: string, state: string): string => {
+export const appendState = (uri: string, state: string): string => {
   const separator = uri.includes('?') ? '&' : '?';
   return `${uri}${separator}state=${encodeURIComponent(state)}`;
 };

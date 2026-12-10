@@ -20,9 +20,9 @@ test.afterEach(async () => {
   await stopMockServer();
 });
 
-test("signs a loopback redirectUri back in with a session JWT and the echoed state", () => {
+test("signs a loopback redirectUri back in verbatim with a session JWT", () => {
   const location = loopbackSignInRedirect(
-    "/auth/github/login?redirectUri=http%3A%2F%2Flocalhost%3A1420%2F__dev-auth&state=nonce-1",
+    "/auth/github/login?redirectUri=http%3A%2F%2Flocalhost%3A1420%2F__dev-auth%3Fstate%3Dnonce-1&state=ignored",
   );
   const target = new URL(location);
   assert.equal(

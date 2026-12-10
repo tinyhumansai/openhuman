@@ -89,9 +89,9 @@ export async function handleAuth(ctx) {
   if (method === "GET" && /^\/auth\/[^/]+\/login\/?(\?.*)?$/.test(url)) {
     // Sign-in with a loopback `redirectUri` (the browser dev build passes
     // `<vite>/__dev-auth`): answer like the real backend after a successful
-    // provider login — redirect back with a session JWT and `key=auth`,
-    // echoing `state` so the app's nonce check passes. The backend accepts
-    // only http loopback redirect targets; so does the mock.
+    // provider login — redirect back to `redirectUri` verbatim with a session
+    // JWT and `key=auth` appended. The backend accepts only http loopback
+    // redirect targets; so does the mock.
     const signInRedirect = loopbackSignInRedirect(url);
     if (signInRedirect) {
       setCors(res);
@@ -188,7 +188,5 @@ export function loopbackSignInRedirect(url) {
   }
   target.searchParams.set("token", MOCK_JWT);
   target.searchParams.set("key", "auth");
-  const state = query.get("state");
-  if (state) target.searchParams.set("state", state);
   return target.toString();
 }

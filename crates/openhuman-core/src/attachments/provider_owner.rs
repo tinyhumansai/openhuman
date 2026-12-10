@@ -8,6 +8,40 @@ use tinyagents_harness::multimodal::{
     ResolvedAttachment, ResolvedMedia, TextExtractor,
 };
 
+const UNTYPABLE_IMAGE: &str = "image attachment type cannot be determined";
+
+/// Keep attachment markers inside folded tool-result turns as plain text.
+fn demote_tool_result_markers(messages: &mut [Message]) {
+    use tinyagents_harness::multimodal::markers::{FILE_MARKER_PREFIX, IMAGE_MARKER_PREFIX};
+    for message in messages {
+        let Message::User(user) = message else {
+            continue;
+        };
+        if !matches!(user.content.first(), Some(ContentBlock::Text(text))
+            if super::super::is_tool_results_text(text))
+        {
+            continue;
+        }
+        for block in &mut user.content {
+            if let ContentBlock::Text(text) = block {
+                let files = text.matches(FILE_MARKER_PREFIX).count();
+                let images = text.matches(IMAGE_MARKER_PREFIX).count();
+                if files + images == 0 {
+                    continue;
+                }
+                tracing::debug!(
+                    files,
+                    images,
+                    "[attachments] demote_tool_result_markers: kept tool-result markers as text"
+                );
+                *text = text
+                    .replace(FILE_MARKER_PREFIX, "[FILE :")
+                    .replace(IMAGE_MARKER_PREFIX, "[IMAGE :");
+            }
+        }
+    }
+}
+
 pub(super) fn wrap(
     ctx: &crate::core::runtime::DispatchCtx,
     inner: Arc<dyn ChatModel<()>>,
@@ -25,34 +59,17 @@ pub(super) fn wrap(
         fallback_cache: std::sync::Mutex::new(std::collections::HashMap::new()),
         controls: controls.cloned(),
     });
-    let (max_images, image_mb) = config.multimodal.effective_limits();
-    let (max_files, file_mb, text_limit) = config.multimodal_files.effective_limits();
-    let request_config = MediaRequestConfig {
-        images: ImageLimits {
-            max_images,
-            max_image_size_mb: image_mb,
-            allow_remote_fetch: config.multimodal.allow_remote_fetch,
-        },
-        files: FileLimits {
-            max_files: if config.multimodal_files.max_files == 0 {
-                0
-            } else {
-                max_files
-            },
-            max_file_size_mb: file_mb,
-            max_extracted_text_chars: text_limit,
-            allow_remote_fetch: config.multimodal_files.allow_remote_fetch,
-            allowed_mime_types: config.multimodal_files.allowed_mime_types.clone(),
-        },
-        max_historical_media_items: MAX_HISTORICAL_MEDIA_BLOCKS,
-    };
+    let request_config = media_request_config(&config);
     let extractor = Arc::new(OwnedDocumentsExtractor {
         ctx: ctx.downgrade(),
     });
     let model = MediaRequestModel::new(
         inner,
         request_config,
-        |_, request| Ok(super::super::take_request_scope(&mut request.metadata)),
+        |_, request| {
+            demote_tool_result_markers(&mut request.messages);
+            Ok(super::super::take_request_scope(&mut request.metadata))
+        },
         host.clone(),
         extractor,
     );
@@ -66,6 +83,34 @@ pub(super) fn wrap(
         .with_fallback_cache(host.clone())
         .with_history_fallback(host.clone());
     Arc::new(model)
+}
+
+/// The decorator's limits for one config. They live as long as the model, so
+/// remote fetch here follows only the saved privacy mode; the live mode is read
+/// on each request by `AttachmentModel::resolve_block`.
+pub(super) fn media_request_config(config: &Config) -> MediaRequestConfig {
+    let saved_local_only = config.privacy.mode == crate::config::PrivacyMode::LocalOnly;
+    let (max_images, image_mb) = config.multimodal.effective_limits();
+    let (max_files, file_mb, text_limit) = config.multimodal_files.effective_limits();
+    MediaRequestConfig {
+        images: ImageLimits {
+            max_images,
+            max_image_size_mb: image_mb,
+            allow_remote_fetch: config.multimodal.allow_remote_fetch && !saved_local_only,
+        },
+        files: FileLimits {
+            max_files: if config.multimodal_files.max_files == 0 {
+                0
+            } else {
+                max_files
+            },
+            max_file_size_mb: file_mb,
+            max_extracted_text_chars: text_limit,
+            allow_remote_fetch: config.multimodal_files.allow_remote_fetch && !saved_local_only,
+            allowed_mime_types: config.multimodal_files.allowed_mime_types.clone(),
+        },
+        max_historical_media_items: MAX_HISTORICAL_MEDIA_BLOCKS,
+    }
 }
 
 #[async_trait]
@@ -201,7 +246,7 @@ impl MediaSourceResolver<AttachmentAccessScope> for AttachmentModel {
                         None,
                     )
                 })
-                .ok_or_else(|| "image attachment type cannot be determined".to_string())?;
+                .ok_or_else(|| UNTYPABLE_IMAGE.to_string())?;
         } else if let Some(mime_hint) = metadata.mime_hint.as_deref() {
             // Typed per-block metadata is authoritative for that reference.
             // Marker references pass no hint and retain source detection.
@@ -348,6 +393,7 @@ impl MediaHistoryFallback<AttachmentAccessScope> for AttachmentModel {
         if !error.contains(super::super::SOURCE_MISSING_MARKER)
             && !error.contains("attachments are disabled for this origin")
             && !error.contains("remote attachment fetch is disabled")
+            && !error.contains(UNTYPABLE_IMAGE)
         {
             return None;
         }

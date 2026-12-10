@@ -93,7 +93,14 @@ impl EventHandler<DomainEvent> for BackgroundDeliveryHandler {
                 }
             }
         }
-        for drain in drain_schedule_in(saas, event, |p| live.get(p).cloned()) {
+        let resolve = |owner: &crate::core::runtime::Tenant| match owner.profile.as_deref() {
+            Some(profile) => live.get(profile).cloned(),
+            None => owner
+                .agent
+                .as_deref()
+                .and_then(crate::storage::agents::context_for),
+        };
+        for drain in drain_schedule_in(saas, event, resolve) {
             match drain.owner {
                 // Re-enter the owner's scope so the scheduled task inherits it.
                 Some(ctx) => {
