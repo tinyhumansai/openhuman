@@ -4,6 +4,7 @@
 use std::borrow::Cow;
 
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 
 use super::summarize_action;
 
@@ -11,6 +12,7 @@ const COMPOSIO_EXECUTE_TOOL: &str = "composio_execute";
 const INVALID_COMPOSIO_APPROVAL_NAME: &str = "composio_execute:<invalid-action>";
 const MCP_TOOL_CALL_TOOL: &str = "mcp_registry_tool_call";
 const INVALID_MCP_APPROVAL_NAME: &str = "mcp_registry_tool_call:<invalid-target>";
+const MAX_IDENTITY_BYTES: usize = 256;
 const UNAVAILABLE_WALLET_APPROVAL_NAME: &str = "wallet_execute_prepared:<unavailable>";
 
 /// The identity and card summary of one approval-bound tool call.
@@ -38,6 +40,42 @@ pub(crate) fn is_grantable(identity: &str) -> bool {
     .contains(&identity)
 }
 
+fn digest(parts: &[&str]) -> String {
+    let mut hasher = Sha256::new();
+    for part in parts {
+        hasher.update((part.len() as u64).to_le_bytes());
+        hasher.update(part.as_bytes());
+    }
+    hex::encode(hasher.finalize())
+}
+
+fn escape_segment(segment: &str) -> String {
+    let mut out = String::with_capacity(segment.len());
+    for ch in segment.chars() {
+        if matches!(ch, ':' | '%') || ch.is_control() {
+            let mut buf = [0u8; 4];
+            for byte in ch.encode_utf8(&mut buf).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+fn mcp_identity(server: &str, tool: &str) -> String {
+    let identity = format!(
+        "{MCP_TOOL_CALL_TOOL}:{}:{}",
+        escape_segment(server),
+        escape_segment(tool)
+    );
+    if identity.len() <= MAX_IDENTITY_BYTES {
+        return identity;
+    }
+    format!("{MCP_TOOL_CALL_TOOL}:%{}", digest(&[server, tool]))
+}
+
 /// `composio_execute` and `mcp_registry_tool_call` each carry many actions
 /// under one tool name, so their identity names the action itself.
 fn approval_tool_name<'a>(tool_name: &'a str, args: &'a Value) -> Cow<'a, str> {
@@ -47,9 +85,7 @@ fn approval_tool_name<'a>(tool_name: &'a str, args: &'a Value) -> Cow<'a, str> {
             None => Cow::Borrowed(INVALID_COMPOSIO_APPROVAL_NAME),
         },
         MCP_TOOL_CALL_TOOL => match (trimmed(args, "server_id"), trimmed(args, "tool_name")) {
-            (Some(server), Some(tool)) => {
-                Cow::Owned(format!("{MCP_TOOL_CALL_TOOL}:{server}:{tool}"))
-            }
+            (Some(server), Some(tool)) => Cow::Owned(mcp_identity(server, tool)),
             _ => Cow::Borrowed(INVALID_MCP_APPROVAL_NAME),
         },
         _ => Cow::Borrowed(tool_name),
@@ -58,7 +94,8 @@ fn approval_tool_name<'a>(tool_name: &'a str, args: &'a Value) -> Cow<'a, str> {
 
 /// The target of a prepared wallet transfer: the exact transfer from the
 /// sending account when the quote is known, otherwise a placeholder identity
-/// that is never granted.
+/// that is never granted. The identity is a digest so transfer details stay
+/// out of the tool name that is logged and shown.
 #[cfg(feature = "web3")]
 fn wallet_target(
     tool_name: &str,
@@ -71,17 +108,27 @@ fn wallet_target(
             summary: summarize_action(tool_name, args),
         };
     };
-    let network = quote
-        .evm_network
-        .map_or(quote.chain.as_str(), |network| network.as_str());
+    let network = match quote.evm_network {
+        Some(network) => network.as_str().to_string(),
+        None if quote.chain == tinywallet_bus::wire::WalletChain::Solana => {
+            format!("solana-{:?}", crate::web3::wallet::solana_cluster()).to_lowercase()
+        }
+        None => quote.chain.as_str().to_string(),
+    };
     let asset = quote
         .token_address
         .as_deref()
         .unwrap_or(&quote.asset_symbol);
     ApprovalTarget {
         identity: format!(
-            "{tool_name}:{network}:{}:{}:{asset}:{}",
-            quote.from_address, quote.to_address, quote.amount_raw
+            "{tool_name}:{}",
+            digest(&[
+                &network,
+                &quote.from_address,
+                &quote.to_address,
+                asset,
+                &quote.amount_raw
+            ])
         ),
         summary: format!(
             "Send {} {} to {} on {network}",

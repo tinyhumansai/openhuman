@@ -23,6 +23,24 @@ fn an_mcp_call_is_identified_and_summarized_by_its_server_and_tool() {
 }
 
 #[test]
+fn colons_in_server_or_tool_names_do_not_collide() {
+    let a = approval_target("mcp_registry_tool_call", &mcp("alpha:beta", "send"));
+    let b = approval_target("mcp_registry_tool_call", &mcp("alpha", "beta:send"));
+    assert_ne!(a.identity, b.identity);
+    assert!(is_grantable(&a.identity));
+}
+
+#[test]
+fn an_overlong_mcp_identity_is_bounded_and_still_distinct() {
+    let long = "t".repeat(400);
+    let a = approval_target("mcp_registry_tool_call", &mcp("alpha", &long));
+    let b = approval_target("mcp_registry_tool_call", &mcp("alpha", &format!("{long}x")));
+    assert!(a.identity.len() <= 256);
+    assert!(is_grantable(&a.identity));
+    assert_ne!(a.identity, b.identity);
+}
+
+#[test]
 fn an_mcp_call_without_a_server_or_tool_shares_no_identity_with_a_real_target() {
     for args in [
         json!({}),
@@ -120,10 +138,11 @@ mod wallet {
             target.summary,
             format!("Send 1.5 ETH to 0xbob on {network}")
         );
-        assert_eq!(
-            target.identity,
-            format!("wallet_execute_prepared:{network}:0xalice:0xbob:ETH:1500000000000000000")
-        );
+        assert!(target.identity.starts_with("wallet_execute_prepared:"));
+        for detail in ["0xalice", "0xbob", "1500000000000000000", network] {
+            assert!(!target.identity.contains(detail), "{detail}");
+        }
+        assert!(target.identity.len() <= 256);
     }
 
     #[test]
@@ -150,10 +169,28 @@ mod wallet {
         solana.chain = WalletChain::Solana;
         solana.evm_network = None;
         let target = wallet_target(TOOL, &args(), Some(&solana));
-        assert!(target.summary.ends_with(" on solana"));
-        assert!(target
-            .identity
-            .starts_with("wallet_execute_prepared:solana:"));
+        assert!(target.summary.contains(" on solana-"));
+        assert_ne!(
+            target.identity,
+            wallet_target(TOOL, &args(), Some(&quote())).identity
+        );
+    }
+
+    #[test]
+    fn the_solana_cluster_is_part_of_the_identity() {
+        let mut solana = quote();
+        solana.chain = WalletChain::Solana;
+        solana.evm_network = None;
+        let _guard = crate::web3::wallet::test_support::RPC_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        std::env::set_var("OPENHUMAN_SOLANA_CLUSTER", "devnet");
+        let devnet = wallet_target(TOOL, &args(), Some(&solana));
+        std::env::set_var("OPENHUMAN_SOLANA_CLUSTER", "mainnet");
+        let mainnet = wallet_target(TOOL, &args(), Some(&solana));
+        std::env::remove_var("OPENHUMAN_SOLANA_CLUSTER");
+        assert_ne!(devnet.identity, mainnet.identity);
+        assert!(devnet.summary.ends_with(" on solana-devnet"));
     }
 
     #[test]
