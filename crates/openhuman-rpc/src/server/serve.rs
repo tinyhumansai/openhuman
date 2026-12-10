@@ -177,7 +177,7 @@ pub async fn serve(
         listener,
         listen_port,
         bind_addr,
-        pick.fallback_from,
+        fallback_from,
         ready_tx,
         shutdown_token,
     )
