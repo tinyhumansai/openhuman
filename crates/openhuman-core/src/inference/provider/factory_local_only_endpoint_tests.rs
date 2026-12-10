@@ -33,6 +33,8 @@ async fn local_only_refuses_ollama_cloud_proxied_models() {
         "ollama:gpt-oss:120b-cloud",
         "ollama:kimi-k2:1t-cloud@0.2",
         "ollama:deepseek-v3.1:671B-Cloud",
+        "ollama:glm-4.6:cloud",
+        "ollama:minimax-m2:CLOUD@0.2",
     ] {
         assert!(
             local_only_violation(PrivacyMode::LocalOnly, provider).is_some(),

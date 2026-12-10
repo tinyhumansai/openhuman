@@ -11,6 +11,7 @@ use tinyinference_embeddings::{EmbeddingModel, UnavailableEmbeddingModel};
 use tinyinference_providers::route::custom_provider_string;
 
 use super::embedding_scope::credential_scope;
+use super::local_only;
 use crate::inference::provider::factory::PROVIDER_OPENHUMAN;
 use crate::inference::registry::ProviderContext;
 use crate::security::approval::ApprovalChatContext;
@@ -119,6 +120,21 @@ fn inspection_managed_factory(config: &Config) -> ManagedModelFactory {
     })
 }
 
+/// `model` behind the local-only check for the provider `selected` names.
+fn guard(
+    model: Box<dyn EmbeddingModel>,
+    selected: &EmbeddingFactorySettings,
+    selected_mode: Option<crate::config::PrivacyMode>,
+) -> Box<dyn EmbeddingModel> {
+    local_only::guard(
+        model,
+        &selected.provider,
+        &selected.model,
+        &selected.ollama_base_url,
+        selected_mode,
+    )
+}
+
 pub(super) fn credential_resolver(api_key: String) -> CredentialResolver {
     Arc::new(move |_| api_key.clone())
 }
@@ -135,20 +151,18 @@ pub async fn create_embedding_provider_with_credentials(
         .filter(|_| provider == "custom")
         .map(|endpoint| custom_provider_string("custom", Some(endpoint)))
         .unwrap_or_else(|| provider.to_owned());
+    let selected = settings(
+        &provider,
+        model,
+        dimensions,
+        tinyinference_local::ollama::ollama_base_url(),
+    );
     let api_key = api_key.to_owned();
     let credentials: CredentialResolver = Arc::new(move |_| api_key.clone());
-    let model = create_configured_embedding_model(
-        &settings(
-            &provider,
-            model,
-            dimensions,
-            tinyinference_local::ollama::ollama_base_url(),
-        ),
-        &credentials,
-        &managed_factory(None, None),
-    )
-    .await?;
-    Ok(model)
+    let model =
+        create_configured_embedding_model(&selected, &credentials, &managed_factory(None, None))
+            .await?;
+    Ok(guard(model, &selected, None))
 }
 
 /// Creates a provider using OpenHuman's credential and endpoint configuration.
@@ -205,7 +219,7 @@ pub async fn create_embedding_provider_for_inspection(
         &inspection_managed_factory(config),
     )
     .await?;
-    Ok(model)
+    Ok(guard(model, &selected, Some(config.privacy.mode)))
 }
 
 /// [`create_embedding_provider_with_config`] for a call made in a chat turn:
@@ -240,7 +254,7 @@ pub async fn create_embedding_provider_for_chat(
         &managed_factory(Some(config.clone()), chat),
     )
     .await?;
-    Ok(model)
+    Ok(guard(model, &selected, None))
 }
 
 /// Returns the configured provider, falling back to managed embeddings. Its
@@ -274,7 +288,7 @@ pub async fn default_embedding_provider_for_chat(
         log::warn!("[embeddings::factory] managed fallback failed to build: {error}");
         Box::new(tinyinference_embeddings::NoopEmbeddingModel)
     });
-    Arc::from(model)
+    Arc::from(guard(model, &selected, None))
 }
 
 #[cfg(test)]

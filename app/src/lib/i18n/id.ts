@@ -1668,6 +1668,7 @@ const messages: TranslationMap = {
   'chat.flowProposal.error': 'Alur kerja tidak dapat disimpan. Silakan coba lagi.',
   'chat.flowProposal.versionConflict':
     'Alur kerja ini berubah setelah usulan dibuat, jadi tidak ditimpa. Minta revisi baru.',
+  'chat.flowProposal.loadError': 'Tidak dapat memuat alur tersimpan untuk dibandingkan.',
   'chat.flowProposal.enableError':
     'Alur kerja disimpan, tetapi tidak dapat diaktifkan. Coba lagi, atau aktifkan dari halaman Workflows.',
   'chat.flowProposal.savedConfirmation': 'Tersimpan',
@@ -1694,6 +1695,14 @@ const messages: TranslationMap = {
     'Pilih metode di bawah: kirim pesan ke bot OpenHuman terkelola untuk menautkannya, atau tempel token bot Anda sendiri dari @BotFather.',
   'channels.connectHelp.slackNote':
     'Mencari Slack? Slack terhubung sebagai aplikasi di Koneksi → OAuth, bukan sebagai saluran pesan di sini.',
+  'channels.yuanbao.allowAnyone': 'Izinkan siapa pun mengirim pesan ke bot',
+  'channels.yuanbao.allowAnyoneHint':
+    'Siapa pun yang menemukan bot dapat berbicara dengan agen Anda.',
+  'channels.yuanbao.allowedUsers': 'ID pengguna Yuanbao yang diizinkan',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'ID pengguna Yuanbao yang dipisahkan koma yang boleh mengirim pesan ke bot',
+  'channels.yuanbao.allowedUsersRequired':
+    'Tambahkan setidaknya satu ID pengguna Yuanbao, atau izinkan siapa pun mengirim pesan ke bot',
   'channels.yuanbao.connect': 'Hubungkan',
   'channels.yuanbao.connecting': 'Menghubungkan…',
   'channels.yuanbao.fieldRequired': '{field} wajib diisi',
@@ -2076,7 +2085,17 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': 'Usulan perubahan',
   'flows.copilot.added': '{count} ditambahkan',
   'flows.copilot.removed': '{count} dihapus',
-  'flows.copilot.noChanges': 'Usulan ini tidak mengubah simpul apa pun.',
+  'flows.copilot.noChanges': 'Tidak ada perubahan langkah atau koneksi dalam usulan ini.',
+  'flows.copilot.field.kind': 'Jenis',
+  'flows.copilot.field.name': 'Nama',
+  'flows.copilot.field.ports': 'Port',
+  'flows.copilot.field.typeVersion': 'Versi jenis',
+  'flows.copilot.field.config': 'Pengaturan',
+  'flows.copilot.field.requireApproval': 'Wajib persetujuan',
+  'flows.copilot.changed': '{count} diubah',
+  'flows.copilot.connectionsChanged': '{count} koneksi diubah',
+  'flows.copilot.diff.before': 'Sebelum',
+  'flows.copilot.diff.after': 'Sesudah',
   'flows.copilot.acceptAndSave': 'Terima & simpan',
   'flows.copilot.saveAndEnable': 'Simpan & aktifkan',
   'flows.copilot.saving': 'Menyimpan…',
@@ -2335,6 +2354,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Tetap aktifkan',
   'flows.enableApproval.granting': 'Menyetujui…',
   'flows.enableApproval.error': 'Tidak dapat menyimpan persetujuan. Silakan coba lagi.',
+  'flows.enableApproval.changed':
+    'Alur kerja ini berubah setelah Anda meninjaunya, jadi tidak ada yang disetujui atau diaktifkan. Tinjau lagi.',
+  'flows.enableApproval.changedAfterApproval':
+    'Alur kerja ini berubah setelah persetujuan Anda disimpan, jadi tidak diaktifkan. Tinjau lagi.',
+  'flows.enableApproval.changedAfterSave':
+    'Orang lain mengubah alur kerja ini setelah Anda menyimpannya. Muat versi terbaru untuk meninjaunya.',
   'flows.enableApproval.blockedHint': 'Diblokir oleh pengaturan akses agen Anda.',
   'flows.enableApproval.dynamicHint':
     'Ditentukan saat alur kerja berjalan; akan bertanya jika diperlukan.',

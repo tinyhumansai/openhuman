@@ -128,6 +128,8 @@ pub struct BrowserTool {
     /// Set once this tool typed a keychain password: from then on it takes
     /// no picture at all (`capture`), whatever the page seems to show.
     password_typed: std::sync::atomic::AtomicBool,
+    /// The page the agent last took a snapshot of.
+    seen_page: StdMutex<Option<keychain::SeenPage>>,
     /// Serves the calls of a run whose agent's browser is view-only
     /// (`AgentExt::browser_view_only`): its own sessions, opened on a fresh
     /// profile and pooled under their own keys. `None` on that tool itself.
@@ -149,6 +151,7 @@ impl BrowserTool {
             thread_key: StdMutex::new(None),
             max_steps: max_steps.clamp(1, 100),
             password_typed: std::sync::atomic::AtomicBool::new(false),
+            seen_page: StdMutex::new(None),
             view_only_tool: view_only,
         }
     }
@@ -517,8 +520,9 @@ impl BrowserTool {
                 self.capture(&id, "open").await;
                 Ok(serde_json::to_value(page)?)
             }
-            "snapshot" => Ok(serde_json::to_value(
-                self.client
+            "snapshot" => {
+                let snapshot = self
+                    .client
                     .snapshot(
                         &id,
                         SnapshotRequest {
@@ -529,8 +533,12 @@ impl BrowserTool {
                             ..SnapshotRequest::default()
                         },
                     )
-                    .await?,
-            )?),
+                    .await?;
+                if let Ok(mut seen) = self.seen_page.lock() {
+                    *seen = Some(keychain::SeenPage::of(&snapshot));
+                }
+                Ok(serde_json::to_value(snapshot)?)
+            }
             "read_page" => Ok(serde_json::to_value(
                 self.client
                     .read_page(
@@ -593,7 +601,9 @@ impl BrowserTool {
                     .as_str()
                     .unwrap_or_default()
                     .to_owned();
-                let secret = keychain::substitute(&self.client, &id, &mut action).await?;
+                let seen = self.seen_page.lock().ok().and_then(|seen| seen.clone());
+                let secret =
+                    keychain::substitute(&self.client, &id, seen.as_ref(), &mut action).await?;
                 if secret.is_some() {
                     // Before the password goes out: a call cancelled while
                     // it is being typed still leaves the session unpictured.

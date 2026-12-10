@@ -1,8 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 
 import { useT } from '../lib/i18n/I18nContext';
-import { handleDeepLinkUrls } from '../utils/desktopDeepLinkListener';
+import {
+  handleDeepLinkUrls,
+  restoreStashedAuthDeepLinkState,
+} from '../utils/desktopDeepLinkListener';
 
 interface WebCallbackPageProps {
   callbackKind?: string;
@@ -35,17 +38,15 @@ export default function WebCallbackPage({
   const kind = callbackKind ?? routeKind;
   const status = callbackStatus ?? routeStatus;
 
+  const handledCallback = useRef<string | null>(null);
+
   useEffect(() => {
     const synthetic = buildSyntheticDeepLink(kind, status, location.search);
-    if (!synthetic) return;
+    if (!synthetic || handledCallback.current === synthetic) return;
+    handledCallback.current = synthetic;
 
-    // This is the SAME-ORIGIN web callback route, reached only through the app's
-    // own routing / the backend OAuth redirect — not via the OS `openhuman://`
-    // scheme that any external app can trigger. The C3 state-nonce CSRF guard
-    // targets that custom-scheme transport, so it does not apply here; pass
-    // requireStateNonce:false. (Web-build login-CSRF hardening — binding this
-    // callback to a backend-echoed OAuth state — is tracked as a follow-up.)
-    void handleDeepLinkUrls([synthetic], { requireStateNonce: false });
+    if (kind === 'auth') restoreStashedAuthDeepLinkState();
+    void handleDeepLinkUrls([synthetic]);
   }, [kind, status, location.search]);
 
   return (

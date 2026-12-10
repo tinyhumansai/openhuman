@@ -6,30 +6,40 @@
 // module's imports. Split out of `spawn_subagent_workflow.rs` to keep it under
 // the layout check's line limit.
 
-/// [`saved_flow_presence`] without parking an async worker. The `flows.get`
-/// handler reaches the flow catalog through the storage bridge, which waits
+/// [`flows_get`] without parking an async worker. The `flows.get` handler
+/// reaches the flow catalog through the storage bridge, which waits
 /// synchronously (up to the catalog proxy's timeout). On a multi-threaded
-/// runtime the probe runs under `block_in_place`, which hands this worker's
-/// other tasks to another worker while it waits; the probe stays in this task,
-/// so it keeps `ctx`. A current-thread runtime (unit tests) has no other worker
-/// to hand off to, so the probe is simply awaited there.
+/// runtime the lookup runs under `block_in_place`, which hands this worker's
+/// other tasks to another worker while it waits; the lookup stays in this
+/// task, so it keeps `ctx`. A current-thread runtime (unit tests) has no other
+/// worker to hand off to, so the lookup is simply awaited there.
+async fn flows_get_off_worker(
+    ctx: &DispatchCtx,
+    thread_id: &str,
+    flow_id: &str,
+) -> Result<serde_json::Value, String> {
+    match tokio::runtime::Handle::try_current() {
+        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+            log::trace!(
+                "[spawn_subagent] saved-flow lookup in block_in_place \
+                 thread_id={thread_id} flow_id={flow_id}"
+            );
+            tokio::task::block_in_place(|| handle.block_on(ctx.enter(flows_get(ctx, flow_id))))
+        }
+        _ => flows_get(ctx, flow_id).await,
+    }
+}
+
+/// [`saved_flow_presence`] of `flow_id`, looked up off the worker.
 async fn saved_flow_presence_off_worker(
     ctx: &DispatchCtx,
     thread_id: &str,
     flow_id: &str,
 ) -> SavedFlowPresence {
-    match tokio::runtime::Handle::try_current() {
-        Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
-            log::trace!(
-                "[spawn_subagent] saved-flow presence probe in block_in_place \
-                 thread_id={thread_id} flow_id={flow_id}"
-            );
-            tokio::task::block_in_place(|| {
-                handle.block_on(ctx.enter(saved_flow_presence(ctx, flow_id)))
-            })
-        }
-        _ => saved_flow_presence(ctx, flow_id).await,
-    }
+    saved_flow_presence(
+        flow_id,
+        &flows_get_off_worker(ctx, thread_id, flow_id).await,
+    )
 }
 
 /// Drop a proposal's receipt for a flow that no longer exists (its

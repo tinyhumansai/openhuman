@@ -30,7 +30,6 @@ pub(crate) use native::{
 };
 #[path = "staged/native.rs"]
 mod native;
-#[cfg(test)]
 pub(super) use native::read_staged_file_bounded;
 use native::STAGED_TTL_SECS;
 pub(super) use native::{STAGED_COLLECTION, STAGED_DOMAIN};

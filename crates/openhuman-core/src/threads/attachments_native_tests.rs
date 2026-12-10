@@ -83,7 +83,7 @@ async fn staged_native_image_is_readable_only_with_a_current_grant() {
         &source(MediaKind::Image),
         "pic.png",
         "image/png",
-        b"png-bytes",
+        b"\x89PNG\r\n\x1a\npng-bytes",
     )
     .await;
     let id = opaque(&part);
@@ -91,7 +91,7 @@ async fn staged_native_image_is_readable_only_with_a_current_grant() {
     let (bytes, mime, path) = read(&f, &id, std::slice::from_ref(&part), false)
         .await
         .unwrap();
-    assert_eq!(bytes, b"png-bytes");
+    assert_eq!(bytes, b"\x89PNG\r\n\x1a\npng-bytes");
     assert_eq!(mime, "image/png");
     assert!(!path.is_empty());
 
@@ -131,7 +131,7 @@ async fn committed_native_attachment_stays_readable_for_history_only_when_allowe
         &source(MediaKind::Image),
         "pic.png",
         "image/png",
-        b"history-bytes",
+        b"\x89PNG\r\n\x1a\nhistory-bytes",
     )
     .await;
     let id = opaque(&part);
@@ -161,7 +161,7 @@ async fn committed_native_attachment_stays_readable_for_history_only_when_allowe
         "{denied}"
     );
     let (bytes, _, _) = read(&f, &id, &[], true).await.unwrap();
-    assert_eq!(bytes, b"history-bytes");
+    assert_eq!(bytes, b"\x89PNG\r\n\x1a\nhistory-bytes");
 }
 
 #[tokio::test]
@@ -172,7 +172,7 @@ async fn canceled_native_attachment_cannot_be_read_even_with_a_grant() {
         &source(MediaKind::Image),
         "pic.png",
         "image/png",
-        b"cancel-me",
+        b"\x89PNG\r\n\x1a\ncancel-me",
     )
     .await;
     let id = opaque(&part);
@@ -286,7 +286,7 @@ async fn staging_rejects_empty_input_and_unstageable_kinds_without_leaving_files
         &source(MediaKind::Image),
         "y.png",
         "image/png",
-        b"bytes",
+        b"\x89PNG\r\n\x1a\nbytes",
         &f.lease,
     )
     .await
@@ -340,7 +340,7 @@ async fn discarding_staged_native_parts_removes_files_and_empty_input_is_a_no_op
         &source(MediaKind::Image),
         "gone.png",
         "image/png",
-        b"discard",
+        b"\x89PNG\r\n\x1a\ndiscard",
     )
     .await;
     let workspace = crate::attachments::thread_action_dir(
@@ -534,6 +534,65 @@ fn typed_parts_pair_with_staged_files_and_drop_provider_locations() {
     assert_eq!(public_refs(&metadata), public);
     strip_private_metadata(&mut metadata);
     assert!(public_refs(&metadata).is_empty());
+}
+
+#[tokio::test]
+async fn a_native_image_without_an_image_signature_is_refused_when_staged() {
+    let f = fixture();
+    let err = stage_native_channel_part(
+        &f.ctx,
+        THREAD,
+        &f.config,
+        &source(MediaKind::Image),
+        "photo.heic",
+        "image/png",
+        b"\0\0\0\x18ftypheic",
+        &f.lease,
+    )
+    .await
+    .unwrap_err();
+    assert!(err.contains("no longer allowed"), "{err}");
+    let workspace = crate::attachments::thread_action_dir(
+        &f.ctx,
+        &f.config,
+        &f.config.workspace_dir,
+        Some(THREAD),
+    )
+    .await
+    .unwrap();
+    let leftovers = walk_files(&workspace);
+    assert!(
+        leftovers.is_empty(),
+        "refused staging removed its file: {leftovers:?}"
+    );
+}
+
+#[test]
+fn a_typed_image_staged_as_a_file_becomes_a_file_part() {
+    let parts = [ContentPart::Image {
+        media: MediaReference {
+            kind: MediaKind::Image,
+            ..Default::default()
+        },
+        caption: Some("holiday".into()),
+        alt_text: None,
+    }];
+    let files = vec![stored_file("photo.heic", "application/octet-stream", 12)];
+    let entries = from_staged_parts(&parts, &files).unwrap();
+    match &entries[0].0 {
+        ContentPart::File {
+            media,
+            caption: Some(caption),
+            ..
+        } => {
+            assert_eq!(caption, "holiday");
+            assert_eq!(
+                media.content_type.as_deref(),
+                Some("application/octet-stream")
+            );
+        }
+        other => panic!("file part expected: {other:?}"),
+    }
 }
 
 #[test]

@@ -68,6 +68,24 @@ impl ApprovalGate {
                 );
             }
         };
+        let args_redacted = match fit_arguments(args_redacted) {
+            Ok(args) => args,
+            Err(error) => {
+                tracing::warn!(
+                    tool = tool_name,
+                    %error,
+                    "[approval::gate] approval arguments do not fit; denying"
+                );
+                return (
+                    GateOutcome::Deny {
+                        reason: format!(
+                            "{POLICY_DENIED_MARKER} Approval details are too large to show in full; refusing '{tool_name}'."
+                        ),
+                    },
+                    None,
+                );
+            }
+        };
         if self.audit_failure_latched() {
             return (
                 GateOutcome::Deny {
@@ -660,25 +678,6 @@ impl ApprovalGate {
             }
         }
     }
-}
-
-/// Largest argument document handed to the engine, in bytes. The module refuses
-/// more than 32 KiB; what the host redacts is far smaller, and anything larger is
-/// stood in for by its size rather than failing the whole call.
-const MAX_ARGUMENT_BYTES: usize = 30_000;
-
-/// The arguments as the engine takes them: always a JSON object of bounded size.
-fn object_arguments(value: serde_json::Value) -> serde_json::Value {
-    let object = match value {
-        serde_json::Value::Object(_) => value,
-        serde_json::Value::Null => serde_json::json!({}),
-        other => serde_json::json!({ "value": other }),
-    };
-    let bytes = object.to_string().len();
-    if bytes > MAX_ARGUMENT_BYTES {
-        return serde_json::json!({ "truncated": true, "bytes": bytes });
-    }
-    object
 }
 
 /// The origin class the engine is told for a turn. The verdict for each class

@@ -334,3 +334,50 @@ fn schedule_unknown_action_treated_as_external_effect() {
     assert!(tool.external_effect_with_args(&json!({ "action": "explode" })));
     assert!(tool.external_effect_with_args(&json!({})));
 }
+
+#[tokio::test]
+async fn a_sandboxed_agent_cannot_schedule_a_shell_command() {
+    let (_tmp, config, security) = test_setup().await;
+    let (_run, context) = crate::cron::tools::tests::sandboxed_context();
+    let tool = ScheduleTool::new(security, config.clone());
+
+    let result = tool
+        .execute_with_context(
+            json!({
+                "action": "create",
+                "expression": "*/5 * * * *",
+                "command": "echo hello"
+            }),
+            tinytools::ToolCallOptions::default(),
+            Some(&context),
+        )
+        .await
+        .unwrap();
+
+    assert!(result.is_error, "{}", result.output());
+    assert!(result.output().contains("sandbox"), "{}", result.output());
+    assert!(cron::list_jobs(&config).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_sandboxed_agent_can_schedule_an_agent_prompt() {
+    let (_tmp, config, security) = test_setup().await;
+    let (_run, context) = crate::cron::tools::tests::sandboxed_context();
+    let tool = ScheduleTool::new(security, config.clone());
+
+    let result = tool
+        .execute_with_context(
+            json!({
+                "action": "create",
+                "expression": "*/5 * * * *",
+                "prompt": "remind me to drink water"
+            }),
+            tinytools::ToolCallOptions::default(),
+            Some(&context),
+        )
+        .await
+        .unwrap();
+
+    assert!(!result.is_error, "{}", result.output());
+    assert_eq!(cron::list_jobs(&config).unwrap().len(), 1);
+}

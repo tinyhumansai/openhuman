@@ -416,6 +416,71 @@ fn is_openhuman_root_body(body: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Names the listening socket a supervising process hands to the core.
+pub const LISTEN_FD_ENV_VAR: &str = "OPENHUMAN_CORE_LISTEN_FD";
+
+type HandedListener = Option<std::io::Result<std::net::TcpListener>>;
+
+static HANDED_LISTENER: std::sync::Mutex<HandedListener> = std::sync::Mutex::new(None);
+
+/// Adopts the listening socket named by [`LISTEN_FD_ENV_VAR`], if any, and
+/// removes the variable so no child process sees it. Call from `main` before
+/// any other thread starts.
+pub fn adopt_handed_listener_from_env() {
+    let Some(raw) = std::env::var_os(LISTEN_FD_ENV_VAR) else {
+        return;
+    };
+    // SAFETY: called from `main` before any other thread exists.
+    unsafe { std::env::remove_var(LISTEN_FD_ENV_VAR) };
+    *HANDED_LISTENER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(adopt_listener(&raw));
+}
+
+/// The socket adopted by [`adopt_handed_listener_from_env`], handed out once.
+pub(crate) fn take_handed_listener() -> std::io::Result<Option<std::net::TcpListener>> {
+    HANDED_LISTENER
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+        .transpose()
+}
+
+/// Takes ownership of the descriptor named by `raw` and returns a
+/// close-on-exec, non-blocking duplicate of it.
+#[cfg(unix)]
+fn adopt_listener(raw: &std::ffi::OsStr) -> std::io::Result<std::net::TcpListener> {
+    use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+
+    let fd: RawFd = raw
+        .to_str()
+        .and_then(|s| s.trim().parse().ok())
+        .filter(|fd| *fd > 2)
+        .ok_or_else(|| {
+            std::io::Error::new(
+                ErrorKind::InvalidInput,
+                format!("{LISTEN_FD_ENV_VAR} is not a descriptor number"),
+            )
+        })?;
+    // SAFETY: the supervising process passed this descriptor to this process
+    // alone and nothing else here owns it.
+    let handed = unsafe { OwnedFd::from_raw_fd(fd) };
+    let listener = std::net::TcpListener::from(handed.try_clone()?);
+    drop(handed);
+    listener.local_addr()?;
+    listener.set_nonblocking(true)?;
+    debug!("[core] adopted the listening socket handed in by the supervisor");
+    Ok(listener)
+}
+
+#[cfg(not(unix))]
+fn adopt_listener(_raw: &std::ffi::OsStr) -> std::io::Result<std::net::TcpListener> {
+    Err(std::io::Error::new(
+        ErrorKind::Unsupported,
+        format!("{LISTEN_FD_ENV_VAR} needs a Unix host"),
+    ))
+}
+
 #[cfg(test)]
 #[path = "listen_port_tests.rs"]
 mod tests;

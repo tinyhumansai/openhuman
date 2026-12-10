@@ -404,3 +404,111 @@ async fn github_files_per_repository_only_when_switched_on() {
         "one belief build per node written"
     );
 }
+
+#[test]
+fn network_readers_are_anchored_in_the_memory_state_dir() {
+    let tmp = tempfile::tempdir().unwrap();
+    let config = Config {
+        action_dir: tmp.path().join("actions"),
+        ..config_in(&tmp)
+    };
+    for kind in [
+        MemorySourceKind::Github,
+        MemorySourceKind::Link,
+        MemorySourceKind::Rss,
+    ] {
+        let anchor = reader_anchor(&config, kind);
+        assert_eq!(anchor, config.workspace_dir.join("memory"));
+        assert!(!anchor.starts_with(&config.action_dir));
+    }
+}
+
+#[test]
+fn folder_and_file_readers_stay_anchored_on_the_action_dir() {
+    let tmp = tempfile::tempdir().unwrap();
+    let config = Config {
+        action_dir: tmp.path().join("actions"),
+        ..config_in(&tmp)
+    };
+    for kind in [MemorySourceKind::Folder, MemorySourceKind::File] {
+        assert_eq!(reader_anchor(&config, kind), config.action_dir);
+    }
+}
+
+fn git(dir: &std::path::Path, args: &[&str]) {
+    let status = std::process::Command::new("git")
+        .args([
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@example.com",
+            "-c",
+            "commit.gpgsign=false",
+        ])
+        .args(args)
+        .current_dir(dir)
+        .status()
+        .unwrap();
+    assert!(status.success(), "git {args:?}");
+}
+
+#[tokio::test]
+async fn github_sync_keeps_its_clone_in_the_memory_state_dir() {
+    let tmp = tempfile::tempdir().unwrap();
+    let config = Config {
+        action_dir: tmp.path().join("actions"),
+        ..config_in(&tmp)
+    };
+    let engine = bind_reference(&config);
+    std::fs::create_dir_all(&config.action_dir).unwrap();
+
+    let upstream = tmp.path().join("upstream");
+    std::fs::create_dir_all(&upstream).unwrap();
+    git(&upstream, &["init", "-q", "-b", "main"]);
+    git(
+        &upstream,
+        &["commit", "-q", "--allow-empty", "-m", "seeded commit"],
+    );
+
+    let clone = config
+        .workspace_dir
+        .join("memory")
+        .join("git_cache")
+        .join("acme")
+        .join("api.git");
+    std::fs::create_dir_all(clone.parent().unwrap()).unwrap();
+    git(
+        tmp.path(),
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            "upstream",
+            &clone.display().to_string(),
+        ],
+    );
+
+    let source = MemorySourceConfig {
+        id: "gh".into(),
+        kind: MemorySourceKind::Github,
+        target: "https://github.com/acme/api".into(),
+        label: "gh".into(),
+        schedule_mins: None,
+        namespace: None,
+    };
+    run_capped(&config, &source, Some(0)).await.unwrap();
+
+    let commits = stored(
+        &engine,
+        MetaFilter {
+            source_id: Some("gh".into()),
+            ..MetaFilter::default()
+        },
+    )
+    .await;
+    assert!(
+        commits.iter().any(|hit| hit.text.contains("seeded commit")),
+        "the commit was read from the clone under the memory state dir"
+    );
+    assert!(!config.action_dir.join("git_cache").exists());
+}

@@ -38,6 +38,8 @@ pub(crate) struct SessionCacheFingerprint {
     /// agent asked for the same thread id) would hand one owner another's
     /// conversation.
     pub(super) workspace_dir: std::path::PathBuf,
+    /// The user's saved tool selection the agent's tool set was filtered by.
+    pub(super) tool_scope_signature: String,
 }
 
 pub(super) struct SessionEntry {

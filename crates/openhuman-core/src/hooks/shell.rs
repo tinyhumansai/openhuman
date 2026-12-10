@@ -96,6 +96,9 @@ pub(super) fn command(command: &str) -> tokio::process::Command {
     process
 }
 
+/// Variables a hook command never inherits.
+const WITHHELD_ENVIRONMENT: [&str; 1] = ["OPENHUMAN_MCP_AUTH_TOKEN"];
+
 fn from_selection(selection: &ShellInvocation, command: &str) -> std::process::Command {
     let mut process = std::process::Command::new(&selection.program);
     process.args(
@@ -104,7 +107,12 @@ fn from_selection(selection: &ShellInvocation, command: &str) -> std::process::C
             .iter()
             .map(|argument| argument.replace(PLACEHOLDER, command)),
     );
-    for name in &selection.remove_environment {
+    for name in selection
+        .remove_environment
+        .iter()
+        .map(String::as_str)
+        .chain(WITHHELD_ENVIRONMENT)
+    {
         process.env_remove(name);
     }
     #[cfg(windows)]
@@ -115,17 +123,12 @@ fn from_selection(selection: &ShellInvocation, command: &str) -> std::process::C
     process
 }
 
-/// Select POSIX `sh` without TinyBox, for tests that run a live hook.
+/// POSIX `sh` without TinyBox, for tests that run a live hook.
 #[cfg(test)]
-pub(super) fn install_posix_for_test() {
-    install(ShellInvocation {
-        flavor: tinybox_bus::ShellFlavor::Posix,
-        program: "/bin/sh".into(),
-        arguments: vec!["-c".into(), PLACEHOLDER.into()],
-        raw_arguments: None,
-        bootstrap_environment: Vec::new(),
-        remove_environment: Vec::new(),
-    });
+pub(super) fn posix_for_test(command: &str) -> tokio::process::Command {
+    let mut process = tokio::process::Command::new("/bin/sh");
+    process.arg("-c").arg(command).kill_on_drop(true);
+    process
 }
 
 #[cfg(test)]

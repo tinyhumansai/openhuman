@@ -365,4 +365,25 @@ assert_retry_shape() {
   assert_retry_shape "${CURL_CALLS}" "download"
 )
 
+(
+  workdir="$(mktemp -d)"
+  trap 'rm -rf "$workdir"' EXIT
+  cat >"$workdir/json.py" <<'PY'
+import os
+open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "imported"), "w").close()
+raise SystemExit(7)
+PY
+  cd "$workdir"
+  resolved_from_cwd=$(resolve_asset_url "$FIXTURE" "linux" "x86_64" || true)
+  release_from_cwd=$(resolve_release_asset_metadata "$RELEASE_FIXTURE" "linux" "x86_64" "deb" | sed -n '2p' || true)
+  if [[ -e "$workdir/imported" ]]; then
+    echo "FAIL: install.sh JSON helpers imported json.py from the current directory"
+    exit 1
+  fi
+  if [[ "$resolved_from_cwd" != "$expected" || "$release_from_cwd" != "OpenHuman_0.0.0-test_amd64.deb" ]]; then
+    echo "FAIL: install.sh JSON helpers should resolve assets regardless of the current directory"
+    exit 1
+  fi
+)
+
 echo "PASS"

@@ -78,7 +78,7 @@ pub(super) fn parameter_contracts() -> Vec<ControllerParamContract> {
         ControllerParamContract {
             method: "approval.preauthorize_flow",
             required: &["flow_id", "tool_names"],
-            optional: &[],
+            optional: &["expected_version"],
             examples: vec![
                 json!({"flow_id": "flow-1", "tool_names": []}),
                 json!({"flow_id": " flow-2 ", "tool_names": ["", " tool ", "tool"]}),
@@ -287,13 +287,14 @@ fn gate_state_parser_ignores_the_entire_parameter_map() {
 
 #[test]
 fn preauthorize_parser_preserves_flow_and_tool_strings_without_normalizing() {
-    let (flow, tools) = parse_preauthorize_flow(Map::from_iter([
+    let (flow, tools, expected_version) = parse_preauthorize_flow(Map::from_iter([
         ("flow_id".into(), json!(" flow raw ")),
         ("tool_names".into(), json!(["", " tool ", "tool", "tool"])),
         ("extra".into(), json!(true)),
     ]))
     .unwrap();
     assert_eq!(flow, " flow raw ");
+    assert_eq!(expected_version, None);
     assert_eq!(
         tools,
         vec![
@@ -309,15 +310,17 @@ fn preauthorize_parser_preserves_flow_and_tool_strings_without_normalizing() {
             ("tool_names".into(), json!([])),
         ]))
         .unwrap(),
-        (String::new(), Vec::new()),
+        (String::new(), Vec::new(), None),
         "blank flow ids and empty batches are passed to the business layer unchanged"
     );
     let long_batch: Vec<_> = (0..101).map(|index| format!("tool-{index}")).collect();
-    let (flow, parsed_batch) = parse_preauthorize_flow(Map::from_iter([
+    let (flow, parsed_batch, expected_version) = parse_preauthorize_flow(Map::from_iter([
         ("flow_id".into(), json!("flow")),
         ("tool_names".into(), json!(long_batch)),
+        ("expected_version".into(), json!(" 2026-01-01T00:00:00Z ")),
     ]))
     .unwrap();
+    assert_eq!(expected_version.as_deref(), Some("2026-01-01T00:00:00Z"));
     assert_eq!(flow, "flow");
     assert_eq!(parsed_batch.len(), 101);
     assert_eq!(parsed_batch[100], "tool-100");
