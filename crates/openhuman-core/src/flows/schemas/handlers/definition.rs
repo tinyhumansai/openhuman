@@ -151,7 +151,7 @@ pub(in crate::flows::schemas) fn handle_delete(
     Box::pin(async move {
         let config = ctx.load_config().await?;
         let id = read_required::<String>(&params, "id")?;
-        to_json(ops::flows_delete(&config, id.trim()).await?)
+        to_json(ops::flows_delete(&ctx, &config, id.trim()).await?)
     })
 }
 

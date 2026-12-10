@@ -1,5 +1,6 @@
 //! Host-owned selection and model routing for TinyFlows agent nodes.
 
+use crate::core::runtime::DispatchCtx;
 use crate::inference::provider::factory::PROVIDER_OPENHUMAN;
 
 /// Which execution path an `agent_ref` routes to (see [`crate::flows::caps_host::agent::OpenHumanAgentRunner`]).
@@ -73,6 +74,25 @@ pub(crate) fn route_custom_entry_lookup(
     match entry {
         Some(e) if e.enabled => AgentRoute::Harness,
         _ => AgentRoute::RegistryFallback,
+    }
+}
+
+/// The agent a flow acting under `ctx` belongs to, or `None` for a flow that
+/// belongs to no agent (the operator's).
+pub(crate) fn flow_agent(ctx: &DispatchCtx) -> Option<String> {
+    ctx.resolved()
+        .and_then(|core| crate::core::runtime::Tenant::of(&core).agent)
+}
+
+/// Refuses an `agent_ref` naming an agent other than the one the flow
+/// belongs to. A flow that belongs to no agent may name any agent.
+pub(crate) fn check_agent_ref_owner(ctx: &DispatchCtx, agent_ref: &str) -> Result<(), String> {
+    match flow_agent(ctx) {
+        Some(owner) if owner != agent_ref => Err(format!(
+            "`agent_ref` `{agent_ref}` names another agent: this flow belongs to agent \
+             `{owner}` and its agent nodes can only run as `{owner}`."
+        )),
+        _ => Ok(()),
     }
 }
 
