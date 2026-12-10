@@ -54,7 +54,9 @@ pub type Tag<'a> = (&'a str, &'a str);
 /// HTTP status codes that represent transient backend / integration transport
 /// failures rather than application bugs. Keep this as strings because Sentry
 /// tags are strings, and the before_send classifiers match tag values exactly.
-pub const TRANSIENT_HTTP_STATUSES: &[&str] = &["408", "429", "502", "503", "504", "520"];
+pub const TRANSIENT_HTTP_STATUSES: &[&str] = &[
+    "408", "429", "502", "503", "504", "520", "521", "522", "523", "524", "529",
+];
 
 /// Transport-layer phrases observed from reqwest / hyper for temporary
 /// upstream interruptions. Keep these specific so rare configuration failures

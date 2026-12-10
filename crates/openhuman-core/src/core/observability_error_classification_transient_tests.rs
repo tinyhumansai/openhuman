@@ -295,3 +295,45 @@ fn memory_plan_refusal_is_backend_user_state_not_session_expiry() {
         "engine error: saw [not a code_PLAN_REQUIRED] memory API x"
     ));
 }
+
+#[test]
+fn cloudflare_521_to_524_and_provider_529_messages_are_transient() {
+    for msg in [
+        "GET /orchestration/v1/sessions failed (522 <unknown status code>)",
+        "Backend returned 522 <unknown status code> for GET /agent-integrations/composio/connections",
+        r#"minimax-openapi API error (529 <unknown status code>): {"type":"error","error":{"type":"overloaded_error","message":"overloaded"}}"#,
+        "GET /teams failed (521 <unknown status code>)",
+        "GET /teams failed (523 <unknown status code>)",
+        "GET /teams failed (524 <unknown status code>)",
+    ] {
+        assert!(
+            is_transient_message_failure(msg),
+            "expected transient classification for: {msg}"
+        );
+    }
+
+    assert!(
+        !is_transient_message_failure("GET /teams failed (500 Internal Server Error)"),
+        "500 must remain non-transient"
+    );
+    assert!(
+        !is_transient_message_failure("process 522 exited cleanly"),
+        "bare numeric 522 without status anchor must not match"
+    );
+}
+
+#[cfg(feature = "crash-reporting")]
+#[test]
+fn transient_provider_filter_drops_cloudflare_edge_and_529_statuses() {
+    for status in ["521", "522", "523", "524", "529"] {
+        let event = event_with_tags(&[
+            ("domain", "llm_provider"),
+            ("failure", "non_2xx"),
+            ("status", status),
+        ]);
+        assert!(
+            is_transient_provider_http_failure(&event),
+            "provider status {status} must be classified as transient"
+        );
+    }
+}

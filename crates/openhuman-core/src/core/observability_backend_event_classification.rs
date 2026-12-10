@@ -119,12 +119,22 @@ const TRANSIENT_STATUS_MESSAGE_TOKENS: &[&str] = &[
     "(503 ",
     "(504 ",
     "(520 ",
+    "(521 ",
+    "(522 ",
+    "(523 ",
+    "(524 ",
+    "(529 ",
     "408 request timeout",
     "429 too many requests",
     "502 bad gateway",
     "503 service unavailable",
     "504 gateway timeout",
     "520 <unknown status code>",
+    "521 <unknown status code>",
+    "522 <unknown status code>",
+    "523 <unknown status code>",
+    "524 <unknown status code>",
+    "529 <unknown status code>",
 ];
 
 /// Returns true when a formatted error message describes a transient HTTP
