@@ -222,12 +222,18 @@ impl OpenHumanSecurityGate {
                 Ok(verdict) => verdict,
                 Err(reason) => return Ok(GateDecision::deny(reason.to_string())),
             };
-            return Ok(match verdict.gate {
-                PolicyGateDecision::Block => GateDecision::deny(
+            if verdict.gate == PolicyGateDecision::Block {
+                return Ok(GateDecision::deny(
                     "[policy-blocked] Command category is not permitted by TinySecurity.",
-                ),
-                PolicyGateDecision::Prompt => self.park_once(call, channel_approved).await,
-                PolicyGateDecision::Allow => self.settled(channel_approved),
+                ));
+            }
+            if !self.share_answers(&policy) {
+                return Ok(GateDecision::deny(STALE_SESSION_SETTINGS));
+            }
+            return Ok(if verdict.gate == PolicyGateDecision::Prompt {
+                self.park_once(call, channel_approved).await
+            } else {
+                self.settled(channel_approved)
             });
         }
 
