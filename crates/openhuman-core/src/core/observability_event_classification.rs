@@ -25,7 +25,13 @@ pub fn is_transient_provider_http_failure(event: &sentry::protocol::Event<'_>) -
     if tags.get("failure").map(String::as_str) != Some("non_2xx") {
         return false;
     }
-    let Some(status_u16) = tags.get("status").and_then(|s| s.parse::<u16>().ok()) else {
+    let Some(status) = tags.get("status").map(String::as_str) else {
+        return false;
+    };
+    if is_transient_http_status(status) {
+        return true;
+    }
+    let Some(status_u16) = status.parse::<u16>().ok() else {
         return false;
     };
     tinyinference_llm::failure::TRANSIENT_PROVIDER_HTTP_STATUSES.contains(&status_u16)
