@@ -123,17 +123,12 @@ fn from_selection(selection: &ShellInvocation, command: &str) -> std::process::C
     process
 }
 
-/// Select POSIX `sh` without TinyBox, for tests that run a live hook.
+/// POSIX `sh` without TinyBox, for tests that run a live hook.
 #[cfg(test)]
-pub(super) fn install_posix_for_test() {
-    install(ShellInvocation {
-        flavor: tinybox_bus::ShellFlavor::Posix,
-        program: "/bin/sh".into(),
-        arguments: vec!["-c".into(), PLACEHOLDER.into()],
-        raw_arguments: None,
-        bootstrap_environment: Vec::new(),
-        remove_environment: Vec::new(),
-    });
+pub(super) fn posix_for_test(command: &str) -> tokio::process::Command {
+    let mut process = tokio::process::Command::new("/bin/sh");
+    process.arg("-c").arg(command).kill_on_drop(true);
+    process
 }
 
 #[cfg(test)]
