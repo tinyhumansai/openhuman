@@ -126,16 +126,26 @@ pub fn trigger_self_restart_now(source: &str, reason: &str) -> Result<u32, Strin
     }
 }
 
+/// Builds the respawn command for the current executable with the original
+/// argument list, including when launched without arguments (default mode).
+fn build_restart_command(current_exe: &std::path::Path, args: &[String]) -> Command {
+    let mut cmd = Command::new(current_exe);
+    cmd.args(args)
+        .env(RESTART_DELAY_ENV, DEFAULT_RESTART_DELAY_MS.to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
+    cmd
+}
+
 /// Respawns the current executable with the original argument list.
 ///
 /// This preserves the launch mode the user already chose, for example
-/// `openhuman run --jsonrpc-only` or another long-lived server mode.
+/// `openhuman run --jsonrpc-only`, a bare `openhuman-core` default-mode launch,
+/// or another long-lived server mode.
 fn spawn_restart_child() -> Result<u32, String> {
     let current_exe = std::env::current_exe().map_err(|e| format!("current_exe failed: {e}"))?;
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() {
-        return Err("cannot self-restart without original launch arguments".to_string());
-    }
 
     log::debug!(
         "[service:restart] respawning exe={} args={:?}",
@@ -143,12 +153,7 @@ fn spawn_restart_child() -> Result<u32, String> {
         args
     );
 
-    let child = Command::new(&current_exe)
-        .args(&args)
-        .env(RESTART_DELAY_ENV, DEFAULT_RESTART_DELAY_MS.to_string())
-        .stdin(Stdio::null())
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
+    let child = build_restart_command(&current_exe, &args)
         .spawn()
         .map_err(|e| format!("failed to spawn replacement process: {e}"))?;
 

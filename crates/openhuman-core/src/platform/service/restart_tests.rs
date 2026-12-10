@@ -108,3 +108,31 @@ fn apply_startup_restart_delay_from_env_noop_when_unset() {
     let _env = crate::config::test_env::EnvVarGuard::locked_unset(RESTART_DELAY_ENV);
     apply_startup_restart_delay_from_env(); // should return immediately
 }
+
+#[test]
+fn build_restart_command_allows_empty_launch_arguments() {
+    let exe = std::path::Path::new("/usr/local/bin/openhuman-core");
+    let cmd = build_restart_command(exe, &[]);
+    assert_eq!(cmd.get_program(), exe.as_os_str());
+    assert_eq!(cmd.get_args().count(), 0);
+    let delay_env = cmd
+        .get_envs()
+        .find(|(k, _)| *k == std::ffi::OsStr::new(RESTART_DELAY_ENV))
+        .and_then(|(_, v)| v);
+    assert_eq!(
+        delay_env,
+        Some(std::ffi::OsStr::new(&DEFAULT_RESTART_DELAY_MS.to_string()))
+    );
+}
+
+#[test]
+fn build_restart_command_preserves_launch_arguments() {
+    let exe = std::path::Path::new("/usr/local/bin/openhuman-core");
+    let args = vec!["run".to_string(), "--jsonrpc-only".to_string()];
+    let cmd = build_restart_command(exe, &args);
+    let collected: Vec<String> = cmd
+        .get_args()
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(collected, args);
+}
