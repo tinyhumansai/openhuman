@@ -34,6 +34,57 @@ fn write_and_clear_active_user_roundtrip() {
     assert!(read_active_user_id(tmp.path()).is_none());
 }
 
+const NON_PLAIN_USER_IDS: &[&str] = &[
+    "",
+    ".",
+    "..",
+    "x/y",
+    "x\\y",
+    "x/../other-user",
+    "C:other-user",
+    "x/../../..",
+    "/abs/path",
+    "nul\0byte",
+    "alice.",
+    "alice ",
+    "...",
+    " ",
+    "con",
+    "NUL",
+    "com1",
+    "a:b",
+    "caf\u{e9}",
+];
+
+#[test]
+fn write_active_user_refuses_an_id_that_is_not_one_path_segment() {
+    let tmp = tempfile::tempdir().unwrap();
+    write_active_user_id(tmp.path(), "user-a").unwrap();
+    for id in NON_PLAIN_USER_IDS {
+        assert!(
+            write_active_user_id(tmp.path(), id).is_err(),
+            "{id:?} must be refused"
+        );
+        assert_eq!(read_active_user_id(tmp.path()).as_deref(), Some("user-a"));
+    }
+}
+
+#[test]
+fn a_stored_marker_that_is_not_one_path_segment_reads_as_signed_out() {
+    let tmp = tempfile::tempdir().unwrap();
+    for id in ["../x", "x/y", "/abs/path", ".."] {
+        std::fs::write(
+            tmp.path().join(ACTIVE_USER_STATE_FILE),
+            format!("user_id = \"{id}\"\n"),
+        )
+        .unwrap();
+        assert!(
+            read_active_user_id_checked(tmp.path()).unwrap().is_none(),
+            "{id:?} must read as signed out"
+        );
+    }
+}
+
 #[test]
 fn read_active_user_checked_returns_none_when_no_file() {
     let tmp = tempfile::tempdir().unwrap();

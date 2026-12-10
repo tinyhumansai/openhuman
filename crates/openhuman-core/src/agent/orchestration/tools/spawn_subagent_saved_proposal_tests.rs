@@ -33,6 +33,7 @@ fn thread_with_delivered_proposal_extra(name: &str, extra: &str) -> tempfile::Te
         &[TranscriptMessage::tool(format!(
             r#"{{"type":"workflow_proposal","persisted":false,"name":"{name}","graph":{{"nodes":[],"edges":[]}}{extra}}}"#
         ))],
+        None,
         "proposal".to_string(),
     );
     temp
@@ -205,6 +206,7 @@ async fn a_recreated_flow_replaces_the_deleted_saved_flow_receipt() {
         "thread-parent",
         "task-save",
         &[recreated],
+        Some(&serde_json::json!({"nodes": [], "edges": []})),
     );
     let proposals = workflow_proposals_in_thread(&ctx, temp.path(), "thread-parent");
     assert_eq!(proposals.len(), 1);
@@ -227,6 +229,7 @@ fn carry_saved_flow_finds_the_older_saved_proposal_under_a_newer_unsaved_one() {
         &[TranscriptMessage::tool(
             r#"{"type":"workflow_proposal","persisted":false,"name":"Something Else","graph":{"nodes":[],"edges":[]}}"#,
         )],
+        None,
         "proposal".to_string(),
     );
     let ctx = crate::core::runtime::DispatchCtx::ambient();
@@ -270,6 +273,7 @@ fn carry_saved_flow_matches_by_draft_id_not_name() {
         &[TranscriptMessage::tool(
             r#"{"type":"workflow_proposal","persisted":false,"name":"Daily","graph":{"nodes":[],"edges":[]},"draft_id":"draft-new"}"#,
         )],
+        None,
         "proposal".to_string(),
     );
     let ctx = crate::core::runtime::DispatchCtx::ambient();
@@ -316,6 +320,7 @@ fn carry_saved_flow_prefers_draft_id_over_a_shared_flow_id() {
         &[TranscriptMessage::tool(
             r#"{"type":"workflow_proposal","persisted":false,"name":"Daily","graph":{"nodes":[]},"draft_id":"draft-new","flow_id":"flow-shared"}"#,
         )],
+        None,
         "proposal".to_string(),
     );
     conversations::update_message(
@@ -474,6 +479,7 @@ fn carry_saved_flow_skips_ambiguous_same_name_proposals() {
         &[TranscriptMessage::tool(
             r#"{"type":"workflow_proposal","persisted":false,"name":"Daily","graph":{"nodes":[]},"draft_id":"draft-new"}"#,
         )],
+        None,
         "proposal".to_string(),
     );
     conversations::update_message(
@@ -515,6 +521,7 @@ fn carry_saved_flow_does_not_match_a_name_substring() {
         &[TranscriptMessage::tool(
             r#"{"type":"workflow_proposal","persisted":false,"name":"Daily Report","graph":{"nodes":[],"edges":[]}}"#,
         )],
+        None,
         "proposal".to_string(),
     );
     let ctx = crate::core::runtime::DispatchCtx::ambient();

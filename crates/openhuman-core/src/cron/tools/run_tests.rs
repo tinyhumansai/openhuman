@@ -175,3 +175,25 @@ fn cron_run_permission_level_is_execute() {
     let tool = CronRunTool::new(cfg);
     assert_eq!(tool.permission_level(), PermissionLevel::Execute);
 }
+
+#[tokio::test]
+async fn a_sandboxed_agent_cannot_force_run_a_shell_job() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = test_config(&tmp).await;
+    let job = cron::add_job(&cfg, "*/5 * * * *", "echo run-now").unwrap();
+    let (_run, context) = crate::cron::tools::tests::sandboxed_context();
+    let tool = CronRunTool::new(cfg.clone());
+
+    let result = tool
+        .execute_with_context(
+            json!({ "job_id": job.id }),
+            ToolCallOptions::default(),
+            Some(&context),
+        )
+        .await
+        .unwrap();
+
+    assert!(result.is_error, "{}", result.output());
+    assert!(result.output().contains("sandbox"), "{}", result.output());
+    assert!(cron::list_runs(&cfg, &job.id, 10).unwrap().is_empty());
+}

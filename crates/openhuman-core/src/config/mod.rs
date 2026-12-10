@@ -28,10 +28,11 @@ pub use ops::*;
 
 pub use schema::{
     action_dir_env_override, active_user_marker_path, active_workspace_dir,
-    active_workspace_dir_cached, active_workspace_snapshot, clear_active_user, default_action_dir,
-    default_files_dir, default_projects_dir, default_root_openhuman_dir, pre_login_user_dir,
-    read_active_user_id, resolve_action_dir, resolve_files_dir, user_openhuman_dir,
-    write_active_user_id, PRE_LOGIN_USER_ID, WORKLOAD_ROLES,
+    active_workspace_dir_cached, active_workspace_snapshot, checked_user_openhuman_dir,
+    clear_active_user, default_action_dir, default_files_dir, default_projects_dir,
+    default_root_openhuman_dir, is_plain_user_id, pre_login_user_dir, read_active_user_id,
+    resolve_action_dir, resolve_files_dir, user_openhuman_dir, write_active_user_id,
+    PRE_LOGIN_USER_ID, WORKLOAD_ROLES,
 };
 pub use workspace_handle::workspace_handle;
 // Crate-internal: workspace→config-dir resolver reused by the cloud embedder.

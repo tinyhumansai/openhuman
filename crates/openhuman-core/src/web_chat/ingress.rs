@@ -159,15 +159,36 @@ impl WebIngress {
     /// message is a yes/no reply, route it to the gate instead of starting a
     /// turn.
     fn approval_reply(&self, request: &TurnRequest<QueuedPayload>) -> IngressDecision {
-        let Some(gate) = crate::security::approval::ApprovalGate::try_global() else {
+        match crate::security::approval::ApprovalGate::try_global() {
+            Some(gate) => self.approval_reply_to(&gate, request),
+            None => IngressDecision::Continue,
+        }
+    }
+
+    fn approval_reply_to(
+        &self,
+        gate: &crate::security::approval::ApprovalGate,
+        request: &TurnRequest<QueuedPayload>,
+    ) -> IngressDecision {
+        let pending = gate.pending_requests_for_thread(&request.thread_id);
+        if pending.is_empty() {
             return IngressDecision::Continue;
-        };
-        let Some(approval_id) = gate.pending_for_thread(&request.thread_id) else {
-            return IngressDecision::Continue;
-        };
+        }
         let Some(decision) = crate::security::approval::parse_approval_reply(&request.text) else {
             return IngressDecision::Continue;
         };
+        let [approval_id] = pending.as_slice() else {
+            log::info!(
+                "{LOG} typed approval reply not routed: {} approvals parked thread_id={}",
+                pending.len(),
+                request.thread_id
+            );
+            return self.refuse(
+                request,
+                StartChatError::Other(crate::security::approval::SEVERAL_APPROVALS_REPLY.into()),
+            );
+        };
+        let approval_id = approval_id.clone();
         match gate.decide(&approval_id, decision) {
             Ok(Some(_)) => {
                 log::info!(

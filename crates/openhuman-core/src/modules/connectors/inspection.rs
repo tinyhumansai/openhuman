@@ -9,6 +9,8 @@ use std::time::Duration;
 use crate::config::Config;
 use crate::modules::types::ModuleState;
 
+use super::route_lock;
+
 const INSPECTION_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -61,18 +63,9 @@ impl ExistingRuntimeAccess for ProcessRuntimeAccess {
     }
 }
 
-fn route_gate() -> &'static tokio::sync::Mutex<()> {
-    static GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    &GATE
-}
-
 fn configured_binding() -> &'static Mutex<Option<ConfiguredBinding>> {
     static BINDING: OnceLock<Mutex<Option<ConfiguredBinding>>> = OnceLock::new();
     BINDING.get_or_init(|| Mutex::new(None))
-}
-
-pub(super) fn route_lock() -> &'static tokio::sync::Mutex<()> {
-    route_gate()
 }
 
 /// Capture the scope only after the module accepted its CONFIGURE request.
@@ -148,7 +141,9 @@ where
     Request: Serialize + Send,
     Reply: DeserializeOwned,
 {
-    let _route_guard = route_gate().lock().await;
+    let _route_guard = tokio::time::timeout(INSPECTION_TIMEOUT, route_lock().read())
+        .await
+        .map_err(|_| ExistingCallError::Unavailable)?;
     call_existing_readonly_with_runtime(config, member, request, &ProcessRuntimeAccess).await
 }
 

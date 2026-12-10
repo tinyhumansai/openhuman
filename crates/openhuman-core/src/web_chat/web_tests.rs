@@ -130,6 +130,7 @@ fn fp(
         autonomy_signature: "sig-default".to_string(),
         model_registry_signature: "registry-default".to_string(),
         workspace_dir: std::path::PathBuf::from("/ws/a"),
+        tool_scope_signature: "tools-default".to_string(),
     }
 }
 

@@ -127,6 +127,8 @@ pub struct BootInputs<'a> {
     /// Whether the container sandbox answered (probed only when an
     /// allowlisted tool group needs it).
     pub sandbox_available: bool,
+    /// Why TinySecurity-delegated checks would not run, if they would not.
+    pub security_disabled: Option<crate::security::switch::DisabledReason>,
 }
 
 /// One reason a SaaS core refuses to boot.
@@ -143,6 +145,7 @@ pub enum Violation {
     ServiceToken(String),
     Platform(&'static str),
     Cluster(String),
+    Security(&'static str),
 }
 
 impl std::fmt::Display for Violation {
@@ -165,6 +168,10 @@ impl std::fmt::Display for Violation {
             Self::ServiceToken(why) => write!(f, "service token: {why}"),
             Self::Platform(why) => write!(f, "platform: {why}"),
             Self::Cluster(why) => write!(f, "cluster: {why}"),
+            Self::Security(why) => write!(
+                f,
+                "TinySecurity checks are disabled ({why}); a SaaS core cannot run without them"
+            ),
         }
     }
 }
@@ -267,6 +274,9 @@ pub fn check(inputs: &BootInputs<'_>) -> Result<(), BootGuardError> {
     }
     if let Some(why) = cluster_problem(inputs) {
         violations.push(Violation::Cluster(why));
+    }
+    if let Some(reason) = inputs.security_disabled {
+        violations.push(Violation::Security(reason.describe()));
     }
 
     if violations.is_empty() {

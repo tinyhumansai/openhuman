@@ -402,12 +402,12 @@
   {
     "file": "crates/openhuman-core/src/modules/connectors.rs",
     "scope": "",
-    "name": "ROUTE_TURN",
-    "type": "tokio::sync::Mutex<()>",
+    "name": "ROUTE",
+    "type": "tokio::sync::RwLock<Option<u64>>",
     "count": 1,
     "category": "A",
-    "reason": "Test-only (cfg(test)): serializes each TinyConnectors call with the route it sets, because libtest runs a crate's tests in one process and the module's route is process-global; it guards no data and carries no tenant state.",
-    "verification": "flows/tinyflows/caps/tools/composio_tests.rs: backend_dispatch_forwards_the_workflow_connection_id"
+    "reason": "Composio route fingerprint and the lock that holds a call on it until it returns: calls on one route run together, a different route waits for them. It holds a hash, never tenant data or a credential.",
+    "verification": "integrations/composio/ops_no_session_and_cache_tests.rs: a_call_keeps_its_route_until_it_returns"
   },
   {
     "file": "crates/openhuman-core/src/modules/ops.rs",
@@ -488,6 +488,16 @@
     "category": "D",
     "reason": "Routing handle: short-lived one-shot permits for in-flight direct x402_fetch RPC calls, keyed by a process-unique id and matched on the exact request URL. Each permit lives only while its call's future runs (removed on drop), holds only the URL and the caller's cap, and the wallet budget enforces the ownership boundary when the payment is authorized.",
     "verification": "modules/wallet_host_tests.rs: x402_rpc_permit_is_active_only_while_its_future_runs"
+  },
+  {
+    "file": "crates/openhuman-core/src/profiles/turn_gate.rs",
+    "scope": "",
+    "name": "GATES",
+    "type": "OnceLock<Mutex<HashMap<String,Arc<Gate>>>>",
+    "count": 1,
+    "category": "B",
+    "reason": "Each entry is keyed by profile id and holds that profile's turn lock and a count of its queued turns; no turn or tenant data is stored, and a profile's count never affects another profile.",
+    "verification": "profiles/turn_gate_tests.rs: a_full_queue_refuses_the_next_turn_and_frees_places_as_turns_leave"
   },
   {
     "file": "crates/openhuman-core/src/prompts/section_renderers.rs",

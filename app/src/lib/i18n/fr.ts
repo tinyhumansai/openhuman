@@ -1690,6 +1690,7 @@ const messages: TranslationMap = {
   'chat.flowProposal.error': "Impossible d'enregistrer le workflow. Veuillez réessayer.",
   'chat.flowProposal.versionConflict':
     "Ce workflow a été modifié après la proposition, il n'a donc pas été écrasé. Demandez une nouvelle révision.",
+  'chat.flowProposal.loadError': 'Impossible de charger le flux enregistré pour le comparer.',
   'chat.flowProposal.enableError':
     "Workflow enregistré, mais impossible de l'activer. Réessayez, ou activez-le depuis la page Workflows.",
   'chat.flowProposal.savedConfirmation': 'Enregistré',
@@ -1716,6 +1717,13 @@ const messages: TranslationMap = {
     'Choisissez une méthode ci-dessous : écrivez au bot OpenHuman géré pour le relier, ou collez votre propre jeton de bot depuis @BotFather.',
   'channels.connectHelp.slackNote':
     'Vous cherchez Slack ? Slack se connecte comme une app dans Connexions → OAuth, pas comme un canal de messagerie ici.',
+  'channels.yuanbao.allowAnyone': 'Autoriser tout le monde à écrire au bot',
+  'channels.yuanbao.allowAnyoneHint': 'Toute personne qui trouve le bot peut parler à votre agent.',
+  'channels.yuanbao.allowedUsers': "ID d'utilisateur Yuanbao autorisés",
+  'channels.yuanbao.allowedUsersPlaceholder':
+    "ID d'utilisateur Yuanbao séparés par des virgules autorisés à écrire au bot",
+  'channels.yuanbao.allowedUsersRequired':
+    "Ajoutez au moins un ID d'utilisateur Yuanbao ou autorisez tout le monde à écrire au bot",
   'channels.yuanbao.connect': 'Se connecter',
   'channels.yuanbao.connecting': 'Connexion…',
   'channels.yuanbao.fieldRequired': '{field} est requis',
@@ -2103,7 +2111,17 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': 'Modifications proposées',
   'flows.copilot.added': '{count} ajoutés',
   'flows.copilot.removed': '{count} supprimés',
-  'flows.copilot.noChanges': 'Cette proposition ne modifie aucun nœud.',
+  'flows.copilot.noChanges': 'Cette proposition ne modifie aucune étape ni connexion.',
+  'flows.copilot.field.kind': 'Type',
+  'flows.copilot.field.name': 'Nom',
+  'flows.copilot.field.ports': 'Ports',
+  'flows.copilot.field.typeVersion': 'Version du type',
+  'flows.copilot.field.config': 'Paramètre',
+  'flows.copilot.field.requireApproval': 'Approbation requise',
+  'flows.copilot.changed': '{count} modifiés',
+  'flows.copilot.connectionsChanged': '{count} connexions modifiées',
+  'flows.copilot.diff.before': 'Avant',
+  'flows.copilot.diff.after': 'Après',
   'flows.copilot.acceptAndSave': 'Accepter et enregistrer',
   'flows.copilot.saveAndEnable': 'Enregistrer et activer',
   'flows.copilot.saving': 'Enregistrement…',
@@ -2366,6 +2384,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Activer quand même',
   'flows.enableApproval.granting': 'Approbation en cours…',
   'flows.enableApproval.error': 'Impossible d’enregistrer les approbations. Veuillez réessayer.',
+  'flows.enableApproval.changed':
+    "Ce workflow a été modifié après votre vérification, donc rien n'a été approuvé ni activé. Vérifiez-le à nouveau.",
+  'flows.enableApproval.changedAfterApproval':
+    "Ce workflow a été modifié après l'enregistrement de vos approbations, donc il n'a pas été activé. Vérifiez-le à nouveau.",
+  'flows.enableApproval.changedAfterSave':
+    "Quelqu'un d'autre a modifié ce workflow après votre enregistrement. Chargez la version actuelle pour la vérifier.",
   'flows.enableApproval.blockedHint': 'Bloqué par vos paramètres d’accès de l’agent.',
   'flows.enableApproval.dynamicHint':
     'Déterminé pendant l’exécution ; il vous demandera si nécessaire.',

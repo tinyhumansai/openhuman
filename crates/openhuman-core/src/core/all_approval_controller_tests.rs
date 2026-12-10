@@ -77,6 +77,7 @@ fn raw_approval_security_registry_matches_its_independent_contract() {
             vec![
                 ("flow_id", String, true),
                 ("tool_names", Array(Box::new(String)), true),
+                ("expected_version", Option(Box::new(String)), false),
             ],
             vec![("result", Ref("FlowPreauthorizationResult"), true)],
         ),

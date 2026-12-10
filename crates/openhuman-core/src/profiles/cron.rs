@@ -99,7 +99,14 @@ pub async fn sweep(host: &ProfileHost, now: DateTime<Utc>) -> SweepReport {
         }
         // The profile's turn gate, taken before the occurrences are claimed so
         // a wait behind a live chat turn does not eat into the claim lease.
-        let turn = super::turn_gate::acquire_profile(id.as_str()).await;
+        let turn = match super::turn_gate::acquire_profile(id.as_str()).await {
+            Ok(turn) => turn,
+            Err(busy) => {
+                log::warn!("[profiles][cron] profile={id} not run: {busy}");
+                report.skipped += due.len();
+                continue;
+            }
+        };
         let due_count = due.len();
         let profile_config = profile.config.clone();
         let profile_ctx = Arc::clone(profile.context());

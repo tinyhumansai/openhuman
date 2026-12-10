@@ -477,6 +477,7 @@ impl SessionHostBuilder {
             settle_headless_descendants: false,
             scheduled_actions: false,
             thread_id: None,
+            tool_scope_signature: String::new(),
             agent_definition_name: agent_definition_name.clone(),
             // Canonical registry id — captured here at build time
             // before any caller can call `set_agent_definition_name`
@@ -495,6 +496,7 @@ impl SessionHostBuilder {
             connected_integrations_initialized: false,
             runtime_config,
             hosted_base,
+            tools_security_policy: security_policy,
             definition: None,
             host_only: false,
             untrusted_input: false,

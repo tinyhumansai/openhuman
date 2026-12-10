@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
 
 const CORE_RPC_URL = process.env.PW_CORE_RPC_URL || 'http://127.0.0.1:17788/rpc';
 const CORE_RPC_TOKEN = process.env.PW_CORE_RPC_TOKEN || 'openhuman-playwright-token';
@@ -97,8 +98,16 @@ async function applyBrowserCoreModeInPage(page: Page): Promise<void> {
   );
 }
 
+async function gotoAuthCallback(page: Page, token: string): Promise<void> {
+  const state = randomBytes(32).toString('hex');
+  await page.evaluate(nonce => {
+    window.sessionStorage.setItem('openhuman:auth-deep-link-state', nonce);
+  }, state);
+  await page.goto(`/#/callback/auth?state=${state}&token=${encodeURIComponent(token)}`);
+}
+
 async function completeAuthCallback(page: Page, token: string): Promise<void> {
-  await page.goto(`/#/callback/auth?token=${encodeURIComponent(token)}`);
+  await gotoAuthCallback(page, token);
   try {
     // The app-side auth callback waits up to 15s for CoreStateProvider to
     // commit currentUser before navigating to the post-auth landing surface;
@@ -123,7 +132,7 @@ async function completeAuthCallback(page: Page, token: string): Promise<void> {
   }
 
   await applyBrowserCoreModeInPage(page);
-  await page.goto(`/#/callback/auth?token=${encodeURIComponent(token)}`);
+  await gotoAuthCallback(page, token);
   try {
     await expect
       .poll(async () => page.evaluate(() => window.location.hash), {
