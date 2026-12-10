@@ -97,6 +97,7 @@ fn placeholder_identities_are_never_grantable() {
 #[cfg(feature = "web3")]
 mod wallet {
     use super::*;
+    use crate::config::test_env::EnvVarGuard;
     use tinywallet_bus::wire::{
         EvmNetwork, PreparedKind, PreparedStatus, PreparedTransaction, WalletChain,
     };
@@ -184,13 +185,18 @@ mod wallet {
         let _guard = crate::web3::wallet::test_support::RPC_ENV_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        std::env::set_var("OPENHUMAN_SOLANA_CLUSTER", "devnet");
-        let devnet = wallet_target(TOOL, &args(), Some(&solana));
-        std::env::set_var("OPENHUMAN_SOLANA_CLUSTER", "mainnet");
-        let mainnet = wallet_target(TOOL, &args(), Some(&solana));
-        std::env::remove_var("OPENHUMAN_SOLANA_CLUSTER");
+        let before = std::env::var_os("OPENHUMAN_SOLANA_CLUSTER");
+        let devnet = {
+            let _env = EnvVarGuard::set("OPENHUMAN_SOLANA_CLUSTER", "devnet");
+            wallet_target(TOOL, &args(), Some(&solana))
+        };
+        let mainnet = {
+            let _env = EnvVarGuard::set("OPENHUMAN_SOLANA_CLUSTER", "mainnet");
+            wallet_target(TOOL, &args(), Some(&solana))
+        };
         assert_ne!(devnet.identity, mainnet.identity);
         assert!(devnet.summary.ends_with(" on solana-devnet"));
+        assert_eq!(std::env::var_os("OPENHUMAN_SOLANA_CLUSTER"), before);
     }
 
     #[test]
