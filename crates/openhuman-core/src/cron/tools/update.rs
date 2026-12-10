@@ -141,6 +141,9 @@ impl Tool for CronUpdateTool {
         };
 
         if let Some(command) = &patch.command {
+            if let Some(refusal) = super::refuse_shell_job_from_jail(tool_context) {
+                return Ok(refusal);
+            }
             if let Err(reason) = super::super::scheduler::shell_job::authorize_shell_command(
                 &self.config,
                 &self.security,
