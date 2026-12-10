@@ -158,9 +158,13 @@ impl Docs {
 }
 
 fn import_step(workspace: &Path, name: &str) -> String {
+    // Equivalent spellings of one workspace (a trailing separator, `.`
+    // segments, a symlinked path) share one marker; different workspaces don't.
+    let workspace = std::fs::canonicalize(workspace)
+        .unwrap_or_else(|_| workspace.components().collect::<std::path::PathBuf>());
     import_state::step_id(
         IMPORT_KIND,
-        &format!("{name}@{}", crate::storage::source_key(workspace)),
+        &format!("{name}@{}", crate::storage::source_key(&workspace)),
     )
 }
 

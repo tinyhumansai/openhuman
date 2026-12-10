@@ -193,6 +193,25 @@ fn a_second_workspace_on_a_shared_backend_still_imports_its_own_file() {
 
 #[cfg(feature = "storage-sqlite")]
 #[test]
+fn another_spelling_of_the_same_workspace_shares_its_import_marker() {
+    let storage = crate::storage::test_support::sqlite_backend().unwrap();
+    let docs = Docs::on_backend(&storage.backend, &Scope::local()).unwrap();
+    docs.finish_legacy(&std::path::PathBuf::from("/workspace-a"), path())
+        .unwrap();
+    for spelling in ["/workspace-a/", "/workspace-a/.", "//workspace-a"] {
+        assert!(
+            docs.legacy_imported(&std::path::PathBuf::from(spelling), path())
+                .unwrap(),
+            "{spelling}"
+        );
+    }
+    assert!(!docs
+        .legacy_imported(&std::path::PathBuf::from("/workspace-ab"), path())
+        .unwrap());
+}
+
+#[cfg(feature = "storage-sqlite")]
+#[test]
 fn a_name_only_marker_from_an_earlier_install_still_counts_as_imported() {
     let storage = crate::storage::test_support::sqlite_backend().unwrap();
     let docs = Docs::on_backend(&storage.backend, &Scope::local()).unwrap();
