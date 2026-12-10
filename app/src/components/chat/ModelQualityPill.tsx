@@ -57,18 +57,24 @@ export function selectionFromValue(
   if (separator <= 0 || separator === value.length - 1) return null;
   const prefix = value.slice(0, separator);
   const model = value.slice(separator + 1);
+  // Cloud provider slugs never contain `/` (e.g. `nvidia/nemotron-...:free` is
+  // a provider-native model id, not `<slug>:<model>`). When configured slugs
+  // are supplied, check them first so a configured `ollama` cloud provider
+  // keeps catalog discovery instead of falling back to the empty local pane.
+  if (prefix.includes('/')) return null;
+  if (configuredProviderSlugs?.includes(prefix)) {
+    return {
+      source: { kind: 'cloud', providerSlug: prefix },
+      model,
+    };
+  }
   if (prefix === 'ollama') {
     return { source: { kind: 'local' }, model };
   }
   if (prefix === 'claude-code') {
     return { source: { kind: 'claude-code' }, model };
   }
-  // Cloud provider slugs never contain `/` (e.g. `nvidia/nemotron-...:free` is
-  // a provider-native model id, not `<slug>:<model>`). When configured slugs
-  // are supplied, also require a match so bare Ollama tags like `qwen3.5:9b` or
-  // removed provider slugs do not trigger an unknown-provider catalog fetch.
-  if (prefix.includes('/')) return null;
-  if (configuredProviderSlugs && !configuredProviderSlugs.includes(prefix)) {
+  if (configuredProviderSlugs) {
     return null;
   }
   return {

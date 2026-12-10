@@ -79,6 +79,10 @@ describe('selectionFromValue', () => {
       source: { kind: 'local' },
       model: 'qwen3.5:9b',
     });
+    expect(selectionFromValue('ollama:qwen3.5:9b', ['openai', 'ollama'])).toEqual({
+      source: { kind: 'cloud', providerSlug: 'ollama' },
+      model: 'qwen3.5:9b',
+    });
     expect(selectionFromValue('claude-code:sonnet', ['openai'])).toEqual({
       source: { kind: 'claude-code' },
       model: 'sonnet',
