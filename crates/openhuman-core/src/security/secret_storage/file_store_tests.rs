@@ -309,6 +309,44 @@ fn quarantine_never_replaces_a_name_another_process_reserved() {
     }
 }
 
+#[test]
+fn quarantined_error_messages_are_stable_and_omit_paths_and_timestamps() {
+    for suffix in ["json", "enc"] {
+        let msg = format_quarantined_error_message(suffix);
+        assert_eq!(
+            msg,
+            format!(
+                "[keyring] secret store ({suffix}) could not be parsed; quarantined and treated as empty"
+            )
+        );
+        assert!(!msg.contains('/'), "message must not contain unix paths: {msg}");
+        assert!(
+            !msg.contains('\\'),
+            "message must not contain windows paths: {msg}"
+        );
+        assert!(
+            !msg.contains(".corrupt."),
+            "message must not contain quarantine filename suffix: {msg}"
+        );
+        assert!(
+            !msg.chars().any(|c| c.is_ascii_digit()),
+            "message must not contain timestamps or numeric paths: {msg}"
+        );
+
+        let io_err = std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            "C:\\Users\\alice\\AppData\\Roaming\\openhuman\\dev-keychain.json",
+        );
+        let failed = format_quarantine_failed_error_message(suffix, &io_err);
+        assert!(failed.contains(&format!("({suffix})")));
+        assert!(failed.contains("PermissionDenied"));
+        assert!(
+            !failed.contains("alice") && !failed.contains('\\') && !failed.contains('/'),
+            "failed quarantine message must not leak raw file paths: {failed}"
+        );
+    }
+}
+
 #[cfg(all(unix, feature = "secret-file"))]
 #[test]
 fn an_owned_file_left_wider_than_private_is_tightened_by_the_rewrite_not_refused() {

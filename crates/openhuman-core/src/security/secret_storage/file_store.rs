@@ -473,19 +473,24 @@ pub fn quarantine_corrupt(path: &Path, suffix: &str) -> Option<PathBuf> {
                     // Not moved aside after all: drop the extra link so the
                     // caller does not treat the original as gone.
                     let _ = std::fs::remove_file(&target);
-                    log::error!(
-                        "[keyring] {} could not be parsed and could not be moved aside: {e}",
+                    log::error!("{}", format_quarantine_failed_error_message(suffix, &e));
+                    log::debug!(
+                        "[keyring] failed to remove {} after hard-linking quarantine: {e}",
                         path.display()
                     );
                     return None;
                 }
-                return Some(log_quarantined(path, target));
+                return Some(log_quarantined(path, suffix, target));
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(link_error) => {
                 if !path.exists() {
                     log::error!(
-                        "[keyring] {} could not be parsed and could not be moved aside: {link_error}",
+                        "{}",
+                        format_quarantine_failed_error_message(suffix, &link_error)
+                    );
+                    log::debug!(
+                        "[keyring] {} disappeared before quarantine: {link_error}",
                         path.display()
                     );
                     return None;
@@ -495,11 +500,13 @@ pub fn quarantine_corrupt(path: &Path, suffix: &str) -> Option<PathBuf> {
                     continue;
                 }
                 return match std::fs::rename(path, &target) {
-                    Ok(()) => Some(log_quarantined(path, target)),
+                    Ok(()) => Some(log_quarantined(path, suffix, target)),
                     Err(e) => {
-                        log::error!(
-                            "[keyring] {} could not be parsed and could not be moved aside: {e}",
-                            path.display()
+                        log::error!("{}", format_quarantine_failed_error_message(suffix, &e));
+                        log::debug!(
+                            "[keyring] failed to rename {} to {}: {e}",
+                            path.display(),
+                            target.display()
                         );
                         None
                     }
@@ -509,9 +516,25 @@ pub fn quarantine_corrupt(path: &Path, suffix: &str) -> Option<PathBuf> {
     }
 }
 
-fn log_quarantined(path: &Path, target: PathBuf) -> PathBuf {
-    log::error!(
-        "[keyring] {} could not be parsed; moved to {} and treated as empty",
+fn format_quarantined_error_message(suffix: &str) -> String {
+    format!(
+        "[keyring] secret store ({suffix}) could not be parsed; quarantined and treated as empty"
+    )
+}
+
+fn format_quarantine_failed_error_message(suffix: &str, err: &std::io::Error) -> String {
+    format!(
+        "[keyring] secret store ({suffix}) could not be parsed and could not be moved aside: {:?}",
+        err.kind()
+    )
+}
+
+fn log_quarantined(path: &Path, suffix: &str, target: PathBuf) -> PathBuf {
+    // Keep the error-level message free of user paths and timestamps so Sentry
+    // groups all occurrences under one issue and never captures usernames (#8628).
+    log::error!("{}", format_quarantined_error_message(suffix));
+    log::debug!(
+        "[keyring] quarantined corrupt {suffix} store from {} to {}",
         path.display(),
         target.display()
     );
