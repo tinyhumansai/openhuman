@@ -90,6 +90,17 @@ fn effective_session_config(
     temperature: Option<f64>,
 ) -> Config {
     let mut effective = config.clone();
+    if let Some(temp) = temperature {
+        effective.default_temperature = temp;
+    }
+    if config
+        .profile_providers
+        .as_ref()
+        .is_some_and(|providers| providers.has_direct_chat())
+    {
+        tracing::debug!("[web_chat] profile turn kept on the operator chat route");
+        return effective;
+    }
     if let Some(model) = model_override
         .map(str::trim)
         .filter(|model| !model.is_empty())
@@ -136,10 +147,6 @@ fn effective_session_config(
                 effective.chat_provider = Some(model.to_string());
             }
         }
-    }
-
-    if let Some(temp) = temperature {
-        effective.default_temperature = temp;
     }
     effective
 }
