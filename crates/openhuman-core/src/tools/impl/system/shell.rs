@@ -455,7 +455,7 @@ impl ShellTool {
             }
 
             let scratch_dir = crate::security::openhuman_scratch_dir();
-            if scratch_dir.is_dir() {
+            if crate::security::openhuman_scratch_dir_is_private() {
                 let Some(scratch_dir) = scratch_dir.to_str() else {
                     return (
                         false,
