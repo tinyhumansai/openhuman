@@ -58,6 +58,7 @@ fn has_backend_method_path_401(candidate: &str) -> bool {
 /// header itself — the first ` failed (` — so a 500 whose body mentions a 401
 /// (`"status":401`, `upstream failed (401 …)`) is not an expired session.
 pub fn is_backend_path_unauthorized(msg: &str) -> bool {
+    const HEADER: &str = " failed (";
     if has_backend_method_path_401(msg) {
         return true;
     }
@@ -66,7 +67,12 @@ pub fn is_backend_path_unauthorized(msg: &str) -> bool {
             return true;
         }
     }
-    msg.contains(" failed (401") && msg.contains("\"errorCode\":\"TOKEN_EXPIRED\"")
+    // Anchor on the FIRST ` failed (` so a non-401 outer response (e.g. 500)
+    // whose JSON body mentions an upstream `failed (401` + `TOKEN_EXPIRED` is
+    // not misclassified as an expired OpenHuman session.
+    msg.find(HEADER)
+        .is_some_and(|at| msg[at + HEADER.len()..].starts_with("401"))
+        && msg.contains("\"errorCode\":\"TOKEN_EXPIRED\"")
 }
 
 /// The one status rule for the backend: only a 401 on a request authenticated

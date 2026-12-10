@@ -85,6 +85,11 @@ fn is_session_expired_error_matches_prefixed_and_token_expired_backend_401s() {
     assert!(is_session_expired_error(&format!(
         "list integrations failed (401 Unauthorized): {body}"
     )));
+    // A non-401 outer status wrapping an upstream 401 + TOKEN_EXPIRED in its
+    // body must NOT classify as an expired OpenHuman session.
+    assert!(!is_session_expired_error(
+        r#"GET /teams failed (500 Internal Server Error): {"error":"upstream failed (401 Unauthorized)","errorCode":"TOKEN_EXPIRED"}"#
+    ));
 }
 
 #[test]
