@@ -36,6 +36,21 @@ fn not_found_serializes_to_structured_rpc_error_at_boundary() {
 }
 
 #[test]
+fn started_serializes_to_structured_rpc_error_at_boundary() {
+    let raw: String = ThreadsError::started("thread-123").into();
+    let structured =
+        StructuredRpcError::decode(&raw).expect("Started must emit a structured envelope");
+    assert_eq!(
+        structured.message,
+        "the working folder can only change before the conversation's first message"
+    );
+    assert!(structured.expected_user_state);
+    let data = structured.data.expect("structured error must carry data");
+    assert_eq!(data["kind"], THREAD_STARTED_KIND);
+    assert_eq!(data["thread_id"], "thread-123");
+}
+
+#[test]
 fn message_variant_stays_plain_at_boundary() {
     let raw: String = ThreadsError::Message("kaboom".into()).into();
     assert_eq!(raw, "kaboom");

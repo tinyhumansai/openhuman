@@ -20,6 +20,12 @@ export function ThreadWorkspaceChip({ threadId }: { threadId: string | null }) {
   const { t } = useT();
   const dispatch = useAppDispatch();
   const threads = useAppSelector(state => state.thread.threads);
+  const liveMessageCount = useAppSelector(state =>
+    threadId ? (state.thread.messagesByThreadId[threadId]?.length ?? 0) : 0
+  );
+  const hasActiveTurn = useAppSelector(state =>
+    threadId ? Boolean(state.thread.activeThreadIds[threadId]) : false
+  );
   const thread = threadId ? threads.find(candidate => candidate.id === threadId) : undefined;
   const [defaultDir, setDefaultDir] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -46,7 +52,7 @@ export function ThreadWorkspaceChip({ threadId }: { threadId: string | null }) {
     [threads, value, defaultDir]
   );
 
-  if (!thread || thread.messageCount > 0) return null;
+  if (!thread || thread.messageCount > 0 || liveMessageCount > 0 || hasActiveTurn) return null;
   const error = failure?.threadId === thread.id ? failure.message : null;
 
   const bind = (dir: string | null) => {

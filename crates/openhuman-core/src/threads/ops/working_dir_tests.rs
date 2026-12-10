@@ -208,11 +208,17 @@ async fn the_working_folder_is_fixed_after_the_first_message() {
         .await
         .map(|_| ())
         .expect_err("rebinding after the first message");
+    assert_eq!(error, ThreadsError::started("t"));
+    let raw: String = error.into();
+    let structured = crate::core::StructuredRpcError::decode(&raw)
+        .expect("started refusal must serialize as a structured RPC error");
+    assert!(structured.expected_user_state);
     assert!(
-        error
-            .to_string()
+        structured
+            .message
             .contains("before the conversation's first message"),
-        "{error}"
+        "{}",
+        structured.message
     );
 }
 

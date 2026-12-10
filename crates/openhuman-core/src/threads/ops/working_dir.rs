@@ -124,11 +124,7 @@ pub async fn thread_update_working_dir(
         return Err(ThreadsError::not_found(request.thread_id));
     };
     if thread.message_count > 0 {
-        return Err(
-            "the working folder can only change before the conversation's first message"
-                .to_string()
-                .into(),
-        );
+        return Err(ThreadsError::started(request.thread_id));
     }
     let updated = conversations::blocking::update_thread_working_dir(
         ctx.clone(),

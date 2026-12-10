@@ -39,10 +39,14 @@ function thread(id: string, extra: Partial<Thread> = {}): Thread {
   };
 }
 
-function renderChip(threads: Thread[], threadId: string | null) {
+function renderChip(
+  threads: Thread[],
+  threadId: string | null,
+  threadStateOverrides: Record<string, unknown> = {}
+) {
   const base = createTestStore().getState() as unknown as { thread: Record<string, unknown> };
   const store = createTestStore({
-    thread: { ...base.thread, threads, selectedThreadId: threadId },
+    thread: { ...base.thread, threads, selectedThreadId: threadId, ...threadStateOverrides },
   });
   renderWithProviders(<ThreadWorkspaceChip threadId={threadId} />, { store });
   return store;
@@ -63,6 +67,30 @@ describe('ThreadWorkspaceChip', () => {
 
   it('renders nothing once the thread has messages', () => {
     renderChip([thread('t1', { messageCount: 2 })], 't1');
+    expect(screen.queryByTestId('composer-workspace')).toBeNull();
+  });
+
+  it('renders nothing when live messages exist even if thread.messageCount lags at 0', () => {
+    renderChip([thread('t1', { messageCount: 0 })], 't1', {
+      messagesByThreadId: {
+        t1: [
+          {
+            id: 'm1',
+            content: 'hello',
+            type: 'text',
+            sender: 'user',
+            createdAt: new Date(2026, 9, 6).toISOString(),
+          },
+        ],
+      },
+    });
+    expect(screen.queryByTestId('composer-workspace')).toBeNull();
+  });
+
+  it('renders nothing while the thread has an in-flight first turn', () => {
+    renderChip([thread('t1', { messageCount: 0 })], 't1', {
+      activeThreadIds: { t1: true },
+    });
     expect(screen.queryByTestId('composer-workspace')).toBeNull();
   });
 

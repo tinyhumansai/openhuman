@@ -8,10 +8,16 @@ use crate::core::StructuredRpcError;
 /// references without string matching or user-facing error toasts.
 pub const THREAD_NOT_FOUND_KIND: &str = "ThreadNotFound";
 
+/// Stable JSON-RPC discriminator emitted when a caller attempts to mutate a
+/// pre-first-message property (such as the working folder) on a started thread.
+pub const THREAD_STARTED_KIND: &str = "ThreadStarted";
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ThreadsError {
     #[error("thread {thread_id} not found")]
     NotFound { thread_id: String },
+    #[error("the working folder can only change before the conversation's first message")]
+    Started { thread_id: String },
     #[error("{0}")]
     Message(String),
 }
@@ -19,6 +25,12 @@ pub enum ThreadsError {
 impl ThreadsError {
     pub fn not_found(thread_id: impl Into<String>) -> Self {
         Self::NotFound {
+            thread_id: thread_id.into(),
+        }
+    }
+
+    pub fn started(thread_id: impl Into<String>) -> Self {
+        Self::Started {
             thread_id: thread_id.into(),
         }
     }
@@ -49,6 +61,16 @@ impl ThreadsError {
                 // is holding a stale reference after a delete / purge). The
                 // boundary must NOT forward this to Sentry — it's noise, not
                 // an internal failure.
+                expected_user_state: true,
+            }),
+            Self::Started { thread_id } => Some(StructuredRpcError {
+                message: self.to_string(),
+                data: Some(json!({
+                    "kind": THREAD_STARTED_KIND,
+                    "thread_id": thread_id,
+                })),
+                // Refusing a working-folder change after the first message is
+                // an expected user-state guard, not an internal core error.
                 expected_user_state: true,
             }),
             Self::Message(_) => None,
