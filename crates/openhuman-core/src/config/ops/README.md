@@ -108,8 +108,9 @@ After saving, a loaded TinySearch module is refreshed privately.
 `mod.rs` re-exports several otherwise-private items (`Config`,
 `active_workspace_marker_path`, `resolve_backend_api_url`, etc.) behind
 `#[cfg(test)]` purely so `ops_tests.rs` and its sibling test files
-(`ops_agent_paths_tests.rs`, `ops_loader_and_search_tests.rs`,
-`ops_model_and_local_ai_tests.rs`, `ops_voice_and_autonomy_tests.rs`) can reach
+(`ops_agent_paths_tests.rs`, `ops_auto_approve_grants_tests.rs`,
+`ops_loader_and_search_tests.rs`, `ops_model_and_local_ai_tests.rs`,
+`ops_voice_and_autonomy_tests.rs`) can reach
 them through `use super::*`; they carry no runtime meaning outside test
 builds.
 
