@@ -158,7 +158,8 @@ pub struct OpenHumanSecurityGate {
     /// `TrustedAutomationSource::CronActions` origin and a run depth of 0 or 1
     /// it lifts the read-only Cron stage; every later stage still applies.
     scheduled_actions: bool,
-    /// The run's sandbox mode is `Sandboxed`, so its shell commands run inside
+    /// The run's shell is jailed (`OpenHumanRunContext::shell_jailed`: its own
+    /// mode is `Sandboxed`, or a run above it is), so its commands run inside
     /// the kernel jail and TinySecurity's lexical protected-path floor is
     /// waived for them (`SecurityPolicy::check_jailed_command`). The shell
     /// re-checks at execution and refuses again if the command would land on
@@ -190,8 +191,8 @@ impl OpenHumanSecurityGate {
         }
     }
 
-    /// Marks the gate as a run whose shell is jailed (its definition's sandbox
-    /// mode is `Sandboxed`).
+    /// Marks the gate as a run whose shell is jailed
+    /// (`OpenHumanRunContext::shell_jailed`).
     pub(crate) fn with_sandboxed_shell(mut self, enabled: bool) -> Self {
         self.sandboxed_shell = enabled;
         self

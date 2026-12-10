@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import zlib from "node:zlib";
 
 const repoRoot = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -77,7 +78,42 @@ mkdir -p "$output"
     "openhuman-core",
     "openhuman-tui",
   ]);
+
+  const owners = tarEntryOwners(
+    path.join(work, "openhuman-core-0.0.0-x86_64-unknown-linux-gnu.tar.gz"),
+  );
+  assert.equal(owners.length, entries.length);
+  for (const owner of owners) {
+    assert.deepEqual(owner, { uid: 0, gid: 0, uname: "", gname: "" });
+  }
 });
+
+function tarEntryOwners(tarball) {
+  const archive = zlib.gunzipSync(fs.readFileSync(tarball));
+  const field = (header, start, length) =>
+    header
+      .subarray(start, start + length)
+      .toString("latin1")
+      .replace(/\0.*$/s, "")
+      .trim();
+  const owners = [];
+  for (let offset = 0; offset + 512 <= archive.length;) {
+    const header = archive.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) break;
+    const size = parseInt(field(header, 124, 12), 8) || 0;
+    const type = String.fromCharCode(header[156]);
+    if (type !== "x" && type !== "g" && type !== "L" && type !== "K") {
+      owners.push({
+        uid: parseInt(field(header, 108, 8), 8),
+        gid: parseInt(field(header, 116, 8), 8),
+        uname: field(header, 265, 32),
+        gname: field(header, 297, 32),
+      });
+    }
+    offset += 512 + Math.ceil(size / 512) * 512;
+  }
+  return owners;
+}
 
 test("package-manager consumers install and expose the TUI", () => {
   const formula = fs.readFileSync(

@@ -134,8 +134,10 @@ fn flow_surfaces_correlate_decisions_and_closed_instances_never_publish() {
                             run_id,
                             tool_name,
                             summary,
+                            args_redacted,
                             agent_id,
                         } if flow_id == "flow-live" => {
+                            assert_eq!(args_redacted["command"], "redacted");
                             assert_eq!(generic_request.as_deref(), Some(request_id.as_str()));
                             assert_eq!(run_id, "run-direct");
                             assert_eq!(tool_name, "shell");

@@ -40,6 +40,10 @@ core/dispatch_tests.rs
 core/invoke_tests.rs
 core/legacy_aliases_tests.rs
 core/runtime/services.rs
+core/runtime/context.rs
+core/runtime/context_tests.rs
+core/runtime/context_test_support.rs
+core/runtime/dispatch_ctx.rs
 core/schema_test_support_tests.rs
 core/runtime/subscribers.rs
 mcp/server/resources.rs
@@ -115,6 +119,7 @@ doctor/checks/voice.rs
 doctor/checks/wallet.rs
 doctor/checks/wallet_tests.rs
 inference/host_runtime/service/speech_tests.rs
+inference/provider/factory_subprocess_ceiling_tests.rs
 security/credentials/ops/credential.rs
 storage/layout/credentials.rs
 skills/ops_discover.rs

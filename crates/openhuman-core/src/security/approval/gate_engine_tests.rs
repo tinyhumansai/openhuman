@@ -528,26 +528,6 @@ async fn a_request_the_engine_no_longer_holds_is_denied_when_its_window_ends() {
 }
 
 #[test]
-fn arguments_are_always_a_bounded_object() {
-    assert_eq!(
-        object_arguments(serde_json::json!({"a": 1})),
-        serde_json::json!({"a": 1})
-    );
-    assert_eq!(
-        object_arguments(serde_json::Value::Null),
-        serde_json::json!({})
-    );
-    assert_eq!(
-        object_arguments(serde_json::json!(["x"])),
-        serde_json::json!({ "value": ["x"] })
-    );
-    let huge = serde_json::json!({ "blob": "x".repeat(MAX_ARGUMENT_BYTES + 1) });
-    let stood_in = object_arguments(huge);
-    assert_eq!(stood_in["truncated"], true);
-    assert!(stood_in["bytes"].as_u64().unwrap() > MAX_ARGUMENT_BYTES as u64);
-}
-
-#[test]
 fn a_call_correlation_is_eight_hex_characters_and_not_repeated() {
     let ids: std::collections::HashSet<String> = (0..64).map(|_| fresh_call_id()).collect();
     assert!(ids.len() > 60, "random correlations should not collide");

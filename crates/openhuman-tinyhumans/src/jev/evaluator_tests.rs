@@ -75,3 +75,37 @@ fn failures_map_without_leaking_the_key() {
         RankError::Timeout
     ));
 }
+
+#[tokio::test]
+async fn local_only_refuses_the_evaluation_before_any_request() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let requests = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&requests);
+    let app = axum::Router::new().fallback(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+        async { axum::http::StatusCode::SERVICE_UNAVAILABLE }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base_url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+    let mut config = tinyjevclient::ClientConfig::new("key".to_owned());
+    config.base_url = base_url;
+    let evaluator = TinyJevEvaluator::new(Client::new(config).unwrap());
+    let _mode = openhuman_core::security::live_policy::test_privacy_scope(
+        openhuman_core::config::PrivacyMode::LocalOnly,
+    );
+
+    let error = evaluator
+        .evaluate(&request(None))
+        .await
+        .expect_err("local-only must refuse the evaluation");
+    assert!(
+        error.to_string().contains("rivacy mode is active"),
+        "{error}"
+    );
+    assert_eq!(requests.load(Ordering::SeqCst), 0);
+    server.abort();
+}

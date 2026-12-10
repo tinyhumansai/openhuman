@@ -1177,6 +1177,7 @@ async fn credential_yuanbao_connect_and_disconnect_roundtrip_over_json_rpc_e2e()
                 "app_key": "e2e-yuanbao-key",
                 "app_secret": "e2e-yuanbao-secret",
                 "api_domain": format!("http://{}", yuanbao_addr),
+                "allowed_users": "owner-1",
             }
         }),
     )
@@ -1239,6 +1240,12 @@ async fn credential_yuanbao_connect_and_disconnect_roundtrip_over_json_rpc_e2e()
     assert!(
         !config_text.contains("e2e-yuanbao-secret"),
         "Yuanbao secret must not be persisted in config.toml"
+    );
+    assert_eq!(
+        yuanbao_config
+            .get("dm_access")
+            .and_then(toml::Value::as_str),
+        Some("allowlist")
     );
 
     let disconnect = post_json_rpc(

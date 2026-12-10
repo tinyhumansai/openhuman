@@ -14,7 +14,7 @@ use std::path::Path;
 
 use tinyagents_harness::multimodal::mime::detect_file_mime;
 
-use super::{save, AttachmentAccessScope};
+use super::{check_counts, save, stored_mime, AttachmentAccessScope};
 use crate::config::Config;
 
 /// One file a host attaches to a turn.
@@ -60,7 +60,8 @@ impl std::fmt::Debug for HostAttachment {
 }
 
 /// The MIME type `attachment` is staged as: what the host said, unless that
-/// is blank or generic and the name or bytes say more.
+/// is blank or generic and the name or bytes say more, or it names an image
+/// the bytes do not hold.
 fn mime_of(attachment: &HostAttachment) -> String {
     let declared = attachment.mime_type.trim();
     let name = attachment.name.as_deref().map(Path::new);
@@ -69,9 +70,10 @@ fn mime_of(attachment: &HostAttachment) -> String {
     let header = (!declared.is_empty()
         && !declared.eq_ignore_ascii_case("application/octet-stream"))
     .then_some(declared);
-    detect_file_mime(name, &attachment.bytes, header)
+    let mime = detect_file_mime(name, &attachment.bytes, header)
         .or_else(|| header.map(str::to_ascii_lowercase))
-        .unwrap_or_else(|| "application/octet-stream".into())
+        .unwrap_or_else(|| "application/octet-stream".into());
+    stored_mime(&mime, &attachment.bytes)
 }
 
 /// Save every attachment for `thread` and return their references, in order,
@@ -88,8 +90,8 @@ pub(crate) async fn stage_host(
     config: &Config,
     scope: &AttachmentAccessScope,
 ) -> anyhow::Result<String> {
-    let (max_images, image_mb) = config.multimodal.effective_limits();
-    let (max_files, file_mb, _) = config.multimodal_files.effective_limits();
+    let (_, image_mb) = config.multimodal.effective_limits();
+    let (_, file_mb, _) = config.multimodal_files.effective_limits();
     let typed: Vec<(&HostAttachment, String)> = attachments
         .iter()
         .map(|attachment| (attachment, mime_of(attachment)))
@@ -98,9 +100,7 @@ pub(crate) async fn stage_host(
         .iter()
         .filter(|(_, mime)| mime.starts_with("image/"))
         .count();
-    if images > max_images || typed.len() - images > max_files {
-        anyhow::bail!("attachment count exceeds configured limit");
-    }
+    check_counts(config, images, typed.len() - images)?;
     let mut references = String::new();
     for (attachment, mime) in typed {
         let limit_mb = if mime.starts_with("image/") {

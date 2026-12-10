@@ -190,3 +190,58 @@ async fn a_configured_summarizer_model_is_pinned_on_the_managed_route() {
     assert_eq!(set.primary_route().model, TURN_MODEL);
     assert_eq!(models.summarizer_model_id(), SUMMARIZER_MODEL);
 }
+
+fn token_budget(limit: u64, output_tokens: u32) -> tinyagents_harness::cost::ModelBudget {
+    use crate::agent::tinyagents::budget::{Budget, CallBudget, SpendLimits};
+    tinyagents_harness::cost::ModelBudget::new(
+        Budget::new(SpendLimits {
+            tokens: Some(limit),
+            cost_micros: None,
+        }),
+        CallBudget {
+            input_tokens: 10_000,
+            output_tokens,
+            cost_micros: 0,
+        },
+    )
+}
+
+async fn standalone_summary(
+    controls: Option<crate::inference::host_controls::HostControls>,
+) -> (
+    tinyinference_llm::Result<tinyinference_llm::model::ModelResponse>,
+    Vec<ModelRequest>,
+) {
+    let provider = Arc::new(tinyagents_harness::testkit::ScriptedModel::replies(vec![
+        "summary",
+    ]));
+    let model = TurnModelSource::from_model(provider.clone())
+        .build_summarizer_controlled(TURN_MODEL, 0.0, None, controls)
+        .await
+        .expect("standalone summarizer builds");
+    let result = model
+        .invoke(
+            &(),
+            ModelRequest::new(vec![Message::user("summarize the run")]).with_max_tokens(4_096),
+        )
+        .await;
+    (result, provider.requests())
+}
+
+#[tokio::test]
+async fn a_standalone_summarizer_is_bounded_and_charged_by_the_turn_budget() {
+    let funded = token_budget(1_000_000, 64);
+    let controls = crate::inference::host_controls::HostControls::new(Some(&funded), None);
+    let (result, requests) = standalone_summary(controls).await;
+    result.expect("a funded budget serves the summary call");
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].max_tokens, Some(64));
+    assert!(funded.ledger.snapshot().spent.tokens > 0);
+
+    let spent = token_budget(0, 64);
+    let controls = crate::inference::host_controls::HostControls::new(Some(&spent), None);
+    let (result, requests) = standalone_summary(controls).await;
+    let error = result.expect_err("a spent budget serves no summary call");
+    assert!(error.to_string().contains("budget exceeded"), "{error}");
+    assert!(requests.is_empty(), "the provider was called");
+}

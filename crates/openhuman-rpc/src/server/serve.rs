@@ -92,6 +92,18 @@ pub async fn serve(
         ),
     };
 
+    let inherited = super::listen_port::take_handed_listener()?
+        .map(tokio::net::TcpListener::from_std)
+        .transpose()?;
+    let (resolved_host, host_source, resolved_port, port_source) = match &inherited {
+        Some(listener) => {
+            let addr = listener.local_addr()?;
+            let source = "handed-in socket";
+            (addr.ip().to_string(), source, addr.port(), source)
+        }
+        None => (resolved_host, host_source, resolved_port, port_source),
+    };
+
     log::debug!(
             "[core] Bind resolution: host={resolved_host} (from {host_source}), port={resolved_port} (from {port_source})"
         );
@@ -135,23 +147,89 @@ pub async fn serve(
     } else {
         super::listen_port::OccupiedByCore::Fallback
     };
-    let pick = super::listen_port::pick_listen_port_for_host_with(
-        host.as_str(),
-        preferred_port,
-        occupied_by_core,
-    )
-    .await
-    .map_err(|err| {
-        log::error!("[core] Failed to bind to {host}:{preferred_port}: {err}");
-        anyhow::Error::new(err)
-    })?;
-    let listen_port = pick.port;
-    let bind_addr = format!("{host}:{listen_port}");
-    let listener = pick.listener;
+    let (listener, listen_port, fallback_from) = match inherited {
+        Some(listener) => (listener, preferred_port, None),
+        None => {
+            let pick = super::listen_port::pick_listen_port_for_host_with(
+                host.as_str(),
+                preferred_port,
+                occupied_by_core,
+            )
+            .await
+            .map_err(|err| {
+                log::error!("[core] Failed to bind to {host}:{preferred_port}: {err}");
+                anyhow::Error::new(err)
+            })?;
+            (pick.listener, pick.port, pick.fallback_from)
+        }
+    };
+    let bind_addr = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]:{listen_port}")
+    } else {
+        format!("{host}:{listen_port}")
+    };
     if let Ok(local_addr) = listener.local_addr() {
         runtime.listener_bound(local_addr);
     }
 
+    serve_bound(
+        runtime,
+        listener,
+        listen_port,
+        bind_addr,
+        fallback_from,
+        ready_tx,
+        shutdown_token,
+    )
+    .await
+}
+
+fn refuses_held_listener(addr: std::net::SocketAddr, has_operator_token: bool) -> bool {
+    !addr.ip().is_loopback() && !has_operator_token
+}
+
+/// Serve `runtime` on a socket the caller holds for the life of the app. The
+/// server accepts on a duplicate of it and never binds or releases the port,
+/// so a restart keeps the same port. A non-loopback socket needs an operator
+/// token.
+pub async fn serve_with_listener(
+    runtime: Arc<CoreRuntime>,
+    held: Arc<std::net::TcpListener>,
+    ready_tx: Option<tokio::sync::oneshot::Sender<EmbeddedReadySignal>>,
+    shutdown_token: Option<CancellationToken>,
+) -> anyhow::Result<()> {
+    let local_addr = held.local_addr()?;
+    if refuses_held_listener(local_addr, runtime.has_operator_token()) {
+        anyhow::bail!(
+            "refusing to serve on non-loopback address {local_addr} without an explicit \
+             operator-supplied RPC token ({})",
+            crate::core_host::core::auth::CORE_TOKEN_ENV_VAR
+        );
+    }
+    let clone = held.try_clone()?;
+    clone.set_nonblocking(true)?;
+    runtime.listener_bound(local_addr);
+    serve_bound(
+        runtime,
+        tokio::net::TcpListener::from_std(clone)?,
+        local_addr.port(),
+        local_addr.to_string(),
+        None,
+        ready_tx,
+        shutdown_token,
+    )
+    .await
+}
+
+async fn serve_bound(
+    runtime: Arc<CoreRuntime>,
+    listener: tokio::net::TcpListener,
+    listen_port: u16,
+    bind_addr: String,
+    fallback_from: Option<u16>,
+    ready_tx: Option<tokio::sync::oneshot::Sender<EmbeddedReadySignal>>,
+    shutdown_token: Option<CancellationToken>,
+) -> anyhow::Result<()> {
     // Synchronize OPENHUMAN_CORE_RPC_URL with the actual bound port so
     // connectivity::rpc::resolve_listen_port() reports the live listener
     // instead of the originally-requested port when fallback engaged.
@@ -213,7 +291,7 @@ pub async fn serve(
     if let Some(tx) = ready_tx {
         let _ = tx.send(EmbeddedReadySignal {
             port: listen_port,
-            fallback_from: pick.fallback_from,
+            fallback_from,
         });
     }
 
@@ -240,8 +318,12 @@ pub async fn serve(
                 .await
         });
         let preflight_runtime = Arc::clone(&runtime);
-        let mut preflight =
-            tokio::spawn(async move { preflight_runtime.complete_secret_preflight().await });
+        // Aborting this serving future must stop preflight and service start
+        // too: a dropped plain `JoinHandle` detaches its task, which would keep
+        // the runtime alive and working after the caller stopped the server.
+        let mut preflight = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+            preflight_runtime.complete_secret_preflight().await
+        }));
         // Enter the shutdown select before the preflight task can run. A
         // preflight may do synchronous work before its first await, and must
         // not monopolize a runtime worker before cancellation is observed.
@@ -262,8 +344,9 @@ pub async fn serve(
                 Ok(Ok(())) => {
                     log::debug!("[core] secret preflight complete; starting services");
                     let startup_runtime = Arc::clone(&runtime);
-                    let mut service_start =
-                        tokio::spawn(async move { startup_runtime.start_services().await });
+                    let mut service_start = tokio_util::task::AbortOnDropHandle::new(
+                        tokio::spawn(async move { startup_runtime.start_services().await }),
+                    );
                     tokio::select! {
                         result = await_http_server(&mut server, server_shutdown.as_ref()) => {
                             service_start.abort();
@@ -333,3 +416,7 @@ pub async fn serve(
     served?;
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "serve_tests.rs"]
+mod tests;

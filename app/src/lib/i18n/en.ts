@@ -1904,6 +1904,7 @@ const en: TranslationMap = {
   'chat.flowProposal.error': 'Could not save the workflow. Please try again.',
   'chat.flowProposal.versionConflict':
     'This workflow changed after the proposal was made, so it was not overwritten. Ask for a new revision.',
+  'chat.flowProposal.loadError': "Couldn't load the saved flow to compare.",
   'chat.flowProposal.enableError':
     'Workflow saved, but could not enable it. Try again, or enable it from the Workflows page.',
   // Terminal success state (issue B36): shown once the flow is saved and
@@ -1950,6 +1951,13 @@ const en: TranslationMap = {
     'Looking for Slack? Slack connects as an app under Connections → OAuth, not as a messaging channel here.',
 
   // Web
+  'channels.yuanbao.allowAnyone': 'Let anyone message the bot',
+  'channels.yuanbao.allowAnyoneHint': 'Anyone who finds the bot can talk to your agent.',
+  'channels.yuanbao.allowedUsers': 'Allowed Yuanbao user IDs',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'Comma-separated Yuanbao user IDs that may message the bot',
+  'channels.yuanbao.allowedUsersRequired':
+    'Add at least one Yuanbao user ID, or let anyone message the bot',
   'channels.yuanbao.connect': 'Connect',
   'channels.yuanbao.connecting': 'Connecting…',
   'channels.yuanbao.fieldRequired': '{field} is required',
@@ -2442,7 +2450,17 @@ const en: TranslationMap = {
   'flows.copilot.proposalTitle': 'Proposed changes',
   'flows.copilot.added': '{count} added',
   'flows.copilot.removed': '{count} removed',
-  'flows.copilot.noChanges': 'No node changes in this proposal.',
+  'flows.copilot.noChanges': 'No step or connection changes in this proposal.',
+  'flows.copilot.field.kind': 'Type',
+  'flows.copilot.field.name': 'Name',
+  'flows.copilot.field.ports': 'Ports',
+  'flows.copilot.field.typeVersion': 'Type version',
+  'flows.copilot.field.config': 'Setting',
+  'flows.copilot.field.requireApproval': 'Require approval',
+  'flows.copilot.changed': '{count} changed',
+  'flows.copilot.connectionsChanged': '{count} connections changed',
+  'flows.copilot.diff.before': 'Before',
+  'flows.copilot.diff.after': 'After',
   'flows.copilot.acceptAndSave': 'Accept & save',
   'flows.copilot.saveAndEnable': 'Save & enable',
   'flows.copilot.saving': 'Saving…',
@@ -2728,6 +2746,12 @@ const en: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Enable anyway',
   'flows.enableApproval.granting': 'Approving…',
   'flows.enableApproval.error': 'Could not save the approvals. Please try again.',
+  'flows.enableApproval.changed':
+    'This workflow changed after you reviewed it, so nothing was approved or turned on. Review it again.',
+  'flows.enableApproval.changedAfterApproval':
+    'This workflow changed after your approvals were saved, so it was not turned on. Review it again.',
+  'flows.enableApproval.changedAfterSave':
+    'Someone else changed this workflow after you saved it. Load the current version to review it.',
   'flows.enableApproval.blockedHint': 'Blocked by your agent access settings.',
   'flows.enableApproval.dynamicHint': 'Chosen while the workflow runs; it will ask you if needed.',
   'flows.enableApproval.agentHint': 'This AI step may ask separately for its own actions.',

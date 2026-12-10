@@ -12,6 +12,7 @@ use crate::core::all::{
 };
 use crate::core::{ControllerSchema, FieldSchema, TypeSchema};
 
+use super::gate::ApprovalGate;
 use super::rpc as approval_rpc;
 use super::types::ApprovalDecision;
 
@@ -210,6 +211,16 @@ pub fn schemas(function: &str) -> ControllerSchema {
                          slug, or a native tool name). Blanks and duplicates are skipped.",
                     required: true,
                 },
+                FieldSchema {
+                    name: "expected_version",
+                    ty: TypeSchema::Option(Box::new(TypeSchema::String)),
+                    comment:
+                        "The flow's `updated_at` the grants were reviewed against (the \
+                         approval manifest's `version`). When given and the flow has \
+                         changed since, nothing is granted and a version_conflict error \
+                         is returned.",
+                    required: false,
+                },
             ],
             outputs: vec![FieldSchema {
                 name: "result",
@@ -372,13 +383,36 @@ fn preauthorize_flow_controller() -> BoundRegisteredController {
 }
 
 fn run_preauthorize_flow(
-    _ctx: DispatchCtx,
-    (flow_id, tool_names): (String, Vec<String>),
+    ctx: DispatchCtx,
+    (flow_id, tool_names, expected_version): (String, Vec<String>, Option<String>),
 ) -> ControllerFuture {
     Box::pin(async move {
+        if let Some(expected_version) = expected_version.as_deref() {
+            approval_rpc::ensure_flow_at_version(&ctx, flow_id.trim(), expected_version)
+                .await
+                .map_err(|e| e.to_string())?;
+        }
         let outcome = approval_rpc::approval_preauthorize_flow(flow_id.trim(), tool_names)
             .await
             .map_err(|e| e.to_string())?;
+        if let Some(expected_version) = expected_version.as_deref() {
+            if let Err(conflict) =
+                approval_rpc::ensure_flow_at_version(&ctx, flow_id.trim(), expected_version).await
+            {
+                if let Some(gate) = ApprovalGate::try_global() {
+                    if let Err(error) =
+                        gate.delete_flow_trust(flow_id.trim(), Some(&outcome.value.granted))
+                    {
+                        tracing::warn!(
+                            flow_id = flow_id.trim(),
+                            %error,
+                            "[rpc:approval_preauthorize_flow] could not withdraw grants after a flow change"
+                        );
+                    }
+                }
+                return Err(conflict.to_string());
+            }
+        }
         to_json(outcome)
     })
 }
@@ -418,7 +452,9 @@ fn parse_decide(
     Ok((request_id, decision, agent_id))
 }
 
-fn parse_preauthorize_flow(params: Map<String, Value>) -> Result<(String, Vec<String>), String> {
+fn parse_preauthorize_flow(
+    params: Map<String, Value>,
+) -> Result<(String, Vec<String>, Option<String>), String> {
     let flow_id = read_required_string(&params, "flow_id")?;
     let tool_names = match params.get("tool_names") {
         Some(Value::Array(items)) => items
@@ -439,7 +475,8 @@ fn parse_preauthorize_flow(params: Map<String, Value>) -> Result<(String, Vec<St
         }
         None => return Err("missing required param 'tool_names'".to_string()),
     };
-    Ok((flow_id, tool_names))
+    let expected_version = read_optional_string(&params, "expected_version")?;
+    Ok((flow_id, tool_names, expected_version))
 }
 
 fn read_optional_u64(params: &Map<String, Value>, key: &str) -> Result<Option<u64>, String> {

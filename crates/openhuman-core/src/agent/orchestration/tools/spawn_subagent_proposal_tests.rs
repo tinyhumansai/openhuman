@@ -60,6 +60,7 @@ fn persisted_proposal(workspace: &std::path::Path, task_id: &str, tool_output: S
         task_id,
         "workflow_builder",
         &[TranscriptMessage::tool(&tool_output)],
+        None,
         "proposal ready".to_string(),
     );
     conversations::get_messages(&ctx, workspace.to_path_buf(), "thread-parent")

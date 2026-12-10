@@ -1,8 +1,10 @@
-//! Scoped callback used by the compiled TinyChannels progressive engine for a
-//! hosted relay turn. The callback is created per admitted turn and captures
+//! Scoped callbacks used by the compiled TinyChannels progressive engine for
+//! hosted relay turns. Each admitted turn registers a callback that captures
 //! the trusted tenant/account/conversation address; request metadata cannot
-//! choose a destination.
+//! choose a destination. Turns sharing a runtime are routed by turn id, and
+//! the routed turn still verifies the full scope.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use tinybus::Error;
@@ -39,6 +41,10 @@ impl RelayProgressiveTransport {
             turn_id,
             projection,
         }
+    }
+
+    pub(crate) fn turn_id(&self) -> &str {
+        &self.turn_id
     }
 
     fn check_scope(
@@ -146,8 +152,45 @@ impl RelayProgressiveTransport {
     }
 }
 
+/// The hosted turns registered on one shared callback runtime, by turn id.
+#[derive(Clone, Default)]
+pub(crate) struct RelayTurns(
+    Arc<std::sync::Mutex<HashMap<String, Arc<RelayProgressiveTransport>>>>,
+);
+
+impl RelayTurns {
+    pub(crate) fn insert(&self, transport: RelayProgressiveTransport) -> anyhow::Result<()> {
+        let mut turns = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        anyhow::ensure!(
+            !turns.contains_key(&transport.turn_id),
+            "hosted relay turn is already open"
+        );
+        turns.insert(transport.turn_id.clone(), Arc::new(transport));
+        Ok(())
+    }
+
+    pub(crate) fn remove(&self, turn_id: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(turn_id);
+    }
+
+    fn get(&self, turn_id: Option<&str>) -> tinybus::Result<Arc<RelayProgressiveTransport>> {
+        turn_id
+            .and_then(|turn_id| {
+                self.0
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .get(turn_id)
+                    .cloned()
+            })
+            .ok_or_else(|| Error::failed("hosted relay output scope mismatch"))
+    }
+}
+
 #[tinybus::interface(name = "ai.tinyhumans.tinychannels.ChannelsHost")]
-impl RelayProgressiveTransport {
+impl RelayTurns {
     async fn dispatch_controller_backend(
         &self,
         request: ChannelBackendRequest,
@@ -157,8 +200,14 @@ impl RelayProgressiveTransport {
                 "hosted relay callback capability unavailable",
             ));
         };
+        let turn_id = match request.as_ref() {
+            ProgressiveTransportRequest::OutputEvent { turn_id, .. }
+            | ProgressiveTransportRequest::SendTyped { turn_id, .. } => turn_id.as_deref(),
+            _ => return Err(Error::failed("hosted relay operation is unavailable")),
+        };
+        let transport = self.get(turn_id)?;
         Ok(ChannelBackendResult::ProgressiveTransport(Box::new(
-            self.dispatch(*request).await?,
+            transport.dispatch(*request).await?,
         )))
     }
 }
@@ -218,3 +267,7 @@ fn outbound_delivery(
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[path = "progressive_tests.rs"]
+mod tests;

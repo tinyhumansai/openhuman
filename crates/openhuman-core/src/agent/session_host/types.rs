@@ -305,6 +305,8 @@ pub struct OpenHumanSessionHost {
     /// separate from event identity: CLI and worker event sessions are not
     /// necessarily user conversation threads.
     pub(super) thread_id: Option<String>,
+    /// Signature of the saved tool selection this session's tools were filtered by.
+    pub(super) tool_scope_signature: String,
     /// Human-readable agent definition name (e.g. `"main"`,
     /// `"task_manager_agent"`). Used as the `{agent}` component in session
     /// transcript paths: `sessions/DDMMYYYY/{agent}_{index}.md`.
@@ -410,6 +412,9 @@ pub struct OpenHumanSessionHost {
     /// Durable inputs for hosted TinyAgents invocations. Built once by the
     /// production factory; per-turn tools and progress remain outside it.
     pub(super) hosted_base: Option<Arc<crate::agent::tinyagents::host::OpenHumanHostBase>>,
+    /// The security policy this session's tools were built with, when the
+    /// builder was given one.
+    pub(super) tools_security_policy: Option<Arc<crate::security::SecurityPolicy>>,
     /// The definition this session was built from, when the factory had one.
     ///
     /// Read back through [`OpenHumanSessionHost::resolved_definition`] by the in-turn sites

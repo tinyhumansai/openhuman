@@ -413,3 +413,68 @@ mod protocol {
         assert!(refusal.held_by.is_none());
     }
 }
+
+#[test]
+fn a_profile_runs_a_bounded_number_of_requests_at_once() {
+    let mut held: Vec<_> = (0..MAX_IN_FLIGHT_PER_PROFILE)
+        .map(|_| admit_request("in-flight-a").expect("room for the request"))
+        .collect();
+    assert!(
+        admit_request("in-flight-a").is_none(),
+        "a request past the cap is refused"
+    );
+    assert!(
+        admit_request("in-flight-b").is_some(),
+        "another profile has its own budget"
+    );
+    held.pop();
+    let _again = admit_request("in-flight-a").expect("a finished request frees its place");
+    assert!(admit_request("in-flight-a").is_none());
+}
+
+#[tokio::test]
+async fn a_response_over_the_byte_budget_is_refused() {
+    use axum::body::Body;
+    let small = bound_response(Response::new(Body::from(vec![0u8; 16])));
+    assert_eq!(small.status(), StatusCode::OK);
+    let big = bound_response(Response::new(Body::from(vec![
+        0u8;
+        MAX_RESPONSE_BYTES as usize
+            + 1
+    ])));
+    assert_eq!(big.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let body = axum::body::to_bytes(big.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&body).unwrap(),
+        serde_json::json!({ "error": RESPONSE_TOO_LARGE })
+    );
+}
+
+#[tokio::test]
+async fn a_request_holds_its_place_until_its_body_is_dropped() {
+    use axum::body::Body;
+    let streams: Vec<_> = (0..MAX_IN_FLIGHT_PER_PROFILE)
+        .map(|_| admit_request("in-flight-body").expect("room for the request"))
+        .map(|place| hold_until_body_ends(Response::new(Body::from("data")), place))
+        .collect();
+    assert!(
+        admit_request("in-flight-body").is_none(),
+        "responses still open keep their places"
+    );
+    drop(streams);
+    assert!(admit_request("in-flight-body").is_some());
+}
+
+#[tokio::test]
+async fn a_declared_content_length_is_kept_for_a_bodiless_response() {
+    use axum::body::Body;
+    let mut response = Response::new(Body::empty());
+    response
+        .headers_mut()
+        .insert(header::CONTENT_LENGTH, 5.into());
+    let place = admit_request("in-flight-head").expect("room for the request");
+    let held = hold_until_body_ends(response, place);
+    assert_eq!(held.headers()[header::CONTENT_LENGTH], "5");
+}

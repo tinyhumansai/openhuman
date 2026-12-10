@@ -170,6 +170,63 @@ async fn an_empty_attachment_is_refused() {
     assert!(error.to_string().contains("empty"), "{error}");
 }
 
+#[tokio::test]
+async fn an_image_type_without_an_image_signature_is_staged_as_a_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let config = config(temp.path());
+    let references = staged(
+        &[
+            HostAttachment::new(&b"\0\0\0\x18ftypheic\xff\xfe\0\0mif1heic"[..], "image/heic")
+                .named("photo.heic"),
+        ],
+        &config,
+    )
+    .await
+    .unwrap();
+    let files = parse(&references).1;
+    assert_eq!(files[0].mime, "application/octet-stream");
+
+    let Message::User(user) = crate::agent::message_convert::user_message_from_text(&references)
+    else {
+        panic!("not a user message");
+    };
+    assert!(user
+        .content
+        .iter()
+        .any(|block| matches!(block, ContentBlock::Document(_))));
+    assert!(!user
+        .content
+        .iter()
+        .any(|block| matches!(block, ContentBlock::Image(_))));
+}
+
+#[tokio::test]
+async fn a_zero_image_limit_refuses_an_image() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = config(temp.path());
+    config.multimodal.max_images = 0;
+    let error = staged(&[HostAttachment::new(PNG, "image/png")], &config)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("count exceeds"), "{error}");
+    assert!(!config.action_dir.join("uploads").exists());
+}
+
+#[tokio::test]
+async fn a_zero_file_limit_refuses_every_attachment() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = config(temp.path());
+    config.multimodal_files.max_files = 0;
+    for attachment in [
+        HostAttachment::new(PDF, "application/pdf"),
+        HostAttachment::new(PNG, "image/png"),
+    ] {
+        let error = staged(&[attachment], &config).await.unwrap_err();
+        assert!(error.to_string().contains("count exceeds"), "{error}");
+    }
+    assert!(!config.action_dir.join("uploads").exists());
+}
+
 #[test]
 fn debug_never_prints_the_payload() {
     let attachment = HostAttachment::new(b"secret-bytes".to_vec(), "text/plain").named("a.txt");

@@ -110,8 +110,14 @@ impl ServerPort for HttpFixturePort {
     }
 }
 
+const TEST_TOKEN: &str = "test-token";
+
 fn http_test_headers(session_id: &str, version: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
+    headers.insert(
+        AUTHORIZATION,
+        HeaderValue::from_str(&format!("Bearer {TEST_TOKEN}")).unwrap(),
+    );
     headers.insert(
         HEADER_SESSION_ID,
         HeaderValue::from_str(session_id).unwrap(),
@@ -154,7 +160,7 @@ async fn rejected_http_delete_keeps_session_usable() {
     let port = Arc::new(HttpFixturePort(Mutex::new(HttpFixtureState::default())));
     let state = HttpState {
         port: port.clone(),
-        auth_token: None,
+        auth_token: TEST_TOKEN.to_owned(),
         sessions: Arc::default(),
     };
     http_test_session(port, &state, |call| {
@@ -204,7 +210,7 @@ async fn successful_http_delete_joins_blocked_callback_before_removing_session()
     })));
     let state = HttpState {
         port: port.clone(),
-        auth_token: None,
+        auth_token: TEST_TOKEN.to_owned(),
         sessions: Arc::default(),
     };
     let (started_tx, started_rx) = tokio::sync::oneshot::channel();
@@ -341,4 +347,23 @@ fn module_protocol_headers_exclude_host_authentication_secrets() {
     );
     assert_eq!(forwarded["mcp-protocol-version"], "2025-11-25");
     assert_eq!(forwarded["accept"], "application/json");
+}
+
+#[tokio::test]
+async fn a_request_without_the_bearer_is_unauthorized() {
+    let port = Arc::new(HttpFixturePort(Mutex::new(HttpFixtureState::default())));
+    let state = HttpState {
+        port,
+        auth_token: TEST_TOKEN.to_owned(),
+        sessions: Arc::default(),
+    };
+    let mut headers = http_test_headers("wire-session", "2025-11-25");
+    headers.remove(AUTHORIZATION);
+    let response = handle_post(
+        State(state),
+        headers,
+        Bytes::from_static(br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }

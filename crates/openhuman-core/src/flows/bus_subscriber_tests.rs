@@ -312,7 +312,20 @@ async fn retention_cap_forgets_the_oldest_digests() {
         .await
         .unwrap();
     }
-    assert_eq!(enforce_retention_cap(&config, "f-cap", 2).await.unwrap(), 2);
+    assert_eq!(
+        enforce_retention_cap(
+            &crate::flows::memory_tools::flow_confinement(
+                &crate::core::runtime::DispatchCtx::ambient(),
+                &config
+            ),
+            &config,
+            "f-cap",
+            2
+        )
+        .await
+        .unwrap(),
+        2
+    );
     let kept = stored_digests(&config, "f-cap").await;
     assert_eq!(kept.len(), 2);
     assert!(kept

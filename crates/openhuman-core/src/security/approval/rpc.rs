@@ -258,6 +258,41 @@ pub async fn approval_preauthorize_flow(
     ))
 }
 
+/// Refuses unless the flow's current `updated_at` equals `expected_version`,
+/// so trust granted from a reviewed card never covers a later revision. The
+/// error is the `version_conflict` JSON `flows_update` returns, carrying the
+/// current flow.
+pub async fn ensure_flow_at_version(
+    ctx: &DispatchCtx,
+    flow_id: &str,
+    expected_version: &str,
+) -> anyhow::Result<()> {
+    let response = crate::core::invoke::invoke_method(
+        ctx.clone(),
+        crate::core::invoke::default_state(),
+        "openhuman.flows_get",
+        serde_json::json!({ "id": flow_id }),
+    )
+    .await
+    .map_err(|error| anyhow!(error))?;
+    let flow = response.get("result").cloned().unwrap_or(response);
+    let current = flow.get("updated_at").and_then(serde_json::Value::as_str);
+    if current == Some(expected_version) {
+        return Ok(());
+    }
+    tracing::info!(
+        flow_id = flow_id,
+        expected_version = expected_version,
+        current_version = ?current,
+        "[rpc:approval_preauthorize_flow] flow changed since it was reviewed; refusing"
+    );
+    Err(anyhow!(serde_json::to_string(&serde_json::json!({
+        "code": "version_conflict",
+        "message": "the flow changed since it was reviewed",
+        "current": flow,
+    }))?))
+}
+
 /// Apply a decision to a pending row. Errors when the request id is
 /// unknown / already decided / belongs to a different session, or when the
 /// calling dispatch's profile (or agent) did not park it. With `agent_id`,

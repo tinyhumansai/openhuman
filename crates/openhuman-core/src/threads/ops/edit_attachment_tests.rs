@@ -320,3 +320,154 @@ async fn edit_rpc_rejects_an_attachment_ref_owned_by_another_row_before_truncati
         other.attachments
     );
 }
+
+/// A thread whose one user row carries an uploaded image. Returns the
+/// context, the row's attachment reference and the action root.
+#[cfg(unix)]
+async fn thread_with_uploaded_image(
+    temp: &std::path::Path,
+    thread: &str,
+) -> (DispatchCtx, ContentPart, std::path::PathBuf) {
+    let mut config = crate::config::Config::default();
+    config.workspace_dir = temp.join("workspace");
+    config.action_dir = temp.join("acting");
+    let ctx = DispatchCtx::new(CoreContext::for_test_with_config(
+        DomainSet::full(),
+        config.clone(),
+    ));
+    store::blocking::ensure_thread(
+        ctx.clone(),
+        config.workspace_dir.clone(),
+        CreateConversationThread {
+            id: thread.into(),
+            title: "Uploads".into(),
+            created_at: "2026-10-20T00:00:00Z".into(),
+            parent_thread_id: None,
+            labels: None,
+            personality_id: None,
+            working_dir: None,
+        },
+    )
+    .await
+    .unwrap();
+    let row = crate::threads::ops::message_append(
+        &ctx,
+        AppendConversationMessageRequest {
+            thread_id: thread.into(),
+            message: ConversationMessageRecord {
+                id: "user-upload".into(),
+                content: "describe this".into(),
+                attachments: Vec::new(),
+                message_type: "text".into(),
+                extra_metadata: serde_json::json!({}),
+                sender: "user".into(),
+                created_at: "2026-10-20T00:00:01Z".into(),
+            },
+            attachments: vec![ContentPart::Image {
+                media: MediaReference {
+                    url: Some(format!(
+                        "data:image/png;base64,{}",
+                        base64::engine::general_purpose::STANDARD.encode(PNG)
+                    )),
+                    content_type: Some("image/png".into()),
+                    kind: tinychannels_bus::MediaKind::Image,
+                    ..Default::default()
+                },
+                caption: None,
+                alt_text: None,
+            }],
+        },
+    )
+    .await
+    .unwrap()
+    .value
+    .data
+    .unwrap();
+    (ctx, row.attachments[0].clone(), config.action_dir)
+}
+
+#[cfg(unix)]
+const PNG: &[u8] = include_bytes!("../../../../../tests/fixtures/images/handoff-hero.png");
+
+/// Every regular file under `<root>/uploads`.
+#[cfg(unix)]
+fn stored_uploads(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.join("uploads")];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            let kind = std::fs::symlink_metadata(&path).unwrap().file_type();
+            if kind.is_dir() {
+                pending.push(path);
+            } else if kind.is_file() {
+                files.push(path);
+            }
+        }
+    }
+    files
+}
+
+/// Point each stored upload at a separate copy kept next to the root, and
+/// return the copies.
+#[cfg(unix)]
+fn redirect_stored_uploads(
+    root: &std::path::Path,
+    other: &std::path::Path,
+) -> Vec<std::path::PathBuf> {
+    std::fs::create_dir_all(other).unwrap();
+    stored_uploads(root)
+        .into_iter()
+        .enumerate()
+        .map(|(index, upload)| {
+            let copy = other.join(format!("{index}.png"));
+            std::fs::write(&copy, PNG).unwrap();
+            std::fs::remove_file(&upload).unwrap();
+            std::os::unix::fs::symlink(&copy, &upload).unwrap();
+            copy
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_edit_restages_only_the_stored_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let (ctx, reference, root) = thread_with_uploaded_image(temp.path(), "edit-stored").await;
+    assert!(!redirect_stored_uploads(&root, &temp.path().join("other")).is_empty());
+
+    let restaged = crate::threads::attachments::restage_persisted_parts(
+        &ctx,
+        "edit-stored",
+        "user-upload",
+        &[reference],
+    )
+    .await;
+    assert!(
+        restaged.is_err(),
+        "re-staged a file other than the stored one"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn discarding_a_staged_upload_removes_only_the_stored_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let (ctx, reference, root) = thread_with_uploaded_image(temp.path(), "discard-stored").await;
+    let staged = crate::threads::attachments::restage_persisted_parts(
+        &ctx,
+        "discard-stored",
+        "user-upload",
+        &[reference],
+    )
+    .await
+    .unwrap();
+    let copies = redirect_stored_uploads(&root, &temp.path().join("other"));
+    assert!(copies.len() >= 2, "the stored and the staged upload");
+
+    let _ =
+        crate::threads::attachments::discard_staged_parts(&ctx, "discard-stored", &staged).await;
+    for copy in copies {
+        assert!(copy.exists(), "{} was removed", copy.display());
+    }
+}

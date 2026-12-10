@@ -27,7 +27,8 @@ const MAIN_WINDOW: &str = "main";
 /// - any non-`http(s)` scheme: `tauri://localhost` (macOS/Linux), `about:`,
 ///   `blob:`, `data:`;
 /// - `<windows_scheme>://tauri.localhost` on its default port (Windows), where
-///   `windows_scheme` is `https` only when the window sets `useHttpsScheme`;
+///   `windows_scheme` is `None` off Windows and `https` only when the window
+///   sets `useHttpsScheme`;
 ///   the other scheme or any other port is a different origin (e.g. a loopback
 ///   service) and is handed off;
 /// - `<windows_scheme>://ohwidget.localhost`, the widget sandbox origin on
@@ -36,7 +37,7 @@ const MAIN_WINDOW: &str = "main";
 pub(crate) fn navigation_handoff(
     label: &str,
     url: &Url,
-    windows_scheme: &str,
+    windows_scheme: Option<&str>,
     dev_url: Option<&Url>,
 ) -> Option<Url> {
     if label != MAIN_WINDOW || !matches!(url.scheme(), "http" | "https") {
@@ -45,7 +46,7 @@ pub(crate) fn navigation_handoff(
     // `Url` drops a scheme's default port, so `port()` is `None` only for the
     // canonical origin.
     let is_windows_local_origin = |host: &str| {
-        url.scheme() == windows_scheme && url.host_str() == Some(host) && url.port().is_none()
+        windows_scheme == Some(url.scheme()) && url.host_str() == Some(host) && url.port().is_none()
     };
     let is_windows_app_origin = is_windows_local_origin("tauri.localhost");
     let is_windows_widget_origin = is_windows_local_origin("ohwidget.localhost");
@@ -72,7 +73,7 @@ pub(crate) fn init<R: Runtime>() -> TauriPlugin<R> {
                 .windows
                 .iter()
                 .any(|w| w.label == webview.label() && w.use_https_scheme);
-            let windows_scheme = if https { "https" } else { "http" };
+            let windows_scheme = cfg!(windows).then_some(if https { "https" } else { "http" });
             let Some(target) =
                 navigation_handoff(webview.label(), url, windows_scheme, dev_url.as_ref())
             else {
