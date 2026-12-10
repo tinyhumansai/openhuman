@@ -9,6 +9,7 @@
  * and dropped nodes disappear from the proposed set. That makes id-set
  * membership a faithful added/removed signal without heuristic matching.
  */
+import { deepEqual } from './runItems';
 import type { WorkflowGraph } from './types';
 
 interface GraphDiff {
@@ -83,4 +84,18 @@ export function buildPreviewGraph(
     nodes: [...proposed.nodes, ...ghostNodes],
     edges: [...proposed.edges, ...ghostEdges],
   };
+}
+
+/**
+ * Whether two stored/proposed graphs describe the same flow. The graph-level
+ * `name` is display metadata the builder stamps onto a proposal, so it is
+ * ignored; everything else must match exactly.
+ */
+export function sameWorkflowGraph(a: unknown, b: unknown): boolean {
+  const withoutName = (graph: unknown): unknown => {
+    if (!graph || typeof graph !== 'object' || Array.isArray(graph)) return graph;
+    const { name: _name, ...rest } = graph as Record<string, unknown>;
+    return rest;
+  };
+  return a !== null && typeof a === 'object' && deepEqual(withoutName(a), withoutName(b));
 }

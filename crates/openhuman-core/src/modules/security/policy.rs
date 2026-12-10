@@ -123,7 +123,9 @@ pub fn module_config(config: &Config) -> tinysecurity_bus::ModuleConfig {
 ///
 /// A relative workspace also gets no keyring: the module refuses a relative
 /// store directory at load, which would deny the whole security module rather
-/// than only its keyring.
+/// than only its keyring. So does a workspace whose real path is not valid
+/// UTF-8: the module takes the directory as a string, and a lossy conversion
+/// would name a different folder.
 ///
 /// TinySecurity's crypto settings are immutable once loaded, so a selection
 /// that changes after the first load makes a reinitialization fail closed.
@@ -142,14 +144,17 @@ pub(crate) fn module_keyring_backend(
                 );
                 return None;
             }
-            let directory = workspace_dir.join("keyring").join("tinysecurity");
-            log::debug!(
-                "[security] module keyring backend=encrypted_file dir={}",
-                directory.display()
-            );
-            Some(KeyringBackend2::EncryptedFile {
-                directory: directory.display().to_string(),
-            })
+            let directory = crate::config::ops::canonical_prefix(workspace_dir)
+                .join("keyring")
+                .join("tinysecurity");
+            let Some(directory) = directory.to_str().map(str::to_owned) else {
+                log::warn!(
+                    "[security] module keyring refused: file keyring needs a UTF-8 workspace path"
+                );
+                return None;
+            };
+            log::debug!("[security] module keyring backend=encrypted_file dir={directory}");
+            Some(KeyringBackend2::EncryptedFile { directory })
         }
         Some(BackendKind::Memory) => {
             log::debug!("[security] module keyring refused: memory keyring backend selected");

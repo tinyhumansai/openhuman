@@ -567,3 +567,52 @@ fn description_and_guide_document_the_agent_floor() {
         .guide;
     assert!(guide.contains("at least 5 minutes apart"), "{guide}");
 }
+
+#[tokio::test]
+async fn a_sandboxed_agent_cannot_add_a_shell_job() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = test_config(&tmp).await;
+    let (_run, context) = crate::cron::tools::tests::sandboxed_context();
+    let tool = CronAddTool::new(cfg.clone(), test_security(&cfg));
+
+    let result = tool
+        .execute_with_context(
+            json!({
+                "schedule": { "kind": "cron", "expr": "*/5 * * * *" },
+                "job_type": "shell",
+                "command": "echo ok"
+            }),
+            ToolCallOptions::default(),
+            Some(&context),
+        )
+        .await
+        .unwrap();
+
+    assert!(result.is_error, "{}", result.output());
+    assert!(result.output().contains("sandbox"), "{}", result.output());
+    assert!(cron::list_jobs(&cfg).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_sandboxed_agent_can_add_an_agent_job() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = test_config(&tmp).await;
+    let (_run, context) = crate::cron::tools::tests::sandboxed_context();
+    let tool = CronAddTool::new(cfg.clone(), test_security(&cfg));
+
+    let result = tool
+        .execute_with_context(
+            json!({
+                "schedule": { "kind": "every", "every_ms": 300000 },
+                "job_type": "agent",
+                "prompt": "remind me to drink water"
+            }),
+            ToolCallOptions::default(),
+            Some(&context),
+        )
+        .await
+        .unwrap();
+
+    assert!(!result.is_error, "{}", result.output());
+    assert_eq!(cron::list_jobs(&cfg).unwrap().len(), 1);
+}

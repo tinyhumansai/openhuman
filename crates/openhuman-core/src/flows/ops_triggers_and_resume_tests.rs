@@ -60,7 +60,13 @@ async fn flows_delete_unbinds_schedule_cron_job() {
         "precondition: cron job bound on enable"
     );
 
-    flows_delete(&config, &created.value.id).await.unwrap();
+    flows_delete(
+        &crate::core::runtime::DispatchCtx::ambient(),
+        &config,
+        &created.value.id,
+    )
+    .await
+    .unwrap();
 
     assert!(
         crate::cron::find_flow_schedule_job(&config, &created.value.id)
@@ -87,9 +93,12 @@ async fn failed_flow_removal_preserves_the_schedule_binding() {
         .await
         .unwrap();
 
-    let result = flows_delete_with_remove(&config, &created.value.id, |_, _| {
-        Err("injected flow document removal failure".to_string())
-    })
+    let result = flows_delete_with_remove(
+        &crate::core::runtime::DispatchCtx::ambient(),
+        &config,
+        &created.value.id,
+        |_, _| Err("injected flow document removal failure".to_string()),
+    )
     .await;
 
     assert!(result.is_err(), "the storage failure must be returned");

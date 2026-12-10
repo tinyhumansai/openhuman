@@ -598,19 +598,19 @@ pub enum DomainEvent {
     /// bridged by `openhuman_rpc::server::socketio` to a broadcast
     /// `flow_approval_request` Socket.IO event for the Workflows UI.
     FlowApprovalRequested {
-        /// Unique id used to correlate the decision back to the parked
-        /// future — pass to `approval_decide` unchanged.
+        /// Correlates the decision to the parked future; pass to `approval_decide` unchanged.
         request_id: String,
         /// The `flows::Flow` id whose run parked this call.
         flow_id: String,
-        /// The run's stable identifier (== the tinyflows checkpointer
-        /// thread id).
+        /// The run's stable identifier (== the tinyflows checkpointer thread id).
         run_id: String,
         /// Tool name being gated (e.g. `"composio"`).
         tool_name: String,
-        /// Short human-readable summary of the action (redacted, same as
-        /// `ApprovalRequested::action_summary`).
+        /// Redacted summary of the action, as `ApprovalRequested::action_summary`.
         summary: String,
+        /// Redacted JSON arguments of the call, as `ApprovalRequested::args_redacted`.
+        #[serde(default)]
+        args_redacted: serde_json::Value,
         /// The embedded agent whose flow run parked this call.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         agent_id: Option<String>,

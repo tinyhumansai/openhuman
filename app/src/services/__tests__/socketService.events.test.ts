@@ -71,6 +71,7 @@ function buildMockSocket(): { handlers: EventHandlerMap; mockSocket: object } {
     mockSocket: {
       connected: false,
       disconnected: true,
+      active: true,
       on: (event: string, cb: (...args: unknown[]) => void) => {
         handlers[event] = cb;
       },
@@ -247,7 +248,7 @@ describe('socketService — socket event handler dispatches (lines 212, 230, 237
     // Forget the initial connect so only a reconnect is counted.
     const connect = (mockSocket as { connect: ReturnType<typeof vi.fn> }).connect;
     connect.mockClear();
-    return { handlers, connect, auth: auth! };
+    return { handlers, connect, auth: auth!, mockSocket: mockSocket as { active?: boolean } };
   }
 
   it('reconnects with the refreshed bearer after the core rejects the handshake', async () => {
@@ -275,6 +276,22 @@ describe('socketService — socket event handler dispatches (lines 212, 230, 237
     });
     const sent = await new Promise<object>(resolve => auth(resolve));
     expect(sent).toMatchObject({ token: 'mock-core-bearer' });
+  });
+
+  it('reconnects with the refreshed bearer after the core refuses the connect', async () => {
+    const { handlers, connect, mockSocket } = await connectAndHandshake();
+    mockSocket.active = false;
+    getCoreRpcTokenMock.mockResolvedValue('restarted-core-bearer');
+    handlers['connect_error']!(new Error('unauthorized'));
+    await pollUntil(() => expect(connect).toHaveBeenCalledTimes(1));
+  });
+
+  it('leaves a transport error to the built-in reconnect', async () => {
+    const { handlers, connect } = await connectAndHandshake();
+    getCoreRpcTokenMock.mockResolvedValue('restarted-core-bearer');
+    handlers['connect_error']!(new Error('xhr poll error'));
+    await new Promise(r => setTimeout(r, 50));
+    expect(connect).not.toHaveBeenCalled();
   });
 
   it('does not loop when the core rejects the same bearer again', async () => {

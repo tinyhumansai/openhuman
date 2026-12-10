@@ -1661,6 +1661,13 @@ const messages: TranslationMap = {
     '아래에서 방법을 선택하세요: 관리형 OpenHuman 봇에 메시지를 보내 연결하거나, @BotFather에서 발급한 봇 토큰을 붙여넣으세요.',
   'channels.connectHelp.slackNote':
     'Slack을 찾으세요? Slack은 여기서 메시징 채널이 아니라 연결 → OAuth에서 앱으로 연결됩니다.',
+  'channels.yuanbao.allowAnyone': '누구나 봇에 메시지를 보낼 수 있도록 허용',
+  'channels.yuanbao.allowAnyoneHint': '봇을 찾은 누구나 에이전트와 대화할 수 있습니다.',
+  'channels.yuanbao.allowedUsers': '허용된 Yuanbao 사용자 ID',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    '봇에 메시지를 보낼 수 있는 Yuanbao 사용자 ID(쉼표로 구분)',
+  'channels.yuanbao.allowedUsersRequired':
+    'Yuanbao 사용자 ID를 하나 이상 추가하거나 누구나 봇에 메시지를 보낼 수 있도록 허용하세요',
   'channels.yuanbao.connect': '연결하다',
   'channels.yuanbao.connecting': '연결 중…',
   'channels.yuanbao.fieldRequired': '{field}은(는) 필수입니다',
@@ -2293,6 +2300,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': '그래도 켜기',
   'flows.enableApproval.granting': '승인하는 중…',
   'flows.enableApproval.error': '승인을 저장하지 못했습니다. 다시 시도해 주세요.',
+  'flows.enableApproval.changed':
+    '검토 후 이 워크플로가 변경되어 아무것도 승인되거나 켜지지 않았습니다. 다시 검토하세요.',
+  'flows.enableApproval.changedAfterApproval':
+    '승인이 저장된 후 이 워크플로가 변경되어 켜지지 않았습니다. 다시 검토하세요.',
+  'flows.enableApproval.changedAfterSave':
+    '저장한 후 다른 사람이 이 워크플로를 변경했습니다. 검토하려면 현재 버전을 불러오세요.',
   'flows.enableApproval.blockedHint': '에이전트 접근 설정에 의해 차단되었습니다.',
   'flows.enableApproval.dynamicHint': '워크플로 실행 중에 결정되며, 필요하면 다시 묻습니다.',
   'flows.enableApproval.agentHint':

@@ -1694,6 +1694,14 @@ const messages: TranslationMap = {
     'Pilih metode di bawah: kirim pesan ke bot OpenHuman terkelola untuk menautkannya, atau tempel token bot Anda sendiri dari @BotFather.',
   'channels.connectHelp.slackNote':
     'Mencari Slack? Slack terhubung sebagai aplikasi di Koneksi → OAuth, bukan sebagai saluran pesan di sini.',
+  'channels.yuanbao.allowAnyone': 'Izinkan siapa pun mengirim pesan ke bot',
+  'channels.yuanbao.allowAnyoneHint':
+    'Siapa pun yang menemukan bot dapat berbicara dengan agen Anda.',
+  'channels.yuanbao.allowedUsers': 'ID pengguna Yuanbao yang diizinkan',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'ID pengguna Yuanbao yang dipisahkan koma yang boleh mengirim pesan ke bot',
+  'channels.yuanbao.allowedUsersRequired':
+    'Tambahkan setidaknya satu ID pengguna Yuanbao, atau izinkan siapa pun mengirim pesan ke bot',
   'channels.yuanbao.connect': 'Hubungkan',
   'channels.yuanbao.connecting': 'Menghubungkan…',
   'channels.yuanbao.fieldRequired': '{field} wajib diisi',
@@ -2335,6 +2343,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Tetap aktifkan',
   'flows.enableApproval.granting': 'Menyetujui…',
   'flows.enableApproval.error': 'Tidak dapat menyimpan persetujuan. Silakan coba lagi.',
+  'flows.enableApproval.changed':
+    'Alur kerja ini berubah setelah Anda meninjaunya, jadi tidak ada yang disetujui atau diaktifkan. Tinjau lagi.',
+  'flows.enableApproval.changedAfterApproval':
+    'Alur kerja ini berubah setelah persetujuan Anda disimpan, jadi tidak diaktifkan. Tinjau lagi.',
+  'flows.enableApproval.changedAfterSave':
+    'Orang lain mengubah alur kerja ini setelah Anda menyimpannya. Muat versi terbaru untuk meninjaunya.',
   'flows.enableApproval.blockedHint': 'Diblokir oleh pengaturan akses agen Anda.',
   'flows.enableApproval.dynamicHint':
     'Ditentukan saat alur kerja berjalan; akan bertanya jika diperlukan.',

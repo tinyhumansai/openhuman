@@ -172,6 +172,10 @@ impl Tool for CronAddTool {
                     }
                 };
 
+                if let Some(refusal) = super::refuse_shell_job_from_jail(tool_context) {
+                    return Ok(refusal);
+                }
+
                 if let Err(reason) = super::super::scheduler::shell_job::authorize_shell_command(
                     &self.config,
                     &self.security,
@@ -208,6 +212,15 @@ impl Tool for CronAddTool {
                     .get("model")
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_string);
+                // A SaaS user's jobs run on the operator's providers, as their
+                // chat turns do.
+                if !crate::profiles::surface::model_choice_allowed(model.as_deref()) {
+                    tracing::warn!("[cron] cron_add refused a model that runs on this host");
+                    return Ok(ToolResult::error(format!(
+                        "Model '{}' is not available for scheduled jobs here; leave 'model' unset to use the default.",
+                        model.as_deref().unwrap_or_default()
+                    )));
+                }
 
                 let delivery = match args.get("delivery") {
                     Some(v) => match serde_json::from_value::<DeliveryConfig>(v.clone()) {
@@ -284,3 +297,7 @@ mod tests;
 #[cfg(test)]
 #[path = "add_schema_tests.rs"]
 mod schema_tests;
+
+#[cfg(test)]
+#[path = "add_saas_tests.rs"]
+mod saas_tests;

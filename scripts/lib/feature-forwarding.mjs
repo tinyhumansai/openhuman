@@ -571,6 +571,44 @@ export function checkTestOnlyGatesIsolation({ productFeatures, featureTables }) 
 }
 
 /**
+ * Host crates whose `default` may leave a core default gate off, gate -> why.
+ */
+export const HOST_DEFAULT_EXCEPTIONS = {
+  'openhuman-tui': {
+    'http-server': 'The TUI drives the core in-process and never serves JSON-RPC over HTTP.',
+    'inbound-queues': 'The TUI runs no channel listeners.',
+  },
+};
+
+/**
+ * Every gate in the core's `[features] default` must be ON in each host's own
+ * `default` (directly or through another gate), unless `exceptions` names it
+ * for that host. Hosts depend on `openhuman-rpc` with `default-features =
+ * false`, so their `default` is exactly the set a plain `cargo build` of the
+ * host ships. Returns human-readable violations, stale exceptions included.
+ */
+export function checkHostDefaultParity({ coreDefault, featureTables, exceptions = HOST_DEFAULT_EXCEPTIONS }) {
+  const violations = [];
+  for (const [crate, table] of Object.entries(featureTables)) {
+    const enabled = resolveEnabledFeatures(table, ['default']);
+    const allowed = exceptions[crate] ?? {};
+    for (const gate of coreDefault) {
+      if (!enabled.has(gate) && !(gate in allowed)) {
+        violations.push(`${crate}'s default features do not enable the core default gate ${gate}`);
+      }
+    }
+    for (const gate of Object.keys(allowed)) {
+      if (!coreDefault.includes(gate)) {
+        violations.push(`${crate}'s exception for ${gate} is stale: ${gate} is not a core default gate`);
+      } else if (enabled.has(gate)) {
+        violations.push(`${crate}'s exception for ${gate} is stale: its default enables it`);
+      }
+    }
+  }
+  return violations;
+}
+
+/**
  * The `[features]` table of any manifest, as `name -> [items]`.
  *
  * Same scanner as `parseCoreFeatureGraph` (which now delegates here) — the

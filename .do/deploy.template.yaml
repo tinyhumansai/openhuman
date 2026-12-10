@@ -12,7 +12,7 @@
 #   - /rpc requires Authorization: Bearer $OPENHUMAN_CORE_TOKEN
 #
 # Operators MUST set OPENHUMAN_CORE_TOKEN to a strong secret in App Platform's
-# environment editor before any client calls /rpc.
+# environment editor; the app does not start without it.
 
 spec:
   name: openhuman-core
@@ -52,9 +52,8 @@ spec:
         - key: RUST_LOG
           scope: RUN_TIME
           value: info
-        # Required for clients to authenticate against /rpc. Set to a strong
-        # random value (e.g. `openssl rand -hex 32`) in the App Platform UI.
+        # Required: the app does not start until this secret is set. Use a
+        # strong random value (e.g. `openssl rand -hex 32`) in the App Platform UI.
         - key: OPENHUMAN_CORE_TOKEN
           scope: RUN_TIME
           type: SECRET
-          value: "CHANGE_ME_BEFORE_DEPLOY"

@@ -10,6 +10,9 @@
 //! - `"ollama:<model>"` or a bare model name -> local Ollama
 //! - `"<slug>:<model>"` -> cloud provider entry by slug
 //! - `"openhuman"` -> OpenHuman backend (session JWT)
+//!
+//! Subprocess-agent routes (`claude-code:`, `claude_agent_sdk:`) run their own
+//! tools and are neither served nor listed here.
 
 use async_trait::async_trait;
 use tinyinference_llm::providers::openai::server_http::{
@@ -19,6 +22,7 @@ use tinyinference_providers::route::{bare_model_route, route_owner};
 use tracing::{debug, warn};
 
 use crate::config::Config;
+use crate::inference::provider::factory::is_subprocess_agent_route;
 
 const LOG_PREFIX: &str = "[inference::http]";
 
@@ -42,6 +46,12 @@ impl ChatBackend for HostChatBackend {
             BackendFailure::internal(format!("config load failed: {e}"))
         })?;
         let provider_string = provider_string_for(model);
+        if is_subprocess_agent_route(&provider_string) {
+            warn!("{LOG_PREFIX} resolve: subprocess-agent route refused");
+            return Err(BackendFailure::invalid_request(format!(
+                "model `{model}` is not available on this endpoint"
+            )));
+        }
         let raw = temperature.unwrap_or(config.default_temperature);
         let (chat_model, model_id) =
             crate::inference::provider::create_chat_model_from_string_with_model_id(
@@ -92,7 +102,13 @@ impl ChatBackend for HostChatBackend {
 /// Every model the config advertises (duplicates are removed upstream).
 pub(super) fn configured_models(config: &Config) -> Vec<ListedModel> {
     let mut out = Vec::new();
-    let mut push = |id: String, owned_by: &str| out.push(ListedModel::new(id, owned_by));
+    // `resolve` refuses subprocess-agent routes, so none is listed, whichever
+    // config field names it.
+    let mut push = |id: String, owned_by: &str| {
+        if !is_subprocess_agent_route(&id) {
+            out.push(ListedModel::new(id, owned_by));
+        }
+    };
 
     // Stable managed-router sentinel: OpenHuman keeps selecting the effective
     // upstream model from the current routing config.

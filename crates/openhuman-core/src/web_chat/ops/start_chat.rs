@@ -70,6 +70,18 @@ fn guardrail_verdict_user_message(verdict: &str) -> &'static str {
     }
 }
 
+/// The chat surface's existing copy for a model the user cannot use, in the
+/// request's locale (English when the locale has no catalog).
+fn model_unavailable_copy(locale: Option<&str>) -> String {
+    use crate::inference::failure_copy::{chat_error_translation, supported_channel_locale};
+    const KEY: &str = "chat_error.model_unavailable";
+    let locale = supported_channel_locale(locale).unwrap_or("en");
+    chat_error_translation(locale, KEY)
+        .or_else(|| chat_error_translation("en", KEY))
+        .unwrap_or(KEY)
+        .to_owned()
+}
+
 fn submission_has_content(
     message: &str,
     stored_attachments: Option<&crate::agent::queued_turn::StoredAttachmentInput>,
@@ -376,6 +388,16 @@ async fn start_chat_inner(
             .as_ref()
             .is_some_and(|parts| !parts.is_empty()),
     )?;
+    // A SaaS user's turns stay on the operator's providers: a model that runs
+    // on this host is refused before any turn starts. No-op outside SaaS.
+    if !crate::profiles::surface::model_choice_allowed(model_override.as_deref()) {
+        log::warn!(
+            "[web-channel] model choice refused client_id={client_id} thread_id={thread_id}"
+        );
+        return Err(StartChatError::Other(model_unavailable_copy(
+            locale.as_deref(),
+        )));
+    }
     // A profile this node no longer hosts (its lease was lost or released)
     // starts no new turn here. No-op outside SaaS.
     crate::profiles::host::ensure_hosted(ctx).map_err(StartChatError::Other)?;
@@ -446,8 +468,19 @@ async fn start_chat_inner(
     // Chat-native approval: if this thread has a parked approval and the message
     // is a yes/no reply, route it to the gate rather than starting a new turn.
     if let Some(gate) = crate::security::approval::ApprovalGate::try_global() {
-        if let Some(request_id) = gate.pending_for_thread(&thread_id) {
+        let pending = gate.pending_requests_for_thread(&thread_id);
+        if let Some(request_id) = pending.first().cloned() {
             if let Some(decision) = crate::security::approval::parse_approval_reply(&message) {
+                if pending.len() > 1 {
+                    log::info!(
+                        "[web-channel] typed approval reply not routed: {} approvals parked thread_id={}",
+                        pending.len(),
+                        thread_id
+                    );
+                    return Err(StartChatError::Other(
+                        crate::security::approval::SEVERAL_APPROVALS_REPLY.into(),
+                    ));
+                }
                 match gate.decide(&request_id, decision) {
                     Ok(Some(_)) => {
                         log::info!(
@@ -700,3 +733,7 @@ async fn bind_voice_note_request_id(
 #[cfg(test)]
 #[path = "start_chat_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "start_chat_saas_tests.rs"]
+mod saas_tests;

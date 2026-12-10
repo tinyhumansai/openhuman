@@ -1705,6 +1705,13 @@ const messages: TranslationMap = {
     "Aşağıdan bir yöntem seçin: bağlamak için yönetilen OpenHuman botuna mesaj gönderin veya @BotFather'dan aldığınız kendi bot token'ınızı yapıştırın.",
   'channels.connectHelp.slackNote':
     "Slack'i mi arıyorsunuz? Slack burada bir mesajlaşma kanalı olarak değil, Bağlantılar → OAuth altında bir uygulama olarak bağlanır.",
+  'channels.yuanbao.allowAnyone': 'Herkesin bota mesaj göndermesine izin ver',
+  'channels.yuanbao.allowAnyoneHint': 'Botu bulan herkes ajanınızla konuşabilir.',
+  'channels.yuanbao.allowedUsers': 'İzin verilen Yuanbao kullanıcı kimlikleri',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'Bota mesaj gönderebilecek, virgülle ayrılmış Yuanbao kullanıcı kimlikleri',
+  'channels.yuanbao.allowedUsersRequired':
+    'En az bir Yuanbao kullanıcı kimliği ekleyin veya herkesin bota mesaj göndermesine izin verin',
   'channels.yuanbao.connect': 'Bağlan',
   'channels.yuanbao.connecting': 'Bağlanıyor…',
   'channels.yuanbao.fieldRequired': '{field} gerekli',
@@ -2426,6 +2433,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Yine de etkinleştir',
   'flows.enableApproval.granting': 'Onaylanıyor…',
   'flows.enableApproval.error': 'Onaylar kaydedilemedi. Lütfen tekrar deneyin.',
+  'flows.enableApproval.changed':
+    'Bu iş akışı siz inceledikten sonra değişti, bu yüzden hiçbir şey onaylanmadı veya açılmadı. Yeniden inceleyin.',
+  'flows.enableApproval.changedAfterApproval':
+    'Bu iş akışı onaylarınız kaydedildikten sonra değişti, bu yüzden açılmadı. Yeniden inceleyin.',
+  'flows.enableApproval.changedAfterSave':
+    'Siz kaydettikten sonra başka biri bu iş akışını değiştirdi. İncelemek için güncel sürümü yükleyin.',
   'flows.enableApproval.blockedHint': 'Ajan erişim ayarlarınız tarafından engellendi.',
   'flows.enableApproval.dynamicHint': 'İş akışı çalışırken seçilir; gerekirse size sorulur.',
   'flows.enableApproval.agentHint':

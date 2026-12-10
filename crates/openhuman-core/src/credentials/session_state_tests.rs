@@ -579,3 +579,42 @@ fn only_two_profiles_of_this_installation_make_a_profile_switch() {
     );
     assert!(!is_profile_switch(&user, &elsewhere));
 }
+
+#[test]
+fn a_bound_session_is_released_only_to_an_endpoint_on_its_issuing_origin() {
+    let mut bound = profile_fixture(AuthProfileKind::Token, Some("header.payload.signature"));
+    bound.metadata.insert(
+        SESSION_ISSUING_BACKEND_META.into(),
+        "https://issuer.example".into(),
+    );
+
+    assert!(check_session_endpoint(Some(&bound), "https://issuer.example/openai/v1").is_ok());
+    assert!(check_session_endpoint(Some(&bound), "https://issuer.example").is_ok());
+    for endpoint in [
+        "https://other.example/openai/v1",
+        "https://issuer.example:8443/openai/v1",
+        "http://issuer.example/openai/v1",
+        "not a url",
+    ] {
+        assert!(
+            check_session_endpoint(Some(&bound), endpoint)
+                .unwrap_err()
+                .starts_with("SESSION_BACKEND_MISMATCH"),
+            "{endpoint}"
+        );
+    }
+}
+
+#[test]
+fn unbound_local_and_absent_sessions_have_no_endpoint_restriction() {
+    let unbound = profile_fixture(AuthProfileKind::Token, Some("header.payload.signature"));
+    let mut local = profile_fixture(AuthProfileKind::Token, Some("header.payload.local"));
+    local.metadata.insert(
+        SESSION_ISSUING_BACKEND_META.into(),
+        "https://issuer.example".into(),
+    );
+
+    assert!(check_session_endpoint(Some(&unbound), "https://other.example/openai/v1").is_ok());
+    assert!(check_session_endpoint(Some(&local), "https://other.example/openai/v1").is_ok());
+    assert!(check_session_endpoint(None, "https://other.example/openai/v1").is_ok());
+}

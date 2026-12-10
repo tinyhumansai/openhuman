@@ -43,6 +43,7 @@ mod lease_documents;
 mod lease_local;
 pub mod local;
 pub mod rebind;
+pub mod replace_file;
 pub mod schema;
 pub mod schema_support;
 pub(crate) use inspection::probe_directory_writable;

@@ -1,10 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { getBackendUrl } from '../../backendUrl';
 import { callCoreRpc } from '../../coreRpcClient';
 
 vi.mock('../../coreRpcClient', () => ({ callCoreRpc: vi.fn() }));
 vi.mock('../../backendUrl', () => ({
+  clearBackendUrlCache: vi.fn(),
   getBackendUrl: vi.fn().mockResolvedValue('https://api.test'),
 }));
 vi.mock('../../clientVersionHeaders', () => ({
@@ -64,6 +66,23 @@ describe('sessionOwner (desktop shell owner)', () => {
     expect(mockCallCoreRpc).not.toHaveBeenCalled();
   });
 
+  it('carries the backend a sign-in started on to the shell commands', async () => {
+    mockInvoke.mockResolvedValue({});
+
+    await owner.loginWithToken('login-tok', 'https://started.test');
+    expect(mockInvoke).toHaveBeenCalledWith('auth_login_with_token', {
+      token: 'login-tok',
+      expectedBackend: 'https://started.test',
+    });
+
+    await owner.storeSessionToken('jwt', undefined, 'https://started.test');
+    expect(mockInvoke).toHaveBeenCalledWith('auth_store_session', {
+      token: 'jwt',
+      user: null,
+      expectedBackend: 'https://started.test',
+    });
+  });
+
   it('is not the owner in cloud mode even inside Tauri', () => {
     getStoredCoreMode.mockReturnValue('cloud');
     expect(owner.useShellSessionOwner()).toBe(false);
@@ -105,8 +124,98 @@ describe('sessionOwner (browser / cloud owner)', () => {
     }
     expect(mockCallCoreRpc).toHaveBeenCalledWith({
       method: 'openhuman.auth_set_credential',
-      params: { token: 'jwt-1', kind: 'session', userId: 'u9', user: { _id: 'u9', email: 'a@b' } },
+      params: {
+        token: 'jwt-1',
+        kind: 'session',
+        userId: 'u9',
+        user: { _id: 'u9', email: 'a@b' },
+        issuingBackend: 'https://api.test',
+      },
     });
+  });
+
+  it('completes a sign-in only at the backend it started on', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, { success: true, data: { jwt: 'jwt-1' } }))
+      .mockResolvedValueOnce(jsonResponse(200, { success: true, data: { _id: 'u9' } }));
+    mockCallCoreRpc.mockResolvedValue({ result: {} });
+    vi.mocked(getBackendUrl).mockResolvedValueOnce('https://started.test');
+
+    await owner.loginWithToken('login-tok', 'https://started.test');
+
+    expect(fetchMock.mock.calls.map(call => call[0])).toEqual([
+      'https://started.test/auth/login-token/consume',
+      'https://started.test/auth/me',
+    ]);
+    expect(mockCallCoreRpc).toHaveBeenCalledWith({
+      method: 'openhuman.auth_set_credential',
+      params: expect.objectContaining({ issuingBackend: 'https://started.test' }),
+    });
+  });
+
+  it('refuses to install a sign-in after the active backend changed', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: true, data: { _id: 'u9' } }));
+
+    await expect(
+      owner.storeSessionToken('jwt-1', undefined, 'https://started.test')
+    ).rejects.toThrow(/SESSION_BACKEND_MISMATCH/);
+    expect(mockCallCoreRpc).not.toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'openhuman.auth_set_credential' })
+    );
+  });
+
+  it('sends the token only to the issuer read together with it', async () => {
+    mockCallCoreRpc
+      .mockResolvedValueOnce({
+        result: {
+          isAuthenticated: true,
+          credential: 'session',
+          user: { id: 'old' },
+          issuingBackend: 'https://old.test',
+        },
+      })
+      .mockResolvedValueOnce({ result: { token: 'jwt-b', issuingBackend: 'https://new.test' } })
+      .mockResolvedValueOnce({ result: { token: 'jwt-b', issuingBackend: 'https://new.test' } });
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: true, user: { id: 'fresh' } }));
+
+    await owner.fetchCurrentUser();
+
+    expect(fetchMock.mock.calls.map(call => call[0])).toEqual(['https://new.test/auth/me']);
+  });
+
+  it('records the validating backend with a session stored in cloud mode', async () => {
+    isTauriMock.mockReturnValue(true);
+    getStoredCoreMode.mockReturnValue('cloud');
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: true, data: { _id: 'u9' } }));
+    mockCallCoreRpc.mockResolvedValue({ result: {} });
+
+    await owner.storeSessionToken('jwt-1');
+
+    expect(mockInvoke).not.toHaveBeenCalled();
+    expect(mockCallCoreRpc).toHaveBeenCalledWith({
+      method: 'openhuman.auth_set_credential',
+      params: expect.objectContaining({ kind: 'session', issuingBackend: 'https://api.test' }),
+    });
+  });
+
+  it('refreshes the current user only at the backend that issued the session', async () => {
+    mockCallCoreRpc
+      .mockResolvedValueOnce({
+        result: {
+          isAuthenticated: true,
+          credential: 'session',
+          user: { id: 'old' },
+          issuingBackend: 'https://issuer.test',
+        },
+      })
+      .mockResolvedValueOnce({ result: { token: 'jwt' } })
+      .mockResolvedValueOnce({ result: { token: 'jwt' } });
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, { success: true, user: { id: 'fresh' } }));
+
+    expect((await owner.fetchCurrentUser()).user).toEqual({ id: 'fresh' });
+
+    expect(fetchMock.mock.calls.map(call => call[0])).toEqual(['https://issuer.test/auth/me']);
+    expect(fetchMock.mock.calls[0][1].headers.Authorization).toBe('Bearer jwt');
   });
 
   it('never installs a JWT the backend rejects', async () => {

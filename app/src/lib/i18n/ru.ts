@@ -1688,6 +1688,13 @@ const messages: TranslationMap = {
     'Выберите способ ниже: напишите управляемому боту OpenHuman, чтобы привязать его, или вставьте собственный токен бота от @BotFather.',
   'channels.connectHelp.slackNote':
     'Ищете Slack? Slack подключается как приложение в разделе Подключения → OAuth, а не как канал сообщений здесь.',
+  'channels.yuanbao.allowAnyone': 'Разрешить всем писать боту',
+  'channels.yuanbao.allowAnyoneHint': 'Любой, кто найдёт бота, сможет общаться с вашим агентом.',
+  'channels.yuanbao.allowedUsers': 'Разрешённые ID пользователей Yuanbao',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'ID пользователей Yuanbao через запятую, которым можно писать боту',
+  'channels.yuanbao.allowedUsersRequired':
+    'Добавьте хотя бы один ID пользователя Yuanbao или разрешите всем писать боту',
   'channels.yuanbao.connect': 'Подключиться',
   'channels.yuanbao.connecting': 'Подключение…',
   'channels.yuanbao.fieldRequired': '{field} обязателен',
@@ -2337,6 +2344,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Всё равно включить',
   'flows.enableApproval.granting': 'Одобрение…',
   'flows.enableApproval.error': 'Не удалось сохранить одобрения. Попробуйте ещё раз.',
+  'flows.enableApproval.changed':
+    'Этот рабочий процесс изменился после вашей проверки, поэтому ничего не было одобрено или включено. Проверьте его снова.',
+  'flows.enableApproval.changedAfterApproval':
+    'Этот рабочий процесс изменился после сохранения ваших одобрений, поэтому он не был включен. Проверьте его снова.',
+  'flows.enableApproval.changedAfterSave':
+    'Кто-то другой изменил этот рабочий процесс после вашего сохранения. Загрузите текущую версию, чтобы проверить его.',
   'flows.enableApproval.blockedHint': 'Заблокировано настройками доступа агента.',
   'flows.enableApproval.dynamicHint':
     'Определяется во время выполнения; при необходимости спросит вас.',

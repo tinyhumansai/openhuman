@@ -13,7 +13,7 @@ fn guard_cleanup_only_clears_routing_it_still_owns() {
     gate.parked
         .thread_to_request
         .lock()
-        .insert("thread-1".into(), "req-new".into());
+        .insert("thread-1".into(), vec!["req-new".into()]);
 
     // Stale guard for the superseded request is a no-op.
     gate.parked
@@ -146,17 +146,15 @@ async fn aborting_older_chat_waiter_preserves_newer_thread_route() {
         .await
     });
 
-    let mut tries = 0;
-    let new_request_id = loop {
-        if let Some(request_id) = gate.pending_for_thread("t-test") {
-            if request_id != old_request_id {
-                break request_id;
-            }
-        }
-        tries += 1;
-        assert!(tries < 1_000, "new chat approval route never appeared");
-        tokio::task::yield_now().await;
-    };
+    super::thread_route_tests::wait_for_parked(&gate, 2).await;
+    let new_request_id = gate
+        .parked
+        .request_routes
+        .lock()
+        .keys()
+        .find(|id| **id != old_request_id)
+        .cloned()
+        .expect("new chat approval route");
 
     old_handle.abort();
     assert!(old_handle.await.unwrap_err().is_cancelled());

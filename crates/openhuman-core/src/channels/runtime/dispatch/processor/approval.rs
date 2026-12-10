@@ -1,6 +1,9 @@
 //! Gating and intercepting approval-gate replies on channels that surface
 //! approvals in chat.
 
+use crate::channels::runtime::ChannelHandle;
+use crate::channels::SendMessage;
+use std::sync::Arc;
 use tinychannels_bus as traits;
 
 /// Whether a channel surfaces approvals in chat: the
@@ -31,17 +34,42 @@ pub(crate) fn channel_has_approval_surface(channel: &str) -> bool {
 pub(super) async fn try_route_approval_reply(
     msg: &traits::ChannelMessage,
     thread_id: &str,
+    target_channel: Option<&Arc<ChannelHandle>>,
 ) -> bool {
     let Some(gate) = crate::security::approval::ApprovalGate::try_global() else {
         return false;
     };
-    let Some(request_id) = gate.pending_for_thread(thread_id) else {
+    let pending = gate.pending_requests_for_thread(thread_id);
+    if pending.is_empty() {
         return false;
-    };
+    }
     let Some(decision) = crate::security::approval::parse_approval_reply(&msg.content) else {
         return false;
     };
-    match gate.decide(&request_id, decision) {
+    let [request_id] = pending.as_slice() else {
+        tracing::info!(
+            "[dispatch] typed approval reply not routed: {} approvals parked channel={} thread_id={}",
+            pending.len(),
+            msg.channel,
+            thread_id
+        );
+        if let Some(channel) = target_channel {
+            let reply = SendMessage::new(
+                crate::security::approval::SEVERAL_APPROVALS_REPLY,
+                &msg.reply_target,
+            )
+            .in_thread(msg.thread_ts.clone());
+            if let Err(error) = channel.send_with_outbound_intent(&reply).await {
+                tracing::warn!(
+                    channel = %msg.channel,
+                    %error,
+                    "[dispatch] failed to send the several-approvals reply"
+                );
+            }
+        }
+        return true;
+    };
+    match gate.decide(request_id, decision) {
         Ok(Some(_)) => {
             tracing::info!(
                 "[dispatch] routed chat reply to approval gate channel={} thread_id={} request_id={} decision={}",
@@ -54,7 +82,7 @@ pub(super) async fn try_route_approval_reply(
         }
         Ok(None) => {
             // The request was already decided / cleared between our
-            // `pending_for_thread` check and `decide`. Don't claim the
+            // `pending_requests_for_thread` check and `decide`. Don't claim the
             // intercept; fall through so the reply lands as a normal turn.
             tracing::warn!(
                 "[dispatch] approval reply targeted a non-pending request channel={} thread_id={} request_id={} — dispatching as fresh turn",
