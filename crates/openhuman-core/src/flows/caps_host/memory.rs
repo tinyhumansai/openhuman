@@ -6,9 +6,11 @@
 //! adapter in [`super::caps`] uses — `CommandClass::Read` for `recall`/
 //! `search`/`flavour`/`people`, `CommandClass::Write` for `remember`/`forget`.
 //!
-//! **Scopes map onto tag filters.** `scope: "user"` reads the whole store
-//! (no filter); `scope: "flow"` reads the running flow's own items
-//! ([`crate::flows::flow_filter`], tag `flow:<id>`); `scope: "flows"` reads
+//! **Scopes map onto tag filters**, all confined to the memory root of the
+//! agent the flow belongs to ([`crate::flows::memory_tools::flow_confinement`]).
+//! `scope: "user"` reads everything under that root; `scope: "flow"` reads
+//! the running flow's own items ([`crate::flows::flow_filter`], tag
+//! `flow:<id>`); `scope: "flows"` reads
 //! every flow's items ([`crate::flows::cross_flow_filter`], tag `flows`).
 //! `recall` asks the engine for a synthesised answer with citations
 //! (`memory::ops::recall`); `search` returns raw ranked hits
@@ -39,6 +41,7 @@ use crate::config::Config;
 #[cfg(test)]
 use crate::core::runtime::turn_origin;
 use crate::core::runtime::turn_origin::{AgentTurnOrigin, TrustedAutomationSource};
+use crate::flows::memory_tools::flow_confinement;
 use crate::flows::{
     cross_flow_filter, flow_filter, flow_key_of, flow_key_tag, forget_matching, remember_keyed,
     FLOWS_TAG,
@@ -94,16 +97,22 @@ impl OpenHumanMemory {
         }
     }
 
-    /// The tag filter a read in `scope` applies; `None` reads everything.
-    fn scope_filter(&self, scope: &str) -> Result<Option<MetaFilter>> {
-        match scope {
-            "user" => Ok(None),
-            "flow" => self.trusted_flow_id().map(|id| Some(flow_filter(&id))),
-            "flows" => Ok(Some(cross_flow_filter())),
-            other => Err(EngineError::Capability(format!(
-                "memory node: unknown scope \"{other}\" (expected \"user\", \"flow\", or \"flows\")"
-            ))),
-        }
+    /// The filter a read in `scope` applies, confined to the flow's own
+    /// memory root; `scope: "user"` reads everything under that root.
+    fn scope_filter(&self, scope: &str) -> Result<MetaFilter> {
+        let tags = match scope {
+            "user" => None,
+            "flow" => Some(flow_filter(&self.trusted_flow_id()?)),
+            "flows" => Some(cross_flow_filter()),
+            other => {
+                return Err(EngineError::Capability(format!(
+                    "memory node: unknown scope \"{other}\" (expected \"user\", \"flow\", or \"flows\")"
+                )))
+            }
+        };
+        flow_confinement(&self.ctx, &self.config)
+            .filter(tags)
+            .map_err(|e| capability_error("read", &e))
     }
 
     /// Read-side tier gate: `CommandClass::Read` is `Allow` at every autonomy
@@ -240,7 +249,7 @@ impl OpenHumanMemory {
                     refers_to: None,
                     query: query.to_string(),
                     mode: None,
-                    filter,
+                    filter: Some(filter),
                     limit: Some(limit),
                     cursor: None,
                 },
@@ -260,7 +269,7 @@ impl OpenHumanMemory {
                 RecallParams {
                     refers_to: None,
                     question: query.to_string(),
-                    filter,
+                    filter: Some(filter),
                     limit: Some(limit),
                 },
             )
@@ -358,10 +367,16 @@ impl OpenHumanMemory {
         let audit_id = self.tier_gate_write("remember", &action).await?;
 
         let flow_id = self.trusted_flow_id()?;
-        let store_result =
-            remember_keyed(&self.config, &flow_id, key, &content, LearningKind::Fact)
-                .await
-                .map_err(|e| capability_error("remember", &e));
+        let store_result = remember_keyed(
+            &self.ctx,
+            &self.config,
+            &flow_id,
+            key,
+            &content,
+            LearningKind::Fact,
+        )
+        .await
+        .map_err(|e| capability_error("remember", &e));
         super::close_audit(audit_id.as_deref(), &store_result);
         store_result?;
 
@@ -402,7 +417,7 @@ impl OpenHumanMemory {
 
         let flow_id = self.trusted_flow_id()?;
         let filter = MetaFilter::tags_any([flow_key_tag(&flow_id, key)]);
-        let forget_result = forget_matching(&self.config, filter)
+        let forget_result = forget_matching(&self.ctx, &self.config, filter)
             .await
             .map_err(|e| capability_error("forget", &e));
         super::close_audit(audit_id.as_deref(), &forget_result);

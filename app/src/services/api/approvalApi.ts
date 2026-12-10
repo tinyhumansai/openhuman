@@ -171,15 +171,21 @@ export interface FlowPreauthorizationResult {
  * Batch-grant "approve always for this flow" trust at save+enable time — the
  * backend of the consolidated pre-authorization card ("Approve all"). Each
  * grant is written to the durable approval audit trail. Idempotent: already-
- * trusted tools are reported back, not re-granted.
+ * trusted tools are reported back, not re-granted. `expectedVersion` is the
+ * manifest `version` the user reviewed; the core grants nothing when the flow
+ * changed since.
  */
 export const preauthorizeFlow = async (
   flowId: string,
-  toolNames: string[]
+  toolNames: string[],
+  expectedVersion: string | null
 ): Promise<FlowPreauthorizationResult> => {
   const raw = await callCoreRpc<unknown>({
     method: 'openhuman.approval_preauthorize_flow',
-    params: { flow_id: flowId, tool_names: toolNames },
+    params:
+      expectedVersion === null
+        ? { flow_id: flowId, tool_names: toolNames }
+        : { flow_id: flowId, tool_names: toolNames, expected_version: expectedVersion },
   });
   const result = unwrapValue<FlowPreauthorizationResult>(raw);
   return {

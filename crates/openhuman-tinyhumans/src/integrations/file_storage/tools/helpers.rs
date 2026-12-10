@@ -54,6 +54,40 @@ pub(super) fn resolve_upload_path(action_dir: &Path, raw: &str) -> Result<PathBu
     Ok(resolved)
 }
 
+/// Write `body` as `filename` in the downloads dir under `action_dir`. A
+/// linked downloads dir is refused, and the file is staged beside its target
+/// and renamed over it, so a link at the target is replaced, not followed.
+pub(super) async fn write_download(
+    action_dir: &Path,
+    filename: &str,
+    body: &[u8],
+) -> Result<PathBuf, String> {
+    let dir = action_dir.join(DOWNLOADS_DIR);
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| format!("failed to create downloads dir {}: {e}", dir.display()))?;
+    let linked = tokio::fs::symlink_metadata(&dir)
+        .await
+        .map(|meta| !meta.is_dir())
+        .map_err(|e| format!("downloads dir {} is not accessible: {e}", dir.display()))?;
+    if linked {
+        return Err(format!(
+            "downloads dir {} is not a plain directory inside the workspace",
+            dir.display()
+        ));
+    }
+    let path = dir.join(filename);
+    let target = path.clone();
+    let body = body.to_vec();
+    tokio::task::spawn_blocking(move || {
+        openhuman_embed::__host::storage::replace_file(&target, &body)
+    })
+    .await
+    .map_err(|e| format!("failed to write {}: {e}", path.display()))?
+    .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+    Ok(path)
+}
+
 /// Validate a caller-supplied file id before interpolating it into a URL
 /// path segment.
 pub(super) fn validate_file_id(args: &Value) -> Result<String, String> {

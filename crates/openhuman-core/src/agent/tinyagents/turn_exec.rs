@@ -55,6 +55,10 @@ mod tests;
 #[path = "budget_stop_turn_tests.rs"]
 mod budget_stop_tests;
 
+#[cfg(test)]
+#[path = "turn_exec_cost_budget_tests.rs"]
+mod cost_budget_tests;
+
 /// Everything one tinyagents turn needs, named.
 ///
 /// Replaces the two positional entry functions this module used to export (one

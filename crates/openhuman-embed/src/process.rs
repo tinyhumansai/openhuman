@@ -78,8 +78,8 @@ pub fn tui_log_lines() -> Vec<String> {
     openhuman_core::core::logging::tui_log_lines()
 }
 
-/// Load `OPENHUMAN_DOTENV_PATH` or a `.env` in the working directory without
-/// overwriting variables already set.
+/// Load the file named by `OPENHUMAN_DOTENV_PATH` without overwriting
+/// variables already set.
 pub fn load_dotenv_for_cli() -> anyhow::Result<()> {
     openhuman_core::core::cli::load_dotenv_for_cli()
 }

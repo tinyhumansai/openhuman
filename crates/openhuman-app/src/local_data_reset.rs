@@ -309,7 +309,7 @@ async fn fetch_data_paths(user_id: Option<String>) -> Result<ResolvedDataPaths, 
         "openhuman.config_get_data_paths",
         serde_json::Value::Object(params),
     );
-    let client = reqwest::Client::builder()
+    let client = crate::core_rpc::core_client_builder()
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e| format!("config_get_data_paths client build failed: {e}"))?;

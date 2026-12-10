@@ -37,7 +37,6 @@ import { TranscriptOverlays } from '../../features/conversations/components/aui/
 import { ChatToolFallback } from '../../features/conversations/components/ChatToolParts';
 import { useChatSurfaceRegistration } from '../../features/conversations/hooks/useChatSurfaceRegistration';
 import { useWorkflowBuilderChat } from '../../hooks/useWorkflowBuilderChat';
-import { diffGraphs } from '../../lib/flows/graphDiff';
 import type { WorkflowGraph } from '../../lib/flows/types';
 import { useT } from '../../lib/i18n/I18nContext';
 import { AssistantUiRuntimeProvider } from '../../providers/AssistantUiRuntimeProvider';
@@ -48,7 +47,8 @@ import type {
 } from '../../store/chatRuntimeSlice';
 import { useAppSelector } from '../../store/hooks';
 import ChatComposer from '../chat/ChatComposer';
-import { Badge, Button } from '../ui';
+import { Button } from '../ui';
+import WorkflowProposalDiff from './WorkflowProposalDiff';
 
 const log = createDebug('app:flows:copilot-panel');
 
@@ -82,6 +82,11 @@ interface Props {
    * revise turns so the agent can `run_workflow` it to test — with confirmation.
    */
   flowId?: string | null;
+  /** The saved flow's name and approval setting, compared against a proposal's. */
+  flowName?: string;
+  flowRequireApproval?: boolean;
+  /** Whether accepting a proposal renames the flow; false keeps the current name. */
+  proposalAdoptsName?: boolean;
   /**
    * Fires when the agent returns a fresh proposal, so the host can enter its
    * diff-preview overlay. The host computes/holds the preview; this panel only
@@ -167,6 +172,9 @@ interface Props {
 export default function WorkflowCopilotPanel({
   graph,
   flowId = null,
+  flowName,
+  flowRequireApproval,
+  proposalAdoptsName = true,
   onProposal,
   onAccept,
   onReject,
@@ -501,8 +509,6 @@ export default function WorkflowCopilotPanel({
     setEnableError(false);
   }, [onReject, clearProposal, setEnableError]);
 
-  const diff = proposal ? diffGraphs(graph, proposal.graph as WorkflowGraph) : null;
-
   // The sub-agent drawer for delegation cards in the transcript. Resolved from
   // this thread's live timeline, exactly as the home chat resolves it.
   const toolTimeline = useAppSelector(state =>
@@ -529,7 +535,7 @@ export default function WorkflowCopilotPanel({
         </p>
       )}
 
-      {proposal && diff && (
+      {proposal && (
         <div
           data-testid="workflow-copilot-proposal"
           className="rounded-xl border border-primary-300 bg-surface p-3 dark:border-primary-700">
@@ -538,20 +544,16 @@ export default function WorkflowCopilotPanel({
           </p>
           <p className="mt-1 text-[11px] text-content-muted">{t('flows.copilot.previewHint')}</p>
 
-          <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
-            {diff.addedNodeIds.size > 0 && (
-              <Badge variant="success" data-testid="workflow-copilot-added">
-                {t('flows.copilot.added').replace('{count}', String(diff.addedNodeIds.size))}
-              </Badge>
-            )}
-            {diff.removedNodeIds.size > 0 && (
-              <Badge variant="danger" data-testid="workflow-copilot-removed">
-                {t('flows.copilot.removed').replace('{count}', String(diff.removedNodeIds.size))}
-              </Badge>
-            )}
-            {!diff.hasChanges && (
-              <span className="text-content-faint">{t('flows.copilot.noChanges')}</span>
-            )}
+          <div className="mt-2 max-h-80 overflow-y-auto">
+            <WorkflowProposalDiff
+              current={graph}
+              proposed={proposal.graph as WorkflowGraph}
+              currentMeta={{ name: flowName, requireApproval: flowRequireApproval }}
+              proposedMeta={{
+                name: proposalAdoptsName ? proposal.name : flowName,
+                requireApproval: proposal.requireApproval,
+              }}
+            />
           </div>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">

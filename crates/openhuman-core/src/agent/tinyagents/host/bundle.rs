@@ -165,10 +165,7 @@ impl OpenHumanHostBundleFactory {
             .with_dispatch(turn.dispatch_ctx())
             .with_headless_descendant_settlement(turn.headless_descendant_settlement)
             .with_scheduled_actions(turn.scheduled_actions)
-            .with_sandboxed_shell(matches!(
-                turn.sandbox_mode,
-                Some(tinyagents_definition::SandboxMode::Sandboxed)
-            ));
+            .with_sandboxed_shell(turn.shell_jailed());
         if let Some(policy) = inputs.tool_policy {
             security = security.with_tool_policy(policy);
         }

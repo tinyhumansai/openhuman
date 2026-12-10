@@ -32,10 +32,13 @@ use tinytools::{PermissionLevel, Tool, ToolResult};
 
 use crate::config::Config;
 use crate::core::runtime::turn_origin::{AgentTurnOrigin, TrustedAutomationSource};
+use crate::core::runtime::DispatchCtx;
 use crate::memory::types::{ForgetParams, ItemsListParams, LearnParams, RecallParams, MAX_LIMIT};
 use crate::security::policy::ToolOperation;
 use crate::security::SecurityPolicy;
-use tinymemory_api::{Error, Result};
+use tinymemory_api::{Error, Reach, Result};
+use tinymemory_tools::confine::{Confinement, Policy};
+use tinymemory_tools::layout::identity::Identity;
 
 /// Prefix of a flow's own tag (see [`flow_tag`]).
 pub const FLOW_TAG_PREFIX: &str = "flow:";
@@ -123,14 +126,46 @@ pub fn flow_meta(flow_id: &str, extra: &[String]) -> MemoryMeta {
     }
 }
 
-/// Forgets every item matching `filter` (which must be non-empty). Memory
-/// off forgets nothing.
-pub async fn forget_matching(config: &Config, filter: MetaFilter) -> Result<usize> {
+/// The memory a flow acting under `ctx` may reach: the subtree of the memory
+/// root of the agent the flow belongs to, or of the root identity for a flow
+/// that belongs to no agent.
+#[must_use]
+pub fn flow_confinement(ctx: &DispatchCtx, config: &Config) -> Confinement {
+    let identity = match crate::flows::agent_route::flow_agent(ctx) {
+        Some(agent) => Identity::agent(&agent),
+        None => Identity::root(),
+    };
+    let resolved = identity.resolve(&crate::memory::scope::identity_pins(config));
+    tracing::debug!(
+        target: "flows",
+        root = %resolved.root(),
+        "[flows:memory] flow memory confined"
+    );
+    Confinement {
+        allowed: Reach::subtree(resolved.root().clone()),
+        policy: Policy::Refuse,
+    }
+}
+
+/// `meta` placed inside `confinement`: an unset namespace becomes the
+/// confinement's root.
+pub fn confined_meta(confinement: &Confinement, meta: MemoryMeta) -> Result<MemoryMeta> {
+    confinement.learn_meta(Some(meta), &confinement.allowed.at)
+}
+
+/// Forgets every item matching `filter` (which must be non-empty) within the
+/// flow's own memory. Memory off forgets nothing.
+pub async fn forget_matching(
+    ctx: &DispatchCtx,
+    config: &Config,
+    filter: MetaFilter,
+) -> Result<usize> {
     if filter.is_empty() {
         return Err(Error::InvalidRequest(
             ("refusing to forget with an empty filter").into(),
         ));
     }
+    let filter = flow_confinement(ctx, config).filter(Some(filter))?;
     match crate::memory::ops::forget_filter(config, filter).await {
         Ok(forgotten) => Ok(forgotten),
         Err(Error::Off(_)) => {
@@ -147,6 +182,7 @@ pub async fn forget_matching(config: &Config, filter: MetaFilter) -> Result<usiz
 /// previous value and concurrent writes after the snapshot survive. Returns
 /// the stored item's id.
 pub async fn remember_keyed(
+    ctx: &DispatchCtx,
     config: &Config,
     flow_id: &str,
     key: &str,
@@ -155,6 +191,7 @@ pub async fn remember_keyed(
 ) -> Result<String> {
     // Fail with MEMORY_OFF before touching anything.
     crate::memory::engine::resolve(config).await.engine()?;
+    let confinement = flow_confinement(ctx, config);
     let key_tag = flow_key_tag(flow_id, key);
     // Take a scoped snapshot before writing. If learning fails, this leaves
     // the prior value intact; deleting by these ids after learning also keeps
@@ -165,7 +202,7 @@ pub async fn remember_keyed(
         let page = crate::memory::ops::items_list(
             config,
             ItemsListParams {
-                filter: Some(MetaFilter::tags_any([key_tag.clone()])),
+                filter: Some(confinement.filter(Some(MetaFilter::tags_any([key_tag.clone()])))?),
                 limit: Some(MAX_LIMIT),
                 cursor,
                 ..ItemsListParams::default()
@@ -182,6 +219,7 @@ pub async fn remember_keyed(
     // it as memory about the user.
     let mut meta = flow_meta(flow_id, &[key_tag]);
     meta.derive = Some(false);
+    let meta = confined_meta(&confinement, meta)?;
     let view = crate::memory::ops::learn(
         config,
         LearnParams {
@@ -363,18 +401,24 @@ impl Tool for FlowMemoryRecallTool {
             .and_then(serde_json::Value::as_u64)
             .map_or(5, |v| v as usize);
 
-        let config =
-            match crate::agent::tinyagents::host::run_context::dispatch_ctx_for_tool(tool_context)
-                .load_config()
-                .await
-            {
-                Ok(config) => config,
-                Err(error) => {
-                    return Ok(ToolResult::error(format!(
-                        "Flow memory recall failed: {error}"
-                    )))
-                }
-            };
+        let dispatch =
+            crate::agent::tinyagents::host::run_context::dispatch_ctx_for_tool(tool_context);
+        let config = match dispatch.load_config().await {
+            Ok(config) => config,
+            Err(error) => {
+                return Ok(ToolResult::error(format!(
+                    "Flow memory recall failed: {error}"
+                )))
+            }
+        };
+        let filter = match flow_confinement(&dispatch, &config).filter(Some(filter)) {
+            Ok(filter) => filter,
+            Err(error) => {
+                return Ok(ToolResult::error(format!(
+                    "Flow memory recall failed: {error}"
+                )))
+            }
+        };
         tracing::debug!(
             target: "flows",
             scope,
@@ -517,19 +561,17 @@ impl Tool for FlowMemoryRememberTool {
             ));
         }
 
-        let config =
-            match crate::agent::tinyagents::host::run_context::dispatch_ctx_for_tool(tool_context)
-                .load_config()
-                .await
-            {
-                Ok(config) => config,
-                Err(error) => {
-                    return Ok(ToolResult::error(format!(
-                        "Failed to store flow memory: {error}"
-                    )))
-                }
-            };
-        match remember_keyed(&config, &flow_id, key, content, kind).await {
+        let dispatch =
+            crate::agent::tinyagents::host::run_context::dispatch_ctx_for_tool(tool_context);
+        let config = match dispatch.load_config().await {
+            Ok(config) => config,
+            Err(error) => {
+                return Ok(ToolResult::error(format!(
+                    "Failed to store flow memory: {error}"
+                )))
+            }
+        };
+        match remember_keyed(&dispatch, &config, &flow_id, key, content, kind).await {
             Ok(_) => Ok(ToolResult::success(format!("Stored flow memory: {key}"))),
             Err(error) => {
                 tracing::debug!(

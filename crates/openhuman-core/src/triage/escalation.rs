@@ -26,6 +26,23 @@ use super::envelope::{TriggerEnvelope, TriggerSource};
 use super::evaluator::TriageRun;
 use super::events;
 
+/// The arguments an escalation's approval shows: the prompt the target
+/// agent will receive, as dispatched.
+fn escalation_approval_args(
+    action: &str,
+    target: &str,
+    prompt: &str,
+    envelope: &TriggerEnvelope,
+) -> serde_json::Value {
+    serde_json::json!({
+        "action": action,
+        "target_agent": target,
+        "prompt": prompt,
+        "external_id": envelope.external_id,
+        "label": envelope.display_label,
+    })
+}
+
 /// Executes the side effects of a triage decision.
 ///
 /// This function is responsible for:
@@ -124,13 +141,7 @@ pub async fn apply_decision(
                     target,
                     prompt.chars().count()
                 );
-                let redacted = serde_json::json!({
-                    "action": action_str,
-                    "target_agent": target,
-                    "external_id": envelope.external_id,
-                    "label": envelope.display_label,
-                    "prompt_chars": prompt.chars().count(),
-                });
+                let redacted = escalation_approval_args(&action_str, target, prompt, envelope);
                 let tool_key = format!("triage.{}", run.decision.action.as_str());
                 // A triage escalation is not a chat turn: nothing to route an
                 // approval reply to.

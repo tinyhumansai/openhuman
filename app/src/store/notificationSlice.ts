@@ -40,6 +40,8 @@ export interface NotificationItem {
    * `flow-pending-approval:`-prefixed id convention (`FlowApprovalCard`).
    */
   kind?: string;
+  /** Opaque handle of the workspace a core notification belongs to, when it is workspace-bound. */
+  workspace?: string;
 }
 
 export interface NotificationPreferences {
@@ -110,6 +112,11 @@ const notificationSlice = createSlice({
     clearNotificationActions(state, action: PayloadAction<{ id: string }>) {
       const item = state.items.find(i => i.id === action.payload.id);
       if (item) item.actions = undefined;
+    },
+    retireActionsOutsideWorkspace(state, action: PayloadAction<{ workspace: string }>) {
+      for (const item of state.items) {
+        if (item.workspace && item.workspace !== action.payload.workspace) item.actions = undefined;
+      }
     },
     markAllRead(state) {
       for (const item of state.items) item.read = true;
@@ -205,6 +212,7 @@ export const {
   notificationReceived,
   markRead,
   clearNotificationActions,
+  retireActionsOutsideWorkspace,
   markAllRead,
   clearAll,
   setPreference,

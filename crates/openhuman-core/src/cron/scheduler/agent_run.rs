@@ -20,6 +20,22 @@ pub(super) async fn run_agent_job_for_run(
     job: &CronJob,
     run_id: &str,
 ) -> (bool, String, Option<String>) {
+    // The scheduled-actions opt-in reads the job as stored: an agent filled in
+    // below from the scheduler never counts as the job naming its agent.
+    let stored = job;
+    let job = match job_for_scheduling_agent(ctx, job) {
+        Ok(job) => job,
+        Err(e) => {
+            tracing::warn!(
+                job_id = %job.id,
+                error = %e,
+                "[cron] job refused by its scheduler"
+            );
+            let user_message = classify_agent_anyhow_for_user(&e);
+            return (false, user_message.to_string(), Some(format!("{e:#}")));
+        }
+    };
+    let job: &CronJob = &job;
     let name = job.name.clone().unwrap_or_else(|| "cron-job".to_string());
     let prefixed_prompt = build_run_prompt(ctx, config, job, &name).await;
 
@@ -45,13 +61,13 @@ pub(super) async fn run_agent_job_for_run(
     // actually use: the host agent's own, else the registry's.
     let scheduled_actions = match opened.as_ref() {
         Some(opened) => {
-            crate::cron::origin::scheduled_actions_enabled(job, &opened.agent.definition)
+            crate::cron::origin::scheduled_actions_enabled(stored, &opened.agent.definition)
         }
         None => crate::agent_registry::host_definition::AgentDefinitionRegistry::current()
             .and_then(|registry| {
                 registry
                     .get(selected_agent_id)
-                    .map(|def| crate::cron::origin::scheduled_actions_enabled(job, def))
+                    .map(|def| crate::cron::origin::scheduled_actions_enabled(stored, def))
             })
             .unwrap_or(false),
     };
@@ -397,8 +413,40 @@ pub(super) async fn build_agent_for_cron_job(
     config: &Config,
     job: &CronJob,
 ) -> anyhow::Result<BuiltCronAgent> {
-    let opened = host_agent_for_job(job).await;
-    build_cron_agent(ctx, config, job, opened).await
+    let job = job_for_scheduling_agent(ctx, job)?;
+    let opened = host_agent_for_job(&job).await;
+    build_cron_agent(ctx, config, &job, opened).await
+}
+
+/// The job as the agent whose scheduler runs it sees it. An embedded agent's
+/// scheduler runs that agent's own jobs: a job naming no agent runs as that
+/// agent, and a job naming another agent is refused. The operator's scheduler
+/// (no agent in its context) runs every job as it is stored.
+fn job_for_scheduling_agent<'a>(
+    ctx: &crate::core::runtime::DispatchCtx,
+    job: &'a CronJob,
+) -> anyhow::Result<std::borrow::Cow<'a, CronJob>> {
+    // `NoTenant` (an unbound SaaS context) has no agent to compare against;
+    // such a run uses the job as stored.
+    let Some(owner) = ctx.tenant().ok().and_then(|tenant| tenant.agent) else {
+        return Ok(std::borrow::Cow::Borrowed(job));
+    };
+    match job.agent_id.as_deref() {
+        Some(named) if named == owner => Ok(std::borrow::Cow::Borrowed(job)),
+        Some(named) => Err(anyhow::anyhow!(
+            "the job names agent `{named}`, but it is scheduled under agent `{owner}`"
+        )),
+        None => {
+            tracing::debug!(
+                job_id = %job.id,
+                agent_id = %owner,
+                "[cron] job runs as its scheduling agent"
+            );
+            let mut owned = job.clone();
+            owned.agent_id = Some(owner);
+            Ok(std::borrow::Cow::Owned(owned))
+        }
+    }
 }
 
 /// The host agent `job.agent_id` names: a live one, else one the host opens on

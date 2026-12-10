@@ -21,6 +21,7 @@
 //! the caller's config is the process's.
 
 mod channel;
+pub(crate) mod hosted_runtime;
 mod ops;
 mod params;
 pub(crate) mod progressive;

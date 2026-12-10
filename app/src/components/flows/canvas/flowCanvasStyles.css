@@ -215,6 +215,20 @@
   opacity: 0.45;
 }
 
+.flow-canvas .react-flow__node.flow-node-changed {
+  outline: 2px solid rgb(var(--amber-500));
+  outline-offset: 3px;
+  border-radius: 0.85rem;
+}
+
+.flow-canvas .react-flow__node.flow-node-added:focus {
+  box-shadow: 0 0 0 2px rgb(var(--sage-500));
+}
+
+.flow-canvas .react-flow__node.flow-node-changed:focus {
+  box-shadow: 0 0 0 2px rgb(var(--amber-500));
+}
+
 @keyframes flow-node-run-pulse {
   0%,
   100% {
