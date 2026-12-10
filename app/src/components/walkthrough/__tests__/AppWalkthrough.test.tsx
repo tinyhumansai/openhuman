@@ -565,6 +565,16 @@ describe('createWalkthroughSteps', () => {
     expect(steps[5].before, 'step[5] should not have a before fn').toBeUndefined();
   });
 
+  it('places the full-height settings rail tooltip to the right so it does not clip under window chrome (#8760)', () => {
+    const steps = createWalkthroughSteps(vi.fn());
+    const settingsStep = steps.find(step => step.target === '[data-walkthrough="settings-menu"]');
+
+    expect(settingsStep?.placement).toBe('right-start');
+    // Neighbouring sidebar nav steps (Chat & Connections) keep their placement.
+    expect(steps[4].placement).toBe('top');
+    expect(steps[5].placement).toBe('top');
+  });
+
   it.each([
     { idx: 0, route: '/chat', target: 'chat-agent-panel' },
     { idx: 1, route: '/connections?tab=composio', target: 'skills-grid' },
