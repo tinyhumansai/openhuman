@@ -129,7 +129,18 @@ fn interpret_active_user_marker(path: &Path, read: Result<String>) -> Result<Opt
         }
     };
     let id = state.user_id.trim().to_string();
-    Ok(if id.is_empty() { None } else { Some(id) })
+    if id.is_empty() {
+        return Ok(None);
+    }
+    if !is_plain_user_id(&id) {
+        tracing::warn!(
+            path = %path.display(),
+            "[config] active_user.toml names a user id that is not a single path segment; \
+             treating as signed out"
+        );
+        return Ok(None);
+    }
+    Ok(Some(id))
 }
 
 /// Best-effort variant of [`read_active_user_id_checked`]: a transient or
@@ -154,6 +165,9 @@ pub fn read_active_user_id(default_openhuman_dir: &Path) -> Option<String> {
 /// leave a stale workspace reading as current — see
 /// `load::active_workspace` for the rest of that reasoning (#5966).
 pub fn write_active_user_id(default_openhuman_dir: &Path, user_id: &str) -> Result<()> {
+    if !is_plain_user_id(user_id) {
+        anyhow::bail!("refusing to write active user: the user id is not a single path segment");
+    }
     crate::config::schema::invalidate_active_workspace();
     std::fs::create_dir_all(default_openhuman_dir).with_context(|| {
         format!(
@@ -235,6 +249,35 @@ pub fn clear_active_user(default_openhuman_dir: &Path) -> Result<()> {
 /// `{default_openhuman_dir}/users/{user_id}`.
 pub fn user_openhuman_dir(default_openhuman_dir: &Path, user_id: &str) -> PathBuf {
     crate::config::schema::profile_layout::users_dir(default_openhuman_dir).join(user_id)
+}
+
+/// True when `user_id` is safe to join onto the `users/` root as one
+/// directory name: 1..=128 ASCII letters, digits, `_` or `-`, and not a
+/// Windows reserved device name.
+pub fn is_plain_user_id(user_id: &str) -> bool {
+    const RESERVED: &[&str] = &[
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    (1..=128).contains(&user_id.len())
+        && user_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        && !RESERVED.contains(&user_id.to_ascii_lowercase().as_str())
+}
+
+/// [`user_openhuman_dir`] for an id that must name exactly one directory
+/// directly under `users/`; anything else is refused.
+pub fn checked_user_openhuman_dir(default_openhuman_dir: &Path, user_id: &str) -> Result<PathBuf> {
+    let users = crate::config::schema::profile_layout::users_dir(default_openhuman_dir);
+    let dir = user_openhuman_dir(default_openhuman_dir, user_id);
+    if !is_plain_user_id(user_id) || dir.parent() != Some(users.as_path()) {
+        anyhow::bail!(
+            "user id is not a single path segment under {}",
+            users.display()
+        );
+    }
+    Ok(dir)
 }
 
 /// Stable id used to scope the openhuman directory before any user has

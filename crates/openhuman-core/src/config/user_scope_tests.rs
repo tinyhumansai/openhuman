@@ -156,3 +156,71 @@ fn a_rolled_back_account_switch_restores_the_previous_user_and_keeps_their_profi
     assert!(user_a.is_dir());
     assert!(!crate::config::user_openhuman_dir(&root, "user-b").exists());
 }
+
+#[test]
+fn activation_refuses_an_id_that_is_not_one_path_segment_and_touches_nothing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = crate::config::test_env::EnvVarGuard::locked().with("HOME", tmp.path());
+    let root = crate::config::default_root_openhuman_dir().unwrap();
+    let _env = env.with("OPENHUMAN_WORKSPACE", &root);
+    let ctx = crate::core::runtime::DispatchCtx::unbound();
+    let sibling = crate::config::user_openhuman_dir(&root, "other-user");
+    std::fs::create_dir_all(&sibling).unwrap();
+    std::fs::write(sibling.join("keep.txt"), "profile").unwrap();
+    let outside = tmp.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("keep.txt"), "outside").unwrap();
+    crate::config::write_active_user_id(&root, "user-a").unwrap();
+    let outside_id = outside.display().to_string();
+
+    for id in [
+        "x/../../..",
+        "x/../other-user",
+        "C:other-user",
+        outside_id.as_str(),
+        "x/y",
+        "x\\y",
+        ".",
+        "..",
+        "",
+    ] {
+        assert!(
+            activate_user_scope(&ctx, id).is_err(),
+            "{id:?} must be refused"
+        );
+        assert_eq!(
+            crate::config::read_active_user_id(&root).as_deref(),
+            Some("user-a")
+        );
+        assert!(!crate::config::user_openhuman_dir(&root, "x").exists());
+    }
+    assert_eq!(
+        std::fs::read_to_string(sibling.join("keep.txt")).unwrap(),
+        "profile"
+    );
+    assert_eq!(
+        std::fs::read_to_string(outside.join("keep.txt")).unwrap(),
+        "outside"
+    );
+}
+
+#[test]
+fn a_rolled_back_activation_keeps_a_user_directory_that_already_existed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = crate::config::test_env::EnvVarGuard::locked().with("HOME", tmp.path());
+    let root = crate::config::default_root_openhuman_dir().unwrap();
+    let _env = env.with("OPENHUMAN_WORKSPACE", &root);
+    let ctx = crate::core::runtime::DispatchCtx::unbound();
+    let user_dir = crate::config::user_openhuman_dir(&root, "returning-user");
+    std::fs::create_dir_all(&user_dir).unwrap();
+    std::fs::write(user_dir.join("config.toml"), "# existing profile").unwrap();
+
+    let activation = activate_user_scope(&ctx, "returning-user").unwrap();
+    roll_back_user_scope_activation(activation).unwrap();
+
+    assert!(crate::config::read_active_user_id(&root).is_none());
+    assert_eq!(
+        std::fs::read_to_string(user_dir.join("config.toml")).unwrap(),
+        "# existing profile"
+    );
+}
