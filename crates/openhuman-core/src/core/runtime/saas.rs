@@ -445,6 +445,7 @@ pub async fn build_with_profile_capabilities(
         env: &env,
         home: dirs::home_dir(),
         sandbox_available,
+        security_disabled: crate::security::switch::disabled_by_config(&config.operator_config()),
     })?;
     let ServiceToken::Valid(bearer) = token else {
         unreachable!("boot guard accepts only a valid service token");

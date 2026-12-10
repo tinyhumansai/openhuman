@@ -315,3 +315,82 @@ async fn clearing_origin_and_selecting_origin_delivery_is_rejected_without_persi
     assert_eq!(saved.delivery.mode, "none");
     assert_eq!(saved.origin, Some(original_origin));
 }
+
+#[tokio::test]
+async fn a_patch_cannot_change_the_job_origin_or_its_agent() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = authorized_channel_config(&tmp);
+    let original_origin = channel_origin("42");
+    let job = channel_agent_job(&cfg, original_origin.clone());
+    let tool = CronUpdateTool::new(cfg.clone(), test_security(&cfg));
+
+    for (key, patch) in [
+        ("origin", json!({ "origin": null })),
+        ("agent_id", json!({ "agent_id": "researcher" })),
+    ] {
+        let result = tool
+            .execute(json!({ "job_id": job.id, "patch": patch }))
+            .await
+            .unwrap();
+
+        assert!(result.is_error, "{key}: {}", result.output());
+        assert!(result.output().contains(key), "{key}: {}", result.output());
+        let saved = cron::get_job(&cfg, &job.id).unwrap();
+        assert_eq!(saved.origin, Some(original_origin.clone()), "{key}");
+        assert_eq!(saved.agent_id, None, "{key}");
+    }
+}
+
+#[tokio::test]
+async fn a_patch_naming_a_field_the_schema_does_not_list_is_refused_unwritten() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = authorized_channel_config(&tmp);
+    let job = channel_agent_job(&cfg, channel_origin("42"));
+    let tool = CronUpdateTool::new(cfg.clone(), test_security(&cfg));
+
+    for (key, patch) in [
+        (
+            "model",
+            json!({ "model": "other-model", "name": "renamed" }),
+        ),
+        ("session_target", json!({ "session_target": "main" })),
+        (
+            "policy",
+            json!({ "policy": { "retries": 3, "single_flight": true } }),
+        ),
+    ] {
+        let result = tool
+            .execute(json!({ "job_id": job.id, "patch": patch }))
+            .await
+            .unwrap();
+
+        assert!(result.is_error, "{key}: {}", result.output());
+        assert!(result.output().contains(key), "{key}: {}", result.output());
+        let saved = cron::get_job(&cfg, &job.id).unwrap();
+        assert_eq!(saved.model, job.model, "{key}");
+        assert_eq!(saved.name, job.name, "{key}");
+        assert_eq!(saved.session_target, job.session_target, "{key}");
+        assert_eq!(saved.policy, job.policy, "{key}");
+    }
+}
+
+#[test]
+fn the_accepted_patch_fields_are_the_ones_the_schema_lists() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = Arc::new(Config {
+        workspace_dir: tmp.path().join("workspace"),
+        ..Config::default()
+    });
+    let tool = CronUpdateTool::new(cfg.clone(), test_security(&cfg));
+    let schema = tool.parameters_schema();
+    let mut listed: Vec<&str> = schema["properties"]["patch"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let mut accepted = PATCH_FIELDS.to_vec();
+    listed.sort_unstable();
+    accepted.sort_unstable();
+    assert_eq!(listed, accepted);
+}

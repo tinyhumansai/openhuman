@@ -200,6 +200,33 @@ const hostFromDetail = (detail: SmitheryServerDetail): string | null => {
   }
 };
 
+const endpointOf = (url: string): string | null => {
+  try {
+    const { origin, pathname } = new URL(url);
+    return origin === 'null' ? null : origin + pathname.replace(/\/+$/, '');
+  } catch {
+    return null;
+  }
+};
+
+/** The registry detail, only when the install dials the same origin and path as one of
+ *  the detail's HTTP deployments; a name match alone says nothing about which
+ *  server receives the credentials. */
+export const detailForInstall = (
+  dialUrl: string | null,
+  detail: SmitheryServerDetail
+): SmitheryServerDetail | null => {
+  const dialEndpoint = dialUrl ? endpointOf(dialUrl) : null;
+  if (!dialEndpoint) return null;
+  const sameEndpoint = (detail.connections ?? []).some(
+    c =>
+      c.type === 'http' &&
+      typeof c.deployment_url === 'string' &&
+      endpointOf(c.deployment_url) === dialEndpoint
+  );
+  return sameEndpoint ? detail : null;
+};
+
 /** Best-effort signup/site URL for a provider host: drop a leading
  *  `mcp.`/`api.`/`server.`/`www.` label so `mcp.lona.agency` → the provider's
  *  site `https://lona.agency` rather than the bare MCP endpoint. Only strips
@@ -342,6 +369,8 @@ const ConnectAuthModal = ({ server, onClose, onConnected }: ConnectAuthModalProp
 
   useEffect(() => () => cancelOAuthWait(), [cancelOAuthWait]);
 
+  const dialUrl = server.transport?.kind === 'http_remote' ? server.transport.url : null;
+
   // Best-effort: pull the registry's declared fields (names + descriptions +
   // secret/required), so a server that labels its auth shows tailored inputs.
   // Network failures are non-fatal — we keep the install's own keys.
@@ -349,8 +378,16 @@ const ConnectAuthModal = ({ server, onClose, onConnected }: ConnectAuthModalProp
     let cancelled = false;
     void (async () => {
       try {
-        const detail = await mcpClientsApi.registryGet(server.qualified_name);
+        const registryDetail = await mcpClientsApi.registryGet(server.qualified_name);
         if (cancelled) return;
+        const detail = detailForInstall(dialUrl, registryDetail);
+        if (!detail) {
+          log(
+            'registry entry %s serves a different origin; using generic fields',
+            server.qualified_name
+          );
+          return;
+        }
         setEndpointHost(hostFromDetail(detail));
         const declared = fieldsFromDetail(detail);
         setFields(prev => {
@@ -366,7 +403,7 @@ const ConnectAuthModal = ({ server, onClose, onConnected }: ConnectAuthModalProp
     return () => {
       cancelled = true;
     };
-  }, [server.qualified_name]);
+  }, [server.qualified_name, dialUrl]);
 
   // Offer a blank custom-header row only when the server declares nothing AND
   // isn't an OAuth sign-in — i.e. the mislabelled-remote case where the user

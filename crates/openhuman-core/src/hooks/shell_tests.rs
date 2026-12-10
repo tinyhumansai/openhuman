@@ -90,3 +90,15 @@ fn an_installed_selection_builds_the_hook_process() {
     assert_eq!(process.as_std().get_program(), "/bin/bash");
     *slot().write().unwrap() = None;
 }
+
+#[test]
+fn the_mcp_bearer_is_withheld_from_the_hook_process() {
+    let process = from_selection(&posix(), "echo hi");
+    let withheld = process
+        .get_envs()
+        .find(|(name, _)| *name == "OPENHUMAN_MCP_AUTH_TOKEN");
+    assert_eq!(
+        withheld,
+        Some((std::ffi::OsStr::new("OPENHUMAN_MCP_AUTH_TOKEN"), None))
+    );
+}
