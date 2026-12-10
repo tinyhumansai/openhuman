@@ -15,7 +15,23 @@ pub(crate) struct ChannelSessionController(Arc<ControllerState>);
 struct ControllerState {
     session: Mutex<SessionState>,
     resume: tokio::sync::Notify,
+    service: tokio::sync::watch::Sender<ServiceStatus>,
 }
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ServiceState {
+    Idle,
+    Running,
+    Failed,
+}
+
+#[derive(Clone, Copy)]
+struct ServiceStatus {
+    generation: u64,
+    state: ServiceState,
+}
+
+const RESTART_ACKNOWLEDGEMENT: std::time::Duration = std::time::Duration::from_secs(20);
 
 impl ChannelSessionController {
     fn new() -> Self {
@@ -25,7 +41,43 @@ impl ChannelSessionController {
                 paused: false,
             }),
             resume: tokio::sync::Notify::new(),
+            service: tokio::sync::watch::channel(ServiceStatus {
+                generation: 0,
+                state: ServiceState::Idle,
+            })
+            .0,
         }))
+    }
+
+    fn set_service(&self, state: ServiceState) {
+        self.0.service.send_modify(|status| {
+            if state == ServiceState::Running {
+                status.generation += 1;
+            }
+            status.state = state;
+        });
+    }
+
+    /// Restart the running generation and wait until its replacement has
+    /// started. Returns `false` when the service has stopped for good, so the
+    /// caller can report that the listeners are not coming back.
+    async fn restart_acknowledged(&self, within: std::time::Duration) -> bool {
+        let mut service = self.0.service.subscribe();
+        let before = *service.borrow();
+        self.restart();
+        match before.state {
+            ServiceState::Failed => false,
+            ServiceState::Idle => true,
+            ServiceState::Running => {
+                let replaced = service.wait_for(|status| {
+                    status.generation > before.generation || status.state == ServiceState::Failed
+                });
+                match tokio::time::timeout(within, replaced).await {
+                    Ok(Ok(status)) => status.state != ServiceState::Failed,
+                    _ => true,
+                }
+            }
+        }
     }
 
     fn current(&self) -> CancellationToken {
@@ -46,6 +98,16 @@ impl ChannelSessionController {
         state.token.cancel();
         state.token = CancellationToken::new();
         state.paused = true;
+    }
+
+    fn restart(&self) {
+        let mut state = self
+            .0
+            .session
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        state.token.cancel();
+        state.token = CancellationToken::new();
     }
 
     fn resume(&self) {
@@ -101,6 +163,14 @@ pub(crate) fn resume_channel_service() {
     SESSION.resume();
 }
 
+/// Stop the running listener generation so a fresh one loads the saved channel
+/// config, and report whether its replacement is
+/// running (or still starting). `false` means the service stopped and will not
+/// come back until the app restarts.
+pub(crate) async fn restart_channel_service_acknowledged() -> bool {
+    SESSION.restart_acknowledged(RESTART_ACKNOWLEDGEMENT).await
+}
+
 fn spawn_channel_service_with<F, Fut>(
     dispatch: &crate::core::runtime::DispatchCtx,
     controller: ChannelSessionController,
@@ -116,13 +186,16 @@ where
         // token before a credential has been installed again.
         let mut session = controller.wait_for_resume().await;
         loop {
+            controller.set_service(ServiceState::Running);
             if let Err(error) = run(session.clone()).await {
                 tracing::error!(domain = "channels", operation = "service", error = %error, "channel service generation stopped");
                 // In particular, a failed close must retain ownership and
                 // stop here instead of admitting a second listener against
                 // the still-live generation.
+                controller.set_service(ServiceState::Failed);
                 return;
             }
+            controller.set_service(ServiceState::Idle);
             if !session.is_cancelled() {
                 return;
             }

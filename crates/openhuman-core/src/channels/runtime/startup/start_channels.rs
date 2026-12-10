@@ -137,7 +137,7 @@ async fn start_channels_inner(mut config: Config, session: CancellationToken) ->
             // lease. Finish it and await the runtime's acknowledged close
             // before the service supervisor can admit another identity.
             let mut runtime = preparing.await?;
-            runtime.close().await?;
+            close_runtime(&mut runtime).await?;
             return Ok(());
         },
         prepared = &mut preparing => {
@@ -268,8 +268,29 @@ async fn start_channels_inner(mut config: Config, session: CancellationToken) ->
     }
     crate::cron::channel_bridge::clear_channel_bridge();
     if let Some(runtime) = module_runtime.as_mut() {
-        runtime.close().await?;
+        close_runtime(runtime).await?;
     }
 
     Ok(())
+}
+
+const CLOSE_ATTEMPTS: usize = 3;
+const CLOSE_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Close the runtime, repeating a failed close: the module acknowledges a
+/// stop idempotently, and an unacknowledged stop is the one failure that must
+/// stop the service from starting a replacement.
+async fn close_runtime(runtime: &mut ModuleChannelRuntime) -> Result<()> {
+    let mut attempt = 1;
+    loop {
+        match runtime.close().await {
+            Ok(()) => return Ok(()),
+            Err(error) if attempt >= CLOSE_ATTEMPTS => return Err(error),
+            Err(error) => {
+                tracing::warn!(domain = "channels", operation = "close", attempt, error = %error, "channel runtime close failed; retrying");
+                tokio::time::sleep(CLOSE_RETRY_DELAY).await;
+                attempt += 1;
+            }
+        }
+    }
 }

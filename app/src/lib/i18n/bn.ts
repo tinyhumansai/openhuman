@@ -1673,6 +1673,14 @@ const messages: TranslationMap = {
     'নিচে একটি পদ্ধতি বেছে নিন: লিঙ্ক করতে ম্যানেজড OpenHuman বটে বার্তা পাঠান, অথবা @BotFather থেকে আপনার নিজের বট টোকেন পেস্ট করুন।',
   'channels.connectHelp.slackNote':
     'Slack খুঁজছেন? Slack এখানে মেসেজিং চ্যানেল হিসেবে নয়, সংযোগ → OAuth-এ একটি অ্যাপ হিসেবে সংযুক্ত হয়।',
+  'channels.yuanbao.allowAnyone': 'যে কাউকে বটকে বার্তা পাঠাতে দিন',
+  'channels.yuanbao.allowAnyoneHint':
+    'বটটি খুঁজে পাওয়া যে কেউ আপনার এজেন্টের সাথে কথা বলতে পারবে।',
+  'channels.yuanbao.allowedUsers': 'অনুমোদিত Yuanbao ব্যবহারকারী আইডি',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'কমা দিয়ে আলাদা করা Yuanbao ব্যবহারকারী আইডি যারা বটকে বার্তা পাঠাতে পারবে',
+  'channels.yuanbao.allowedUsersRequired':
+    'অন্তত একটি Yuanbao ব্যবহারকারী আইডি যোগ করুন, অথবা যে কাউকে বটকে বার্তা পাঠাতে দিন',
   'channels.yuanbao.connect': 'সংযোগ করুন',
   'channels.yuanbao.connecting': 'সংযোগ হচ্ছে…',
   'channels.yuanbao.fieldRequired': '{field} আবশ্যক',

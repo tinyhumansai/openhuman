@@ -1947,6 +1947,13 @@ const messages: TranslationMap = {
     'Slackをお探しですか？Slackは、ここでのメッセージングチャネルではなく、接続 → OAuthの下でアプリとして接続されます。',
 
   // Web
+  'channels.yuanbao.allowAnyone': '誰でもボットにメッセージを送れるようにする',
+  'channels.yuanbao.allowAnyoneHint': 'ボットを見つけた人は誰でもエージェントと会話できます。',
+  'channels.yuanbao.allowedUsers': '許可する Yuanbao ユーザー ID',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'ボットにメッセージを送れる Yuanbao ユーザー ID（カンマ区切り）',
+  'channels.yuanbao.allowedUsersRequired':
+    'Yuanbao ユーザー ID を 1 つ以上追加するか、誰でもボットにメッセージを送れるようにしてください',
   'channels.yuanbao.connect': '接続',
   'channels.yuanbao.connecting': '接続中…',
   'channels.yuanbao.fieldRequired': '{field}は必須です',
