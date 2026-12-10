@@ -66,12 +66,16 @@ test.describe('Guided tour gates', () => {
         const viewport = page.viewportSize();
         expect(viewport).not.toBeNull();
         const box = await panel.boundingBox();
+        const targetBox = await page.locator(`[data-walkthrough="${step.target}"]`).boundingBox();
         expect(box).not.toBeNull();
-        if (viewport && box) {
+        expect(targetBox).not.toBeNull();
+        if (viewport && box && targetBox) {
           expect(box.x).toBeGreaterThanOrEqual(0);
           expect(box.y).toBeGreaterThanOrEqual(0);
           expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
           expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+          // Tooltip must sit to the right of the Settings rail, clearing top-left native window controls.
+          expect(box.x).toBeGreaterThanOrEqual(targetBox.x + targetBox.width);
         }
       }
       if (index < steps.length - 1) await clickTourNext(page, index);
