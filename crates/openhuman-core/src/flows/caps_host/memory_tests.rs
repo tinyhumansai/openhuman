@@ -358,3 +358,82 @@ async fn a_context_without_a_workflow_origin_refuses_flow_scope_even_inside_a_wo
             .await;
     assert!(result.is_err());
 }
+
+/// Two adapters over one store for the run of `flow_id`: the operator's (a
+/// flow that belongs to no agent) and agent `alpha`'s, whose memory is pinned
+/// to its own root.
+fn operator_and_agent_adapters(flow_id: &str) -> (TempDir, OpenHumanMemory, OpenHumanMemory) {
+    let tmp = TempDir::new().unwrap();
+    let mut cfg = Config::default();
+    cfg.workspace_dir = tmp.path().to_path_buf();
+    cfg.memory.agents.insert(
+        "alpha".to_string(),
+        crate::config::schema::MemoryAgentConfig {
+            root: Some("user:alpha".to_string()),
+            ..Default::default()
+        },
+    );
+    let config = Arc::new(cfg);
+    crate::memory::engine::install_test_engine(
+        &config.workspace_dir,
+        Arc::new(tinymemory_api::conformance::ReferenceEngine::new()),
+    );
+    let core =
+        crate::core::runtime::CoreContext::for_test(crate::core::runtime::DomainSet::full(), None);
+    let agent = crate::core::runtime::agent_scope::test_agent_context(&core, "alpha");
+    let adapter = |ctx: crate::core::runtime::DispatchCtx| OpenHumanMemory {
+        ctx: ctx.with_turn_origin(workflow_origin(flow_id)),
+        config: Arc::clone(&config),
+        security: security(AutonomyLevel::Full),
+        approval: Default::default(),
+    };
+    let operator = adapter(crate::core::runtime::DispatchCtx::unbound());
+    let bound = adapter(crate::core::runtime::DispatchCtx::new(agent));
+    (tmp, operator, bound)
+}
+
+#[tokio::test]
+async fn a_flow_of_an_agent_reads_and_writes_only_under_its_own_memory_root() {
+    let (_tmp, operator, bound) = operator_and_agent_adapters("f1");
+    turn_origin::with_origin(workflow_origin("f1"), async {
+        operator
+            .remember("flow", "shared", json!("operator flow note"))
+            .await
+            .unwrap();
+        for scope in ["flow", "flows", "user"] {
+            let found = bound
+                .recall(scope, "operator flow note", json!({"operation": "search"}))
+                .await
+                .unwrap();
+            assert!(
+                found["results"].as_array().unwrap().is_empty(),
+                "scope {scope} reached outside the agent's root: {found}"
+            );
+        }
+
+        bound
+            .remember("flow", "own", json!("agent flow note"))
+            .await
+            .unwrap();
+        let own = bound
+            .recall("flow", "agent flow note", json!({"operation": "search"}))
+            .await
+            .unwrap();
+        assert_eq!(own["results"].as_array().unwrap().len(), 1, "{own}");
+
+        bound.forget("flow", "shared").await.unwrap();
+        let kept = operator
+            .recall("flow", "operator flow note", json!({"operation": "search"}))
+            .await
+            .unwrap();
+        assert!(
+            kept["results"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|row| row["key"] == json!("shared")),
+            "the agent's forget must not reach the operator's items: {kept}"
+        );
+    })
+    .await;
+}

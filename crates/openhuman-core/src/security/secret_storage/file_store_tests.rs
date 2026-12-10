@@ -156,6 +156,20 @@ fn reserve_temp_file_skips_a_stale_path() {
 
 #[cfg(unix)]
 #[test]
+fn reserve_temp_file_creates_an_owner_only_file() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("staged.tmp");
+    let (claimed, file) = reserve_temp_file(|| path.clone()).unwrap();
+    drop(file);
+
+    let mode = std::fs::metadata(&claimed).unwrap().permissions().mode();
+    assert_eq!(mode & 0o077, 0, "unexpected mode {mode:o}");
+}
+
+#[cfg(unix)]
+#[test]
 fn write_atomic_writes_owner_only_permissions() {
     use std::os::unix::fs::PermissionsExt;
 

@@ -162,6 +162,9 @@ fn resolve(request: SetCredentialRequest) -> Result<Resolved, String> {
                     "userId required: the token carries no subject claim and no user payload named one"
                         .to_string()
                 })?;
+            if !crate::config::is_plain_user_id(&user_id) {
+                return Err("userId invalid: must be a single path segment".to_string());
+            }
             Ok(Resolved {
                 kind,
                 token,

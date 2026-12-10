@@ -143,10 +143,17 @@ impl DeletionExecutor for Executor<'_> {
             .await
             .engine()
             .map_err(|error| error.code().to_string())?;
-        // Pending source/thread filters keep TinyMemory's ordinary root-tree
-        // default: all ordinary scopes, but never a service sandbox. Do not
-        // narrow them to one authenticated profile root.
-        let ops = MemoryOps::unconfined();
+        // A queued thread forget is shaped as it was at deletion time: in
+        // multi-user mode it stays within this profile's own memory root,
+        // which never includes a service sandbox below it. The queue is this
+        // workspace's, so `self.config` is the profile that queued it. A
+        // pending source filter keeps TinyMemory's ordinary root-tree default.
+        let ops = match deletion {
+            PendingDeletion::Thread { .. } => {
+                super::ops::memory_ops(self.config).map_err(|error| error.code().to_string())?
+            }
+            PendingDeletion::Source { .. } => MemoryOps::unconfined(),
+        };
         ops.forget_or_enqueue(Some(bound.engine.as_ref()), deletion.clone(), |deletion| {
             enqueue(&self.config.workspace_dir, deletion);
         })
@@ -196,9 +203,26 @@ pub async fn forget_thread(config: &Config, thread_id: &str) -> usize {
             return 0;
         }
     };
-    // Match queued deletion's ordinary root-tree filter, including when the
-    // profile root sits above other ordinary namespaces.
-    let ops = MemoryOps::unconfined();
+    // In multi-user mode the forget stays within this profile's own memory
+    // root, the reach `memory_forget` uses (every ordinary namespace below
+    // it, never a service sandbox). A single-user host keeps the engine's
+    // ordinary root tree.
+    let ops = match super::ops::memory_ops(config) {
+        Ok(ops) => ops,
+        Err(error) => {
+            tracing::warn!(
+                code = error.code(),
+                "[memory:deletion] no memory scope for a deleted thread; queued"
+            );
+            enqueue(
+                &config.workspace_dir,
+                PendingDeletion::Thread {
+                    thread_id: thread_id.to_string(),
+                },
+            );
+            return 0;
+        }
+    };
     let engine = bound.as_ref().map(|bound| bound.engine.as_ref());
     match ops
         .forget_thread(engine, thread_id, |deletion| {

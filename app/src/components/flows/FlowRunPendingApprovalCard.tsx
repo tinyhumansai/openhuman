@@ -8,6 +8,7 @@
  * every decision through `openhuman.approval_decide` (same RPC and decision
  * vocabulary as every other approval surface).
  */
+import { formatApprovalArgs } from '../../features/conversations/aui/approvalArgs';
 import { ApprovalCardAdapter } from '../../features/conversations/aui/ApprovalCardAdapter';
 import { useT } from '../../lib/i18n/I18nContext';
 import { type ApprovalDecision, type PendingApproval } from '../../services/api/approvalApi';
@@ -28,7 +29,7 @@ export function FlowRunPendingApprovalCard({ approval, deciding, onDecide }: Pro
       testId={`flow-run-pending-approval-${approval.request_id}`}
       title={t('flowRuns.inspector.pendingApprovals')}
       subtitle={approval.action_summary}
-      command={approval.tool_name}
+      command={formatApprovalArgs(approval.args_redacted)}
       toolName={approval.tool_name}
       expiresAt={approval.expires_at}
       alwaysDecision="approve_always_for_flow"

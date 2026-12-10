@@ -151,7 +151,7 @@ pub(in crate::flows::schemas) fn handle_delete(
     Box::pin(async move {
         let config = ctx.load_config().await?;
         let id = read_required::<String>(&params, "id")?;
-        to_json(ops::flows_delete(&config, id.trim()).await?)
+        to_json(ops::flows_delete(&ctx, &config, id.trim()).await?)
     })
 }
 
@@ -166,6 +166,19 @@ pub(in crate::flows::schemas) fn handle_set_enabled(
             .get("enabled")
             .and_then(Value::as_bool)
             .ok_or_else(|| "missing required param 'enabled'".to_string())?;
-        to_json(ops::flows_set_enabled(&config, id.trim(), enabled).await?)
+        let expected_version = params
+            .get("expected_version")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        to_json(
+            ops::flows_set_enabled_at_version(
+                &config,
+                id.trim(),
+                enabled,
+                expected_version.as_deref(),
+            )
+            .await?,
+        )
     })
 }

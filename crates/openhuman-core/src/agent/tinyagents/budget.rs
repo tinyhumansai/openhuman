@@ -31,6 +31,40 @@ pub(super) fn install_depth(
     }
 }
 
+impl super::host::OpenHumanRunContext {
+    /// The spend and dispatch controls this run's model calls are made under.
+    pub(crate) fn host_controls(&self) -> Option<crate::inference::host_controls::HostControls> {
+        crate::inference::host_controls::HostControls::new(
+            self.model_budget.as_ref(),
+            self.dispatch_admission.clone(),
+        )
+    }
+}
+
+/// Check `[[cost.budgets]]` before every model call of a turn that runs
+/// without a host bundle (sub-agent, channel, triage).
+pub(super) async fn install_budget_refusal(
+    harness: &mut tinyagents_harness::runtime::AgentHarness<(), super::host::OpenHumanRunContext>,
+    context: &super::host::OpenHumanRunContext,
+    agent_id: Option<String>,
+    model: &str,
+) -> anyhow::Result<()> {
+    let dispatch = context.dispatch_ctx();
+    let config = match &context.hosted_base {
+        Some(base) => base.config.clone(),
+        None => Arc::new(dispatch.load_config().await.map_err(anyhow::Error::msg)?),
+    };
+    let gate = super::host::OpenHumanBudgetGate::new(config).with_dispatch(dispatch);
+    harness.push_middleware(Arc::new(
+        super::middleware::budget_refusal::BudgetRefusalMiddleware::new(
+            Arc::new(gate),
+            agent_id,
+            model.to_string(),
+        ),
+    ));
+    Ok(())
+}
+
 impl crate::inference::turn_models::TurnModels {
     /// Admit and charge every concrete route and summarizer below harness
     /// retries/fallback, and below attachment rendering where it is present.

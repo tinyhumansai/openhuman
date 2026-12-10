@@ -308,6 +308,17 @@ describe('flowsApi', () => {
       expect(result).toEqual(flow);
     });
 
+    it('sends the reviewed version when one is given', async () => {
+      mockCallCoreRpc.mockResolvedValue(cliEnvelope({ id: 'flow-1', enabled: true }));
+
+      await setFlowEnabled('flow-1', true, 'v1');
+
+      expect(mockCallCoreRpc).toHaveBeenCalledWith({
+        method: 'openhuman.flows_set_enabled',
+        params: { id: 'flow-1', enabled: true, expected_version: 'v1' },
+      });
+    });
+
     it('propagates rejection from callCoreRpc', async () => {
       mockCallCoreRpc.mockRejectedValue(new Error('flow not found'));
 
@@ -680,6 +691,7 @@ describe('getApprovalManifest', () => {
     missing: ['flows_http_request'],
     already_trusted: ['GMAIL_SEND_EMAIL'],
     gate_installed: true,
+    version: '2026-01-01T00:00:00.000000001Z',
   };
 
   it('targets a saved flow by id', async () => {
@@ -710,7 +722,13 @@ describe('getApprovalManifest', () => {
 
     const result = await getApprovalManifest({ id: 'flow-1' });
 
-    expect(result).toEqual({ entries: [], missing: [], already_trusted: [], gate_installed: true });
+    expect(result).toEqual({
+      entries: [],
+      missing: [],
+      already_trusted: [],
+      gate_installed: true,
+      version: null,
+    });
   });
 
   it('propagates rejection from callCoreRpc', async () => {

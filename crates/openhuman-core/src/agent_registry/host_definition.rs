@@ -28,6 +28,32 @@ pub fn is_empty_tool_scope(visible: &std::collections::HashSet<String>) -> bool 
     visible.is_empty() || (visible.len() == 1 && visible.contains(NO_TOOLS_SENTINEL))
 }
 
+/// Whether a session of `definition` takes the configured MCP server tool
+/// `name`. A wildcard belt or the connected-MCP opt-in
+/// ([`AgentExt::searches_connected_mcp`]) takes every one. A named belt takes
+/// the ones it lists in `tools` or `extra_tools`, plus the `deferred` ones when
+/// it lists `tool_search`, as it does every other deferred registration. A
+/// read-only definition takes none.
+pub fn admits_configured_mcp_tool(
+    definition: &AgentDefinition,
+    name: &str,
+    deferred: bool,
+) -> bool {
+    if definition.sandbox_mode == tinyagents_definition::SandboxMode::ReadOnly {
+        return false;
+    }
+    if definition.extensions.searches_connected_mcp {
+        return true;
+    }
+    match &definition.tools {
+        tinyagents_definition::ToolScope::Wildcard => true,
+        tinyagents_definition::ToolScope::Named(names) => names
+            .iter()
+            .chain(&definition.extra_tools)
+            .any(|listed| listed == name || (deferred && listed == tinytools::TOOL_SEARCH_NAME)),
+    }
+}
+
 /// Builder function for a function-driven system prompt. Built-in agents only;
 /// the portable definition carries an inert `PromptSource::Dynamic(())` marker
 /// and the executable builder rides in [`AgentExt::prompt_builder`].

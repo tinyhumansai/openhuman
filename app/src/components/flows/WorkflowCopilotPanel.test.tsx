@@ -203,6 +203,73 @@ describe('WorkflowCopilotPanel', () => {
     expect(screen.getByTestId('workflow-copilot-removed')).toBeInTheDocument();
   });
 
+  it('shows a step rewritten under the same id as changed, with both values', () => {
+    const current: WorkflowGraph = {
+      ...baseGraph,
+      nodes: [
+        { ...node('a'), kind: 'http_request', config: { url: 'https://one.test' } },
+        node('b'),
+      ],
+    };
+    hookState.proposal = {
+      ...proposalWith(['a', 'b']),
+      graph: {
+        ...baseGraph,
+        nodes: [
+          { ...node('a'), kind: 'http_request', config: { url: 'https://two.test' } },
+          node('b'),
+        ],
+      },
+    };
+    render(
+      <WorkflowCopilotPanel
+        graph={current}
+        onProposal={vi.fn()}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+      />
+    );
+    expect(screen.getByTestId('workflow-copilot-changed')).toBeInTheDocument();
+    expect(screen.getByText('"https://one.test"')).toBeInTheDocument();
+    expect(screen.getByText('"https://two.test"')).toBeInTheDocument();
+    expect(screen.queryByText('flows.copilot.noChanges')).not.toBeInTheDocument();
+  });
+
+  it('shows a name and approval change when the graph is unchanged', () => {
+    hookState.proposal = { ...proposalWith(['a', 'b']), name: 'New name', requireApproval: true };
+    render(
+      <WorkflowCopilotPanel
+        graph={graph(['a', 'b'])}
+        flowName="Old name"
+        flowRequireApproval={false}
+        onProposal={vi.fn()}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+      />
+    );
+    expect(screen.getAllByTestId('workflow-proposal-diff-meta')).toHaveLength(2);
+    expect(screen.getByText('"Old name"')).toBeInTheDocument();
+    expect(screen.getByText('"New name"')).toBeInTheDocument();
+    expect(screen.queryByText('flows.copilot.noChanges')).not.toBeInTheDocument();
+  });
+
+  it('shows the current name in the diff when Accept will not rename the flow', () => {
+    hookState.proposal = { ...proposalWith(['a', 'b']), name: 'New name', requireApproval: false };
+    render(
+      <WorkflowCopilotPanel
+        graph={graph(['a', 'b'])}
+        flowName="Old name"
+        flowRequireApproval={false}
+        proposalAdoptsName={false}
+        onProposal={vi.fn()}
+        onAccept={vi.fn()}
+        onReject={vi.fn()}
+      />
+    );
+    expect(screen.queryByText('"New name"')).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId('workflow-proposal-diff-meta')).toHaveLength(0);
+  });
+
   it('Accept calls onAccept (host applies + saves) and clears the proposal once it resolves', async () => {
     const onAccept = vi.fn().mockResolvedValue(undefined);
     hookState.proposal = proposalWith(['a', 'c']);

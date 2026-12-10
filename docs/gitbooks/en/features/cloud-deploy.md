@@ -134,11 +134,15 @@ Click the button below to create an App Platform application from this repositor
 
 [![Deploy to DO](https://www.deploytodo.com/do-btn-blue.svg)](https://cloud.digitalocean.com/apps/new?repo=https://github.com/tinyhumansai/openhuman/tree/main)
 
-Then, in the App Platform UI, **before the first deploy completes**:
+The spec ships `OPENHUMAN_CORE_TOKEN` without a value, and the app does not
+start until the secret is set. In the App Platform UI:
 
-1. Open the **Settings > App-Level Environment Variables** tab.
-2. Replace the placeholder `OPENHUMAN_CORE_TOKEN` value with a strong secret
-   (`openssl rand -hex 32`). Mark it encrypted.
+1. Open **Settings**, select the `core` component and open its
+   **Environment Variables**. Set the secret there, not at app level: the
+   spec declares `OPENHUMAN_CORE_TOKEN` on the component, and a component
+   value overrides an app-level one.
+2. Edit `OPENHUMAN_CORE_TOKEN` to a strong secret (`openssl rand -hex 32`).
+   Keep it encrypted.
 3. If you are deploying staging, change `OPENHUMAN_APP_ENV` to `staging` and
    `BACKEND_URL` to `https://staging-api.tinyhumans.ai`.
 4. Hit **Save**. App Platform redeploys with the new secret.
@@ -159,8 +163,9 @@ If you prefer not to click through the UI:
 # One-time: install doctl and authenticate.
 doctl auth init
 
-# Edit .do/app.yaml - set OPENHUMAN_CORE_TOKEN to a real value (or pass it in
-# at create time via --spec with envsubst). Then:
+# Add a value for OPENHUMAN_CORE_TOKEN to your copy of .do/app.yaml (or pass it
+# in at create time via --spec with envsubst); the app does not start without
+# it. Then:
 doctl apps create --spec .do/app.yaml
 
 # Watch the build:
@@ -256,9 +261,21 @@ case "$ARCH" in
   *) echo "Unsupported arch: $ARCH"; exit 1 ;;
 esac
 VERSION=<version>   # the release you want, from the Releases page
-curl -fsSL "https://github.com/tinyhumansai/openhuman/releases/download/v${VERSION}/openhuman-core-${VERSION}-${TARGET}.tar.gz" \
-  | tar -xz -C /usr/local/bin
-openhuman-core --version
+URL="https://github.com/tinyhumansai/openhuman/releases/download/v${VERSION}/openhuman-core-${VERSION}-${TARGET}.tar.gz"
+(
+  BIN=/usr/local/bin
+  # `set -e` is off in a subshell followed by `&&`, so each step checks itself.
+  STAGE="$(mktemp -d)" || exit 1
+  # Unpack beside the live files, in a directory only this run uses.
+  NEW="$(mktemp -d "$BIN/.openhuman-core.XXXXXX")" || { rm -rf "$STAGE"; exit 1; }
+  trap 'rm -rf "$STAGE" "$NEW"' EXIT
+  curl -fsSL -o "$STAGE/core.tar.gz" "$URL" || exit 1
+  tar --no-same-owner -xzf "$STAGE/core.tar.gz" -C "$NEW" || exit 1
+  [ -x "$NEW/openhuman-core" ] || { echo "archive has no openhuman-core" >&2; exit 1; }
+  # Modules left by an older release are dropped; newer ones come from the archive.
+  rm -rf "$BIN/bundled-modules" || exit 1
+  for f in "$NEW"/*; do n="${f##*/}"; [ ! -d "$f" ] || rm -rf "$BIN/$n" || exit 1; mv "$f" "$BIN/$n" || exit 1; done
+) && openhuman-core --version
 ```
 
 Then run `openhuman-core serve` under your service manager of choice

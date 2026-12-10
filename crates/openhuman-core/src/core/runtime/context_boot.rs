@@ -103,7 +103,7 @@ impl CoreContext {
         let has_operator_token = match token {
             TokenSource::Fixed(token) => {
                 crate::core::auth::init_rpc_token_with_value(token)?;
-                !token.trim().is_empty()
+                crate::core::auth::is_operator_supplied(token)
             }
             TokenSource::EnvOrFile => {
                 // A caller-supplied config scopes the core's state, so a
@@ -129,9 +129,7 @@ impl CoreContext {
                     });
                 crate::core::auth::init_rpc_token(&token_dir)?;
                 std::env::var(crate::core::auth::CORE_TOKEN_ENV_VAR)
-                    .ok()
-                    .filter(|s| !s.trim().is_empty())
-                    .is_some()
+                    .is_ok_and(|token| crate::core::auth::is_operator_supplied(&token))
             }
         };
 
@@ -236,6 +234,8 @@ impl CoreContext {
                 session_agent: None,
                 profile: None,
                 profile_admission: Arc::new(()),
+                #[cfg(feature = "channels")]
+                hosted_runtimes: Default::default(),
                 agent: Default::default(),
                 bare: false,
             });

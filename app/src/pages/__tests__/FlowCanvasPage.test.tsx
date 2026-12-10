@@ -28,6 +28,11 @@ const validateFlow = vi.hoisted(() => vi.fn());
 const listFlowConnections = vi.hoisted(() => vi.fn());
 const runFlowDetached = vi.hoisted(() => vi.fn());
 const setFlowEnabled = vi.hoisted(() => vi.fn());
+const getApprovalManifest = vi.hoisted(() =>
+  vi.fn<(...args: unknown[]) => Promise<unknown>>(() =>
+    Promise.reject(new Error('manifest unavailable'))
+  )
+);
 // Backs the projected `FlowRunsSidebar` (real, not stubbed): now that the Back
 // button + run history live in the shell's sidebar region (`SidebarContent`),
 // every `renderEditor` mounts a `SidebarSlotProvider`/`SidebarSlotOutlet`, so
@@ -35,7 +40,8 @@ const setFlowEnabled = vi.hoisted(() => vi.fn());
 // block, not just the side-panel-switching tests. Default to an empty list so
 // `useFlowRunsQuery`/`useFlowRunsLiveRefresh` always see a real array.
 const listFlowRuns = vi.hoisted(() => vi.fn<(flowId: string) => Promise<FlowRun[]>>());
-vi.mock('../../services/api/flowsApi', () => ({
+vi.mock('../../services/api/flowsApi', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../services/api/flowsApi')>()),
   getFlow,
   updateFlow,
   createFlow,
@@ -43,6 +49,7 @@ vi.mock('../../services/api/flowsApi', () => ({
   listFlowConnections,
   runFlowDetached,
   setFlowEnabled,
+  getApprovalManifest,
   listFlowRuns,
 }));
 // Default to an empty list (see the doc comment above) — overridden per test
@@ -423,6 +430,31 @@ describe('FlowCanvasPage', () => {
       'agent',
       'trigger',
     ]);
+  });
+
+  it('tells the user when another save landed before the approval check, and reloads on request', async () => {
+    getFlow.mockResolvedValue(makeFlow());
+    updateFlow.mockResolvedValue(makeFlow({ updated_at: '2026-01-02T00:00:00Z' }));
+    getApprovalManifest.mockResolvedValueOnce({
+      version: '2026-01-03T00:00:00Z',
+      gate_installed: true,
+      entries: [],
+      missing: [],
+    });
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('flow-canvas-legend-toggle'));
+    fireEvent.click(screen.getByTestId('flow-palette-item-agent'));
+    fireEvent.click(screen.getByTestId('flow-editor-save'));
+    fireEvent.click(screen.getByTestId('flow-action-confirm-accept'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('flow-canvas-changed-after-save')).toBeInTheDocument()
+    );
+    getFlow.mockClear();
+    fireEvent.click(screen.getByTestId('flow-canvas-changed-after-save-reload'));
+    await waitFor(() => expect(getFlow).toHaveBeenCalledTimes(1));
   });
 
   // Issue B21: `flows_update` re-validates/normalizes the graph server-side
@@ -1189,6 +1221,50 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
     );
   });
 
+  it('tracks the last saved approval policy so a later proposal back to the loaded value shows as a change', async () => {
+    getFlow.mockResolvedValue(makeFlow({ require_approval: false }));
+    updateFlow.mockResolvedValue(makeFlow({ require_approval: true }));
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+    expect(copilotPanelProps.current?.flowRequireApproval).toBe(false);
+
+    await acceptProposal(makeProposal({ requireApproval: true }));
+
+    await waitFor(() => expect(copilotPanelProps.current?.flowRequireApproval).toBe(true));
+  });
+
+  it('tracks the approval policy the core saved, not the one the proposal asked for', async () => {
+    getFlow.mockResolvedValue(makeFlow({ require_approval: true }));
+    // The core keeps approval on for a flow with an outbound step.
+    updateFlow.mockResolvedValue(makeFlow({ require_approval: true }));
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+
+    await acceptProposal(makeProposal({ requireApproval: false }));
+
+    await waitFor(() =>
+      expect(updateFlow).toHaveBeenCalledWith(
+        'test-id',
+        expect.objectContaining({ requireApproval: false })
+      )
+    );
+    await waitFor(() => expect(copilotPanelProps.current?.flowRequireApproval).toBe(true));
+  });
+
+  it('tells the copilot panel whether Accept will adopt the proposed name', async () => {
+    getFlow.mockResolvedValue(makeFlow({ name: 'My flow' }));
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+    expect(copilotPanelProps.current?.proposalAdoptsName).toBe(false);
+  });
+
+  it('tells the copilot panel Accept will adopt the proposed name for a placeholder title', async () => {
+    getFlow.mockResolvedValue(makeFlow({ name: 'New workflow' }));
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+    expect(copilotPanelProps.current?.proposalAdoptsName).toBe(true);
+  });
+
   // Regression test for the review finding (F1, HIGH): `handleAcceptProposal`
   // used to swallow a failed accept-triggered save (log + no rethrow), so
   // `onAccept` always resolved — the copilot panel's `clearProposal()` always
@@ -1259,7 +1335,7 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
 
       expect(updateFlow).toHaveBeenCalledTimes(1);
       expect(setFlowEnabled).toHaveBeenCalledTimes(1);
-      expect(setFlowEnabled).toHaveBeenCalledWith('test-id', true);
+      expect(setFlowEnabled).toHaveBeenCalledWith('test-id', true, '2026-01-01T00:00:00Z');
     });
 
     it('calls setFlowEnabled with the newly-created id on a draft', async () => {
@@ -1303,7 +1379,7 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
 
       expect(createFlow).toHaveBeenCalledTimes(1);
       await waitFor(() => expect(setFlowEnabled).toHaveBeenCalledTimes(1));
-      expect(setFlowEnabled).toHaveBeenCalledWith('created-id', true);
+      expect(setFlowEnabled).toHaveBeenCalledWith('created-id', true, '2026-01-01T00:00:00Z');
     });
 
     it('on a draft "Save & enable", runs enable BEFORE navigating, and swallows an enable failure (flow saved, armed from its own page)', async () => {
@@ -1367,7 +1443,9 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
       // navigate to the real flow and let the user arm it there. (Contrast the
       // existing-flow rethrow test above, which keeps the proposal for retry.)
       expect(createFlow).toHaveBeenCalledTimes(1);
-      await waitFor(() => expect(setFlowEnabled).toHaveBeenCalledWith('created-id', true));
+      await waitFor(() =>
+        expect(setFlowEnabled).toHaveBeenCalledWith('created-id', true, '2026-01-01T00:00:00Z')
+      );
       expect(caughtErr).toBeUndefined();
       // Navigation to the real flow happened afterward (its page fetches it).
       await waitFor(() => expect(getFlow).toHaveBeenCalledWith('created-id'));
@@ -1414,6 +1492,52 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
       expect(caughtErr).toBeInstanceOf(Error);
       expect((caughtErr as Error).message).toBe('enable rpc failed');
     });
+  });
+});
+
+describe('FlowCanvasPage copilot proposal review overlay', () => {
+  beforeEach(() => {
+    copilotPanelProps.current = null;
+    getFlow.mockReset();
+    validateFlow.mockReset();
+    listFlowConnections.mockReset();
+    validateFlow.mockResolvedValue({ valid: true, errors: [], warnings: [] });
+    listFlowConnections.mockResolvedValue([]);
+  });
+
+  it('marks a step the proposal rewrites under the same id', async () => {
+    const proposal = makeProposal();
+    const proposed = proposal.graph as WorkflowGraph;
+    const saved: WorkflowGraph = {
+      ...proposed,
+      nodes: proposed.nodes.map(n =>
+        n.id === 'a' ? { ...n, config: { prompt: 'Summarise the inbox' } } : n
+      ),
+    };
+    getFlow.mockResolvedValue(makeFlow({ graph: saved, require_approval: true }));
+    const { container } = render(
+      <MemoryRouter initialEntries={['/flows/test-id']}>
+        <SidebarSlotProvider>
+          <SidebarSlotOutlet />
+          <Routes>
+            <Route path="/flows/:id" element={<FlowCanvasPage />} />
+          </Routes>
+        </SidebarSlotProvider>
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+    await waitFor(() => expect(copilotPanelProps.current).not.toBeNull());
+    expect(container.querySelector('.flow-node-changed')).toBeNull();
+
+    act(() => {
+      (copilotPanelProps.current?.onProposal as (p: WorkflowProposal) => void)(proposal);
+    });
+
+    await waitFor(() =>
+      expect(container.querySelector('.react-flow__node.flow-node-changed')).not.toBeNull()
+    );
+    expect(container.querySelectorAll('.flow-node-changed')).toHaveLength(1);
+    expect(container.querySelector('.flow-node-added')).toBeNull();
   });
 });
 

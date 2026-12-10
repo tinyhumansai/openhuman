@@ -9,7 +9,10 @@ import {
   endAwaitingAuthCallback,
   getDeepLinkAuthState,
 } from '../../../store/deepLinkAuthState';
-import { handleDeepLinkUrls } from '../../../utils/desktopDeepLinkListener';
+import {
+  handleDeepLinkUrls,
+  registerAuthDeepLinkState,
+} from '../../../utils/desktopDeepLinkListener';
 import { startLoopbackOauthListener } from '../../../utils/loopbackOauthListener';
 import { prepareOAuthLoginLaunch } from '../../../utils/oauthAppVersionGate';
 import { openUrl } from '../../../utils/openUrl';
@@ -27,11 +30,15 @@ vi.mock('../../../utils/oauthAppVersionGate', () => ({
 
 vi.mock('../../../utils/tauriCommands', () => ({ isTauri: vi.fn() }));
 
-vi.mock('../../../utils/loopbackOauthListener', () => ({ startLoopbackOauthListener: vi.fn() }));
+vi.mock('../../../utils/loopbackOauthListener', async importOriginal => ({
+  ...(await importOriginal<typeof import('../../../utils/loopbackOauthListener')>()),
+  startLoopbackOauthListener: vi.fn(),
+}));
 
 vi.mock('../../../utils/desktopDeepLinkListener', () => ({
   handleDeepLinkUrls: vi.fn(),
   registerAuthDeepLinkState: vi.fn((state?: string) => state ?? 'mock-state'),
+  stashAuthDeepLinkState: vi.fn(),
 }));
 
 vi.mock('../../../store/deepLinkAuthState', () => ({
@@ -103,6 +110,7 @@ describe('OAuthProviderButton', () => {
     expect(openUrl).toHaveBeenCalledWith(
       expect.stringMatching(/^https:\/\/backend\.test\/auth\/google\/login(\?.*)?$/)
     );
+    expect(registerAuthDeepLinkState).toHaveBeenCalledWith(undefined, 'https://backend.test');
     expect(screen.getByRole('button', { name: /Connecting/ })).toBeDisabled();
   });
 
@@ -490,6 +498,7 @@ describe('OAuthProviderButton', () => {
     expect(openUrl).toHaveBeenCalledWith(
       expect.stringContaining('redirectUri=http%3A%2F%2F127.0.0.1%3A53824%2Fauth%3Fstate%3Dabc')
     );
+    expect(registerAuthDeepLinkState).toHaveBeenCalledWith('abc', 'https://backend.test');
 
     // Simulate the shell emitting the callback for this listener.
     await act(async () => {
@@ -566,9 +575,11 @@ describe('OAuthProviderButton web dev redirect', () => {
 
     const target = new URL((window.location as unknown as { href: string }).href);
     expect(target.origin + target.pathname).toBe('https://backend.test/auth/google/login');
-    expect(target.searchParams.get('redirectUri')).toBe('http://localhost:1420/__dev-auth');
+    expect(target.searchParams.get('redirectUri')).toBe(
+      'http://localhost:1420/__dev-auth?state=mock-state'
+    );
     expect(target.searchParams.get('responseType')).toBeNull();
-    expect(target.searchParams.get('state')).toBe('mock-state');
+    expect(target.searchParams.get('state')).toBeNull();
     expect(openUrl).not.toHaveBeenCalled();
   });
 

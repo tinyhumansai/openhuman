@@ -14,8 +14,6 @@ use openhuman_rpc::embed::process::{self, sentry};
 /// `crash-reporting` feature retains the same call site and compiles to a no-op.
 #[cfg(feature = "crash-reporting")]
 pub fn init_crash_reporting() -> sentry::sdk::ClientInitGuard {
-    // Match the core binary: startup consumers must see a repository-local
-    // `.env`, while explicit process variables continue to take precedence.
     // Failure is not fatal here; `run_from_cli` loads it again and reports it.
     let _ = process::load_dotenv_for_cli();
 

@@ -166,6 +166,9 @@ impl FetchMeError {
                 }
             }
             tinyhumans_sdk::Error::Envelope { error, .. } => Self::Transient(error),
+            tinyhumans_sdk::Error::Header(_) => {
+                Self::Rejected("credential is not a valid header value".to_string())
+            }
             other => {
                 let message = format!("{other:#}");
                 if contains_transient_transport_phrase(&message) {

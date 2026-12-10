@@ -180,6 +180,7 @@ async fn typed_cause_without_halt_note_still_closes_and_keeps_operation() {
         "host-selected-model",
         0.0,
         None,
+        None,
         &tinytools_agent::dialect::NativeDialect,
         &[],
         "search",

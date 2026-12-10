@@ -556,3 +556,64 @@ async fn tools_surface_backend_envelope_errors() {
         res.output()
     );
 }
+
+fn download_mock(file_id: &str) -> Mock {
+    Mock::given(method("GET"))
+        .and(path(format!(
+            "/agent-integrations/file-storage/files/{file_id}/download"
+        )))
+        .respond_with(ResponseTemplate::new(200).set_body_raw(b"NEW".to_vec(), "text/plain"))
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn download_tool_refuses_a_linked_downloads_dir() {
+    let server = MockServer::start().await;
+    download_mock("file-4").mount(&server).await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let workspace = tmp.path().join("workspace");
+    let elsewhere = tmp.path().join("elsewhere");
+    std::fs::create_dir_all(&workspace).unwrap();
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, workspace.join("storage-downloads")).unwrap();
+
+    let tool = StorageDownloadFileTool::new(client_for(&server), workspace);
+    let res = tool
+        .execute(json!({ "file_id": "file-4", "filename": "out.txt" }))
+        .await
+        .unwrap();
+
+    assert!(res.is_error, "expected refusal, got {res:?}");
+    assert!(!elsewhere.join("out.txt").exists());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn download_tool_replaces_a_linked_target_instead_of_writing_through_it() {
+    let server = MockServer::start().await;
+    download_mock("file-5").mount(&server).await;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let workspace = tmp.path().join("workspace");
+    let downloads = workspace.join("storage-downloads");
+    std::fs::create_dir_all(&downloads).unwrap();
+    let elsewhere = tmp.path().join("elsewhere.txt");
+    std::fs::write(&elsewhere, b"KEEP").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, downloads.join("out.txt")).unwrap();
+
+    let tool = StorageDownloadFileTool::new(client_for(&server), workspace);
+    let res = tool
+        .execute(json!({ "file_id": "file-5", "filename": "out.txt" }))
+        .await
+        .unwrap();
+
+    assert!(!res.is_error, "expected success, got {res:?}");
+    assert_eq!(std::fs::read(&elsewhere).unwrap(), b"KEEP");
+    let saved = downloads.join("out.txt");
+    assert!(!std::fs::symlink_metadata(&saved)
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(std::fs::read(&saved).unwrap(), b"NEW");
+}
