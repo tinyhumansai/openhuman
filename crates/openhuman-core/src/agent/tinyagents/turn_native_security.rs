@@ -1,12 +1,12 @@
 use super::*;
 
-pub(super) struct NativeSubagentSecurityMiddleware {
+pub(crate) struct NativeSubagentSecurityMiddleware {
     gate: Arc<OpenHumanSecurityGate>,
     agent_id: String,
 }
 
 impl NativeSubagentSecurityMiddleware {
-    pub(super) fn new(gate: Arc<OpenHumanSecurityGate>, agent_id: String) -> Self {
+    pub(crate) fn new(gate: Arc<OpenHumanSecurityGate>, agent_id: String) -> Self {
         Self { gate, agent_id }
     }
 }

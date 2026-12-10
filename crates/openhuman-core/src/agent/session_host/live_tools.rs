@@ -35,8 +35,47 @@ impl OpenHumanSessionHost {
             }),
             has_thread: self.thread_id.is_some(),
             dispatch: crate::core::runtime::DispatchCtx::from_weak(self.host_env.core.as_ref()),
+            security_policy: self.live_security_policy(),
+            config: self.runtime_config.clone(),
+            agent_id: self.agent_definition_id.clone(),
         }
     }
+}
+
+impl OpenHumanSessionHost {
+    /// The policy this session's tools were built with, so the gate's answers
+    /// reach the tools. A host with none recorded uses its hosted base's, or
+    /// one rebuilt from the same settings, so the tier still binds.
+    fn live_security_policy(&self) -> Arc<crate::security::SecurityPolicy> {
+        if let Some(policy) = &self.tools_security_policy {
+            return Arc::clone(policy);
+        }
+        match &self.hosted_base {
+            Some(base) => Arc::clone(&base.security_policy),
+            None => policy_from_settings(self.runtime_config.as_deref()),
+        }
+    }
+}
+
+/// The policy for a session with no recorded one, rebuilt from its settings
+/// (the defaults when it has none).
+fn policy_from_settings(
+    config: Option<&crate::config::Config>,
+) -> Arc<crate::security::SecurityPolicy> {
+    tracing::warn!("[voice-live] no hosted base: live tools use a policy rebuilt from settings");
+    let default;
+    let config = match config {
+        Some(config) => config,
+        None => {
+            default = crate::config::Config::default();
+            &default
+        }
+    };
+    Arc::new(crate::security::SecurityPolicy::from_config(
+        &config.autonomy,
+        &config.workspace_dir,
+        &config.action_dir,
+    ))
 }
 
 #[cfg(test)]

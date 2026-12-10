@@ -161,16 +161,6 @@
   },
   {
     "rule": "file-mutation",
-    "path": "crates/openhuman-core/src/config/schema/load/atomic_commit.rs",
-    "line": 163,
-    "text": "if fs::copy(config_path, backup_path).await.is_err() {",
-    "occurrence": 1,
-    "classification": "classic",
-    "reason": "Classic configuration atomic publication/backup/recovery helper; native document loading must avoid entering this filesystem path.",
-    "issue": "https://github.com/tinyhumansai/openhuman/issues/7428"
-  },
-  {
-    "rule": "file-mutation",
     "path": "crates/openhuman-core/src/config/schema/load/branches.rs",
     "line": 203,
     "text": "match fs::rename(&config_path, &corrupted_path).await {",

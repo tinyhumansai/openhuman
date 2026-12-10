@@ -320,8 +320,15 @@ impl SecurityPolicy {
             autonomy_config.auto_approve_all
         );
         if !autonomy_config.enabled {
+            let floor = match crate::security::switch::disabled() {
+                None => "TinySecurity's protected-path floor remains active".to_string(),
+                Some(reason) => format!(
+                    "TinySecurity's protected-path floor is off too ({})",
+                    reason.describe()
+                ),
+            };
             log::info!(
-                "[openhuman:policy] autonomy policy DISABLED ([autonomy] enabled = false) — command classification, approvals, allowlist, action budget and workspace containment are inert. TinySecurity's protected-path floor remains active."
+                "[openhuman:policy] autonomy policy DISABLED ([autonomy] enabled = false) — command classification, approvals, allowlist, action budget and workspace containment are inert. {floor}."
             );
         }
 
@@ -531,22 +538,67 @@ pub fn openhuman_scratch_dir() -> std::path::PathBuf {
     }
 }
 
-/// Create [`openhuman_scratch_dir`] with restrictive perms, best-effort.
-/// Returns `None` (and grants nothing) if the path already exists as a
-/// symlink — TOCTOU hardening, since the parent `/tmp` is world-writable and
-/// the name is predictable. Idempotent: safe to call on every policy build.
+/// Create [`openhuman_scratch_dir`] private to this process's user, or return
+/// `None` and grant nothing. Idempotent: safe to call on every policy build.
 pub fn ensure_openhuman_scratch_dir() -> Option<std::path::PathBuf> {
     let dir = openhuman_scratch_dir();
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        tracing::warn!(path = %dir.display(), error = %e, "[security][scratch] failed to create scratch dir");
-        return None;
+    #[cfg(unix)]
+    {
+        ensure_scratch_dir_at(&dir, current_euid())
     }
-    // Re-validate AFTER creation, and fail closed. `/tmp` is world-writable, so a
-    // local user could have raced or pre-created `/tmp/openhuman` (e.g. as a
-    // symlink) before we got here; a pre-create check alone can still hand back
-    // an unsafe path. `symlink_metadata` does not follow the final component, so
-    // a symlink is detected here even if its target is a real directory.
-    let meta = match std::fs::symlink_metadata(&dir) {
+    #[cfg(not(unix))]
+    {
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            tracing::warn!(path = %dir.display(), error = %e, "[security][scratch] failed to create scratch dir");
+            return None;
+        }
+        scratch_dir_is_real_dir(&dir).then_some(dir)
+    }
+}
+
+/// Whether [`openhuman_scratch_dir`] exists as a directory only this process's
+/// user can reach. Read-only: never creates or changes anything.
+pub fn openhuman_scratch_dir_is_private() -> bool {
+    let dir = openhuman_scratch_dir();
+    #[cfg(unix)]
+    {
+        scratch_dir_is_private_to(&dir, current_euid())
+    }
+    #[cfg(not(unix))]
+    {
+        scratch_dir_is_real_dir(&dir)
+    }
+}
+
+#[cfg(not(unix))]
+fn scratch_dir_is_real_dir(dir: &std::path::Path) -> bool {
+    std::fs::symlink_metadata(dir)
+        .map(|meta| !meta.file_type().is_symlink() && meta.is_dir())
+        .unwrap_or(false)
+}
+
+#[cfg(unix)]
+fn current_euid() -> u32 {
+    // SAFETY: `geteuid` takes no arguments and mutates no process state.
+    unsafe { libc::geteuid() }
+}
+
+#[cfg(unix)]
+pub(crate) fn ensure_scratch_dir_at(
+    dir: &std::path::Path,
+    euid: u32,
+) -> Option<std::path::PathBuf> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+
+    match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => {
+            tracing::warn!(path = %dir.display(), error = %e, "[security][scratch] failed to create scratch dir");
+            return None;
+        }
+    }
+    let meta = match std::fs::symlink_metadata(dir) {
         Ok(meta) => meta,
         Err(e) => {
             tracing::warn!(path = %dir.display(), error = %e, "[security][scratch] failed to stat scratch dir — refusing to grant");
@@ -560,16 +612,43 @@ pub fn ensure_openhuman_scratch_dir() -> Option<std::path::PathBuf> {
         );
         return None;
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        if let Err(e) = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)) {
-            tracing::warn!(path = %dir.display(), error = %e, "[security][scratch] failed to harden scratch dir perms — refusing to grant");
-            return None;
-        }
+    if meta.uid() != euid {
+        tracing::warn!(
+            path = %dir.display(),
+            owner = meta.uid(),
+            euid,
+            "[security][scratch] scratch dir is owned by another user — refusing to grant"
+        );
+        return None;
     }
-    tracing::debug!(path = %dir.display(), "[security][scratch] scratch dir ensured (0700, real dir)");
-    Some(dir)
+    if meta.mode() & 0o022 != 0 {
+        tracing::warn!(
+            path = %dir.display(),
+            mode = format_args!("{:o}", meta.mode() & 0o777),
+            "[security][scratch] scratch dir was writable by group or others — refusing to grant"
+        );
+        return None;
+    }
+    if let Err(e) = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)) {
+        tracing::warn!(path = %dir.display(), error = %e, "[security][scratch] failed to harden scratch dir perms — refusing to grant");
+        return None;
+    }
+    tracing::debug!(path = %dir.display(), "[security][scratch] scratch dir ensured (0700, owned, real dir)");
+    Some(dir.to_path_buf())
+}
+
+#[cfg(unix)]
+pub(crate) fn scratch_dir_is_private_to(dir: &std::path::Path, uid: u32) -> bool {
+    use std::os::unix::fs::MetadataExt;
+
+    std::fs::symlink_metadata(dir)
+        .map(|meta| {
+            !meta.file_type().is_symlink()
+                && meta.is_dir()
+                && meta.uid() == uid
+                && meta.mode() & 0o077 == 0
+        })
+        .unwrap_or(false)
 }
 
 /// Validate that a file path resolves within a given root directory.
