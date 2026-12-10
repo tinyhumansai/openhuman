@@ -457,3 +457,33 @@ async fn unattended_actions_cannot_reallow_a_click_for_a_view_only_run() {
         view_only.output()
     );
 }
+
+async fn dispatch_cron_call(args: serde_json::Value, actions: &[&str]) -> String {
+    let tool = BrowserTool::new(Arc::new(offline_client(actions)), 3);
+    CoreContext::scope_with_turn_origin(
+        CoreContext::for_test(DomainSet::full(), None),
+        Some(cron()),
+        tool.execute(args),
+    )
+    .await
+    .unwrap()
+    .output()
+}
+
+#[tokio::test]
+async fn the_tool_refuses_a_cron_task_before_the_module_unless_task_is_listed() {
+    let _serial = ALLOW_PATH.lock().await;
+    let calls = [
+        json!({"action": "task", "goal": "Read the news"}),
+        json!({"action": "task_continue", "task_id": "t-1", "answer": "done"}),
+    ];
+    for args in calls {
+        for actions in [&[][..], &["click", "type", "task_step"][..]] {
+            let output = dispatch_cron_call(args.clone(), actions).await;
+            assert!(output.contains("policy-denied"), "{args} {actions:?}: {output}");
+            assert!(output.contains("unattended_actions"), "{args}: {output}");
+        }
+        let output = dispatch_cron_call(args.clone(), &["task"]).await;
+        assert!(!output.contains("policy-denied"), "{args}: {output}");
+    }
+}
