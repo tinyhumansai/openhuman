@@ -74,6 +74,24 @@ async fn a_relative_path_is_rejected() {
     let mut cfg = tmp_config(&tmp);
     let err = rejected(&mut cfg, "relative/Files").await;
     assert!(err.contains("absolute"), "{err}");
+    assert!(
+        crate::core::params::is_param_validation_error(&err),
+        "{err}"
+    );
+    assert!(!err.contains("relative/Files"), "{err}");
+}
+
+#[tokio::test]
+async fn a_quoted_absolute_path_is_accepted_and_stored_unquoted() {
+    let tmp = tempdir().unwrap();
+    let mut cfg = tmp_config(&tmp);
+    let target = tmp.path().join("QuotedFiles");
+    let quoted = format!("\"{}\"", target.display());
+    apply_agent_paths_settings(&mut cfg, patch(&quoted))
+        .await
+        .expect("quoted absolute files_dir should be accepted");
+    assert_eq!(cfg.files_dir_override, Some(target.clone()));
+    assert!(target.is_dir());
 }
 
 #[tokio::test]

@@ -199,27 +199,38 @@ fn agent_paths_payload(config: &Config) -> serde_json::Value {
     })
 }
 
+/// Strip surrounding whitespace and at most one pair of matching quotes
+/// (`"..."` or `'...'`), such as Windows Explorer's "Copy as path" output.
+pub(crate) fn strip_surrounding_quotes(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 2
+        && ((trimmed.starts_with('"') && trimmed.ends_with('"'))
+            || (trimmed.starts_with('\'') && trimmed.ends_with('\'')))
+    {
+        trimmed[1..trimmed.len() - 1].trim()
+    } else {
+        trimmed
+    }
+}
+
 /// Validate a user-chosen files folder (#5505) and create it. Fail-closed:
 /// the path must be absolute, not an existing file, and pass
 /// [`refuse_protected_folder`] — the point of the folder is that the user can
 /// see it, and the data dir holds internal state.
 async fn validate_files_dir(raw: &str, config: &Config) -> Result<PathBuf, String> {
-    let expanded = expand_tilde(raw);
+    let cleaned = strip_surrounding_quotes(raw);
+    let expanded = expand_tilde(cleaned);
     let candidate = PathBuf::from(&expanded);
     if !candidate.is_absolute() {
-        return Err(format!(
-            "files_dir must be an absolute path (got '{expanded}')"
-        ));
+        return Err("invalid params: files_dir must be an absolute path".to_string());
     }
     if candidate.is_file() {
-        return Err(format!(
-            "files_dir must be a folder, not a file: {expanded}"
-        ));
+        return Err("invalid params: files_dir must be a folder, not a file".to_string());
     }
     refuse_protected_folder("files_dir", &candidate, &expanded, config).await?;
     tokio::fs::create_dir_all(&candidate)
         .await
-        .map_err(|e| format!("failed to create files_dir {expanded}: {e}"))?;
+        .map_err(|e| format!("failed to create files_dir: {e}"))?;
     Ok(candidate)
 }
 
@@ -332,7 +343,7 @@ pub async fn apply_agent_paths_settings(
     let mut notes: Vec<String> = Vec::new();
 
     if let Some(raw) = update.action_dir {
-        let trimmed = raw.trim();
+        let trimmed = strip_surrounding_quotes(&raw);
         log::debug!(
             "[config][agent_paths] apply action_dir edit (input_len={})",
             trimmed.len()
@@ -346,15 +357,13 @@ pub async fn apply_agent_paths_settings(
             let candidate = PathBuf::from(&expanded);
 
             if !candidate.is_absolute() {
-                return Err(format!(
-                    "action_dir must be an absolute path (got '{expanded}')"
-                ));
+                return Err("invalid params: action_dir must be an absolute path".to_string());
             }
 
             if candidate.is_file() {
-                return Err(format!(
-                    "action_dir must be a directory, not a file: {expanded}"
-                ));
+                return Err(
+                    "invalid params: action_dir must be a directory, not a file".to_string()
+                );
             }
 
             if paths_equal(&candidate, &config.workspace_dir) {
@@ -391,7 +400,7 @@ pub async fn apply_agent_paths_settings(
     }
 
     if let Some(raw) = update.files_dir {
-        let trimmed = raw.trim();
+        let trimmed = strip_surrounding_quotes(&raw);
         log::debug!(
             "[config][agent_paths] apply files_dir edit (input_len={})",
             trimmed.len()
