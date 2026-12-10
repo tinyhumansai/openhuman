@@ -207,7 +207,10 @@ fn staged_artifact_matches_only_registered_names() {
         Some(format!("libtinysearch_module.{ext}").into()),
         "a directory or another platform's library was taken"
     );
-    assert_eq!(name("tinybox"), Some(format!("tinybox_module.{ext}").into()));
+    assert_eq!(
+        name("tinybox"),
+        Some(format!("tinybox_module.{ext}").into())
+    );
     assert_eq!(name("tinydocs"), None);
     assert_eq!(name("stray"), None);
 }
