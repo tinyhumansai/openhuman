@@ -186,6 +186,9 @@ pub struct ApprovalTurnContext {
     /// `PendingApproval::source_context` with the exact flow and run. `None`
     /// for every non-flow caller.
     pub flow_run: Option<FlowRunContext>,
+    /// The origin bound to the gated call, when the caller holds one. `None`
+    /// reads the origin from the task's turn scope.
+    pub origin: Option<AgentTurnOrigin>,
 }
 
 impl ApprovalTurnContext {

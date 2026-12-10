@@ -525,19 +525,13 @@ impl OpenHumanSecurityGate {
         // `intercept_audited`, not `intercept`: the returned id is what lets the
         // executor close the audit row later *without* raising a second
         // approval card. See mismatch (2).
-        let intercept = gate.intercept_audited(
-            &self.approval,
-            &call.tool_name,
-            &summary,
-            call.arguments.clone(),
-        );
-        let bound_strict = DispatchCtx::from_weak(self.dispatch.as_ref())
+        let mut turn = self.approval.clone();
+        turn.origin = DispatchCtx::from_weak(self.dispatch.as_ref())
             .turn_origin()
             .filter(|origin| origin.requires_approval());
-        let (outcome, request_id) = match bound_strict {
-            Some(origin) => crate::core::runtime::turn_origin::with_origin(origin, intercept).await,
-            None => intercept.await,
-        };
+        let (outcome, request_id) = gate
+            .intercept_audited(&turn, &call.tool_name, &summary, call.arguments.clone())
+            .await;
         if matches!(outcome, GateOutcome::Allow) {
             // Only an approval that persisted a row yields an id; the
             // session-allowlist shortcut returns `None` and has nothing to

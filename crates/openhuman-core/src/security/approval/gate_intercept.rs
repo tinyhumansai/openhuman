@@ -89,7 +89,11 @@ impl ApprovalGate {
         // asks that for the origin, the agent's approval posture and its host
         // overrides.
         let turn_ctx = crate::core::runtime::DispatchCtx::ambient_turn();
-        let origin = turn_ctx.turn_origin().unwrap_or(AgentTurnOrigin::Unknown);
+        let origin = turn
+            .origin
+            .clone()
+            .or_else(|| turn_ctx.turn_origin())
+            .unwrap_or(AgentTurnOrigin::Unknown);
         let dispatch = crate::core::runtime::DispatchCtx::ambient();
         let saas = crate::core::runtime::is_saas();
         let saas_human_approval = saas_prompt_needed(&dispatch, saas, &origin, tool_name, forced);
