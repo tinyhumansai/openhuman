@@ -8,7 +8,9 @@
 //! that takeover.
 
 use std::fmt;
+use std::future::Future;
 use std::io::ErrorKind;
+use std::pin::Pin;
 use tokio::net::TcpListener;
 use tokio::time::{sleep, Duration};
 use tracing::{debug, warn};
@@ -16,6 +18,30 @@ use tracing::{debug, warn};
 const DEFAULT_CORE_PORT: u16 = 7788;
 const DEFAULT_FALLBACK_START: u16 = 7789;
 const DEFAULT_FALLBACK_END: u16 = 7798;
+
+type BindFuture = Pin<Box<dyn Future<Output = std::io::Result<TcpListener>> + Send>>;
+type BindFn = dyn Fn(&str, u16) -> BindFuture + Send + Sync;
+
+fn default_bind(host: &str, port: u16) -> BindFuture {
+    let host = host.to_string();
+    Box::pin(async move { TcpListener::bind((host.as_str(), port)).await })
+}
+
+fn default_fallback_ports(preferred: u16) -> Vec<u16> {
+    let mut fallbacks: Vec<u16> = if preferred == DEFAULT_CORE_PORT {
+        (DEFAULT_FALLBACK_START..=DEFAULT_FALLBACK_END).collect()
+    } else {
+        (1..=10)
+            .filter_map(|delta| preferred.checked_add(delta))
+            .collect()
+    };
+    // Final safety net (#8621): Windows Hyper-V / WinNAT / WSL2 / Docker often
+    // reserve 50–100 contiguous ports, excluding both `preferred` and the
+    // neighbouring pool. Binding port 0 asks the OS for an ephemeral port that
+    // cannot collide with an excluded range.
+    fallbacks.push(0);
+    fallbacks
+}
 
 /// Successful bind selection for the embedded core HTTP listener.
 #[derive(Debug)]
@@ -139,13 +165,7 @@ pub async fn pick_listen_port_for_host_with(
     preferred: u16,
     occupied_by_core: OccupiedByCore,
 ) -> Result<PickListenPortResult, PickListenPortError> {
-    let fallbacks: Vec<u16> = if preferred == DEFAULT_CORE_PORT {
-        (DEFAULT_FALLBACK_START..=DEFAULT_FALLBACK_END).collect()
-    } else {
-        (1..=10)
-            .filter_map(|delta| preferred.checked_add(delta))
-            .collect()
-    };
+    let fallbacks = default_fallback_ports(preferred);
     pick_listen_port_with_policy(
         host,
         preferred,
@@ -163,13 +183,32 @@ async fn pick_listen_port_with_policy(
     retry_policy: RetryPolicy,
     occupied_by_core: OccupiedByCore,
 ) -> Result<PickListenPortResult, PickListenPortError> {
+    pick_listen_port_with_policy_and_binder(
+        host,
+        preferred,
+        fallback_ports,
+        retry_policy,
+        occupied_by_core,
+        &default_bind,
+    )
+    .await
+}
+
+async fn pick_listen_port_with_policy_and_binder(
+    host: &str,
+    preferred: u16,
+    fallback_ports: &[u16],
+    retry_policy: RetryPolicy,
+    occupied_by_core: OccupiedByCore,
+    bind: &BindFn,
+) -> Result<PickListenPortResult, PickListenPortError> {
     // `None`  → preferred port is occupied (AddrInUse): probe for a stale
     //           OpenHuman listener to take over before falling back.
     // `Some`  → preferred port is OS-excluded (Windows WSAEACCES / os error
     //           10013): nothing is listening, so skip the takeover probe and
     //           go straight to the fallback ports. The string is the bind
     //           error rendered for the warn / NoAvailablePort surfaces.
-    let excluded_reason: Option<String> = match TcpListener::bind((host, preferred)).await {
+    let excluded_reason: Option<String> = match bind(host, preferred).await {
         Ok(listener) => {
             return Ok(PickListenPortResult {
                 listener,
@@ -182,7 +221,7 @@ async fn pick_listen_port_with_policy(
             // stale-listener takeover (#1130) or a fallback port.
             for _ in 0..retry_policy.attempts {
                 sleep(retry_policy.backoff).await;
-                match TcpListener::bind((host, preferred)).await {
+                match bind(host, preferred).await {
                     Ok(listener) => {
                         return Ok(PickListenPortResult {
                             listener,
@@ -194,12 +233,13 @@ async fn pick_listen_port_with_policy(
                     Err(retry_err) if is_port_excluded_bind_error(&retry_err) => {
                         // Raced from in-use into an OS exclusion — treat as
                         // excluded and skip straight to fallbacks.
-                        return pick_fallback_port(
+                        return pick_fallback_port_with_binder(
                             host,
                             preferred,
                             fallback_ports,
                             retry_policy,
                             format!("port excluded by OS ({retry_err})"),
+                            bind,
                         )
                         .await;
                     }
@@ -250,12 +290,13 @@ async fn pick_listen_port_with_policy(
         Some(reason) => reason,
     };
 
-    pick_fallback_port(
+    pick_fallback_port_with_binder(
         host,
         preferred,
         fallback_ports,
         retry_policy,
         fingerprint_label,
+        bind,
     )
     .await
 }
@@ -264,6 +305,7 @@ async fn pick_listen_port_with_policy(
 /// each candidate. `unusable_label` describes why `preferred` was rejected
 /// (stale-listener fingerprint, or an OS port-exclusion reason) and is used
 /// only for the warn / `NoAvailablePort` diagnostic surfaces.
+#[cfg(test)]
 async fn pick_fallback_port(
     host: &str,
     preferred: u16,
@@ -271,13 +313,32 @@ async fn pick_fallback_port(
     retry_policy: RetryPolicy,
     unusable_label: String,
 ) -> Result<PickListenPortResult, PickListenPortError> {
+    pick_fallback_port_with_binder(
+        host,
+        preferred,
+        fallback_ports,
+        retry_policy,
+        unusable_label,
+        &default_bind,
+    )
+    .await
+}
+
+async fn pick_fallback_port_with_binder(
+    host: &str,
+    preferred: u16,
+    fallback_ports: &[u16],
+    retry_policy: RetryPolicy,
+    unusable_label: String,
+    bind: &BindFn,
+) -> Result<PickListenPortResult, PickListenPortError> {
     for fallback in fallback_ports {
         // Retry each fallback candidate on transient AddrInUse so a brief
         // race on 7789–7798 (AV scanner / prior-instance teardown) doesn't
         // surface as NoAvailablePort. Mirrors the preferred-port retry above.
         let mut bound: Option<TcpListener> = None;
         for attempt in 0..=retry_policy.attempts {
-            match TcpListener::bind((host, *fallback)).await {
+            match bind(host, *fallback).await {
                 Ok(listener) => {
                     bound = Some(listener);
                     break;
@@ -298,13 +359,27 @@ async fn pick_fallback_port(
             }
         }
         if let Some(listener) = bound {
+            let bound_port = if *fallback == 0 {
+                match listener.local_addr() {
+                    Ok(addr) => addr.port(),
+                    Err(err) => {
+                        debug!(
+                            "[connectivity][rpc] failed to resolve ephemeral port on {}: {}",
+                            host, err
+                        );
+                        continue;
+                    }
+                }
+            } else {
+                *fallback
+            };
             warn!(
                 "[CORE] preferred port {} unusable ({}); bound to {}",
-                preferred, unusable_label, fallback
+                preferred, unusable_label, bound_port
             );
             return Ok(PickListenPortResult {
                 listener,
-                port: *fallback,
+                port: bound_port,
                 fallback_from: Some(preferred),
             });
         }

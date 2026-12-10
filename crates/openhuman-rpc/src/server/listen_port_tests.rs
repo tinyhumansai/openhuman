@@ -353,6 +353,39 @@ async fn pick_fallback_port_all_busy_reports_label() {
 }
 
 #[tokio::test]
+async fn pick_listen_port_falls_back_to_ephemeral_when_preferred_and_pool_excluded_by_os() {
+    let fallbacks = default_fallback_ports(DEFAULT_CORE_PORT);
+    assert_eq!(fallbacks.last().copied(), Some(0));
+
+    let bind = |host: &str, port: u16| -> BindFuture {
+        let host = host.to_string();
+        Box::pin(async move {
+            if (DEFAULT_CORE_PORT..=DEFAULT_FALLBACK_END).contains(&port) {
+                return Err(std::io::Error::from_raw_os_error(10013));
+            }
+            TcpListener::bind((host.as_str(), port)).await
+        })
+    };
+
+    let result = pick_listen_port_with_policy_and_binder(
+        "127.0.0.1",
+        DEFAULT_CORE_PORT,
+        &fallbacks,
+        RetryPolicy {
+            attempts: 0,
+            backoff: Duration::from_millis(1),
+        },
+        OccupiedByCore::Takeover,
+        &bind,
+    )
+    .await
+    .expect("ephemeral port 0 fallback must succeed when 7788..=7798 are OS-excluded");
+
+    assert_ne!(result.port, 0, "resolved port must be the OS-assigned port");
+    assert_eq!(result.fallback_from, Some(DEFAULT_CORE_PORT));
+}
+
+#[tokio::test]
 async fn pick_listen_port_identifies_ipv6_openhuman_listener_when_supported() {
     let Ok(listener) = tokio::net::TcpListener::bind("[::1]:0").await else {
         return; // IPv6 loopback is optional on CI hosts.
