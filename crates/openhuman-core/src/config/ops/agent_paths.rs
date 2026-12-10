@@ -343,17 +343,18 @@ pub async fn apply_agent_paths_settings(
     let mut notes: Vec<String> = Vec::new();
 
     if let Some(raw) = update.action_dir {
-        let trimmed = strip_surrounding_quotes(&raw);
+        let trimmed_raw = raw.trim();
         log::debug!(
             "[config][agent_paths] apply action_dir edit (input_len={})",
-            trimmed.len()
+            trimmed_raw.len()
         );
 
-        if trimmed.is_empty() {
+        if trimmed_raw.is_empty() {
             config.action_dir_override = None;
             notes.push("action_dir override cleared (reverted to default)".to_string());
         } else {
-            let expanded = expand_tilde(trimmed);
+            let cleaned = strip_surrounding_quotes(trimmed_raw);
+            let expanded = expand_tilde(cleaned);
             let candidate = PathBuf::from(&expanded);
 
             if !candidate.is_absolute() {
@@ -400,17 +401,17 @@ pub async fn apply_agent_paths_settings(
     }
 
     if let Some(raw) = update.files_dir {
-        let trimmed = strip_surrounding_quotes(&raw);
+        let trimmed_raw = raw.trim();
         log::debug!(
             "[config][agent_paths] apply files_dir edit (input_len={})",
-            trimmed.len()
+            trimmed_raw.len()
         );
         let previous = config.files_dir();
-        if trimmed.is_empty() {
+        if trimmed_raw.is_empty() {
             config.files_dir_override = None;
             notes.push("files_dir override cleared (reverted to default)".to_string());
         } else {
-            let candidate = validate_files_dir(trimmed, config).await?;
+            let candidate = validate_files_dir(trimmed_raw, config).await?;
             notes.push(format!("files_dir set to {}", candidate.display()));
             config.files_dir_override = Some(candidate);
         }

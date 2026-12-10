@@ -15,18 +15,6 @@ import { SettingsStatusLine, SettingsTextField } from '../controls';
  * the agent delivers are saved. Defaults to `~/OpenHuman/projects/Files`; the
  * core validates any other choice. A change applies to new files only.
  */
-function stripSurroundingQuotes(raw: string): string {
-  const trimmed = raw.trim();
-  if (
-    trimmed.length >= 2 &&
-    ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-      (trimmed.startsWith("'") && trimmed.endsWith("'")))
-  ) {
-    return trimmed.slice(1, -1).trim();
-  }
-  return trimmed;
-}
-
 const FilesFolderSection = () => {
   const { t } = useT();
   const [paths, setPaths] = useState<AgentPaths | null>(null);
@@ -84,7 +72,7 @@ const FilesFolderSection = () => {
     }
   };
 
-  const trimmed = stripSurroundingQuotes(input);
+  const trimmed = input.trim();
   const unchanged = paths !== null && trimmed === paths.files_dir;
 
   return (

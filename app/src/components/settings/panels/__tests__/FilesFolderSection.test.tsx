@@ -141,7 +141,7 @@ describe('FilesFolderSection', () => {
     expect(await screen.findByText('Couldn’t open the files folder.')).toBeInTheDocument();
   });
 
-  it('strips matching surrounding quotes before saving a pasted path (#8634)', async () => {
+  it('passes quoted pasted paths to core without double-stripping and displays the canonical path (#8634)', async () => {
     mockUpdate.mockResolvedValueOnce({
       result: paths({ files_dir: '/data/Quoted Folder', files_dir_source: 'override' }),
       logs: [],
@@ -153,7 +153,8 @@ describe('FilesFolderSection', () => {
     fireEvent.click(screen.getByTestId('files-folder-save'));
 
     await waitFor(() =>
-      expect(mockUpdate).toHaveBeenCalledWith({ files_dir: '/data/Quoted Folder' })
+      expect(mockUpdate).toHaveBeenCalledWith({ files_dir: '"/data/Quoted Folder"' })
     );
+    expect(input().value).toBe('/data/Quoted Folder');
   });
 });

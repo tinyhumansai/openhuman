@@ -95,6 +95,24 @@ async fn a_quoted_absolute_path_is_accepted_and_stored_unquoted() {
 }
 
 #[tokio::test]
+async fn empty_or_nested_quotes_are_rejected_without_clearing_override() {
+    let tmp = tempdir().unwrap();
+    let mut cfg = tmp_config(&tmp);
+    let existing = tmp.path().join("Existing");
+    cfg.files_dir_override = Some(existing.clone());
+
+    for invalid in ["\"\"", "''", "\"''\"", "'\"\"'"] {
+        let err = rejected(&mut cfg, invalid).await;
+        assert!(err.contains("absolute"), "{invalid}: {err}");
+        assert!(
+            crate::core::params::is_param_validation_error(&err),
+            "{invalid}: {err}"
+        );
+        assert_eq!(cfg.files_dir_override, Some(existing.clone()));
+    }
+}
+
+#[tokio::test]
 async fn a_file_is_rejected() {
     let tmp = tempdir().unwrap();
     let mut cfg = tmp_config(&tmp);
