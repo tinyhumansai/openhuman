@@ -125,7 +125,8 @@ fn doctor_fallback_config(root: &std::path::Path) -> RuntimeConfig {
 
 #[cfg(feature = "server")]
 fn prepare_cli_environment() {
-    // The preflight reads URLs before normal CLI dispatch loads `.env` itself.
+    // The preflight reads URLs before normal CLI dispatch loads
+    // `OPENHUMAN_DOTENV_PATH` itself.
     if let Err(error) = crate::core_host::core::cli::load_dotenv_for_cli() {
         log::warn!(
             "[rpc:host] cli: early dotenv load failed ({error}); a host setting supplied only \
