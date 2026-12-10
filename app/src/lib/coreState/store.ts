@@ -6,6 +6,7 @@ import type { ServiceStatus } from '../../utils/tauriCommands/service';
 export interface CoreOnboardingTasks {
   accessibilityPermissionGranted: boolean;
   enabledTools: string[];
+  disabledTools?: string[];
   connectedSources: string[];
   updatedAtMs?: number;
 }

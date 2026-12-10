@@ -297,10 +297,10 @@ const OAuthProviderButton = ({
         // Rust shell verifies AND the backend echoes back on the callback URL;
         // register it so `handleAuthDeepLink` accepts the rewritten callback and
         // rejects any unsolicited deep link.
-        registerAuthDeepLinkState(loopback.state);
+        registerAuthDeepLinkState(loopback.state, backendUrl);
       } else {
         // The backend echoes only `redirectUri`, so the nonce rides inside it.
-        const nonce = registerAuthDeepLinkState();
+        const nonce = registerAuthDeepLinkState(undefined, backendUrl);
         if (webDevRedirectUri) {
           log('[%s] web dev loopback redirect via /__dev-auth', provider.id);
           params.set('redirectUri', appendState(webDevRedirectUri, nonce));

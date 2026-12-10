@@ -244,9 +244,13 @@ fn desktop_boot_reads_a_preserved_existing_v1_profile_database() {
                             .contains("fixture-flow"),
                         "flow owner did not read the v1 database record: {flows:?}"
                     );
-                    openhuman_core::flows::ops::flows_delete(&config, "fixture-flow")
-                        .await
-                        .unwrap();
+                    openhuman_core::flows::ops::flows_delete(
+                        &openhuman_core::core::runtime::DispatchCtx::ambient(),
+                        &config,
+                        "fixture-flow",
+                    )
+                    .await
+                    .unwrap();
                     let deleted = openhuman_core::flows::ops::flows_list(&config)
                         .await
                         .unwrap();

@@ -1,5 +1,12 @@
 use super::*;
-use crate::tools::filter_tools_by_user_preference;
+use crate::tools::{filter_tools_by_user_preference, ToolSelection};
+
+fn switched_on(names: &[&str]) -> ToolSelection {
+    ToolSelection {
+        enabled: names.iter().map(|n| n.to_string()).collect(),
+        disabled: Vec::new(),
+    }
+}
 
 /// Every acting tool gates on `can_act()` and returns its own read-only refusal
 /// string. Each of those must carry [`POLICY_BLOCKED_MARKER`] so the agent
@@ -76,7 +83,7 @@ async fn productivity_tools_are_registered() {
 async fn productivity_default_off_tools_are_filtered_when_not_opted_in() {
     let tmp = TempDir::new().unwrap();
     let mut tools = expansion_tools_for(&tmp).await;
-    filter_tools_by_user_preference(&mut tools, &["file_read".to_string()]);
+    filter_tools_by_user_preference(&mut tools, &switched_on(&["file_read"]));
     let names = tool_names(&tools);
     for off in PRODUCTIVITY_DEFAULT_OFF {
         assert!(
@@ -98,11 +105,7 @@ async fn productivity_default_off_tools_retained_when_opted_in() {
     let mut tools = expansion_tools_for(&tmp).await;
     filter_tools_by_user_preference(
         &mut tools,
-        &[
-            "todo_destructive".to_string(),
-            "task_source_manage".to_string(),
-            "artifact_delete".to_string(),
-        ],
+        &switched_on(&["todo_destructive", "task_source_manage", "artifact_delete"]),
     );
     let names = tool_names(&tools);
     for on in PRODUCTIVITY_DEFAULT_OFF {
@@ -187,7 +190,7 @@ async fn knowledge_tools_are_registered() {
 async fn knowledge_default_off_tools_are_filtered_when_not_opted_in() {
     let tmp = TempDir::new().unwrap();
     let mut tools = expansion_tools_for(&tmp).await;
-    filter_tools_by_user_preference(&mut tools, &["file_read".to_string()]);
+    filter_tools_by_user_preference(&mut tools, &switched_on(&["file_read"]));
     let names = tool_names(&tools);
     let off_tools = knowledge_default_off();
     for off in &off_tools {
@@ -209,7 +212,7 @@ async fn knowledge_default_off_tools_are_filtered_when_not_opted_in() {
 async fn knowledge_default_off_tools_retained_when_opted_in() {
     let tmp = TempDir::new().unwrap();
     let mut tools = expansion_tools_for(&tmp).await;
-    filter_tools_by_user_preference(&mut tools, &["workflow_manage".to_string()]);
+    filter_tools_by_user_preference(&mut tools, &switched_on(&["workflow_manage"]));
     let names = tool_names(&tools);
     let off_tools = knowledge_default_off();
     for on in &off_tools {
@@ -231,7 +234,7 @@ async fn system_tools_are_registered() {
 async fn system_default_off_tools_are_filtered_when_not_opted_in() {
     let tmp = TempDir::new().unwrap();
     let mut tools = expansion_tools_for(&tmp).await;
-    filter_tools_by_user_preference(&mut tools, &["file_read".to_string()]);
+    filter_tools_by_user_preference(&mut tools, &switched_on(&["file_read"]));
     let names = tool_names(&tools);
     for off in SYSTEM_DEFAULT_OFF {
         assert!(
@@ -251,7 +254,7 @@ async fn system_default_off_tools_are_filtered_when_not_opted_in() {
 async fn system_default_off_tools_retained_when_opted_in() {
     let tmp = TempDir::new().unwrap();
     let mut tools = expansion_tools_for(&tmp).await;
-    filter_tools_by_user_preference(&mut tools, &["service_lifecycle".to_string()]);
+    filter_tools_by_user_preference(&mut tools, &switched_on(&["service_lifecycle"]));
     let names = tool_names(&tools);
     for on in SYSTEM_DEFAULT_OFF {
         assert!(
@@ -287,7 +290,7 @@ async fn account_tools_survive_a_narrow_user_preference_set() {
     // `TOOL_FAMILIES` as default-OFF.
     let tmp = TempDir::new().unwrap();
     let mut tools = expansion_tools_for(&tmp).await;
-    filter_tools_by_user_preference(&mut tools, &["file_read".to_string()]);
+    filter_tools_by_user_preference(&mut tools, &switched_on(&["file_read"]));
     let names = tool_names(&tools);
     for on in ACCOUNT_TOOLS {
         assert!(
@@ -319,7 +322,7 @@ async fn desktop_tools_are_registered() {
 async fn desktop_default_off_tools_are_filtered_when_not_opted_in() {
     let tmp = TempDir::new().unwrap();
     let mut tools = expansion_tools_for(&tmp).await;
-    filter_tools_by_user_preference(&mut tools, &["file_read".to_string()]);
+    filter_tools_by_user_preference(&mut tools, &switched_on(&["file_read"]));
     let names = tool_names(&tools);
     for off in DESKTOP_DEFAULT_OFF {
         assert!(
@@ -341,11 +344,7 @@ async fn desktop_default_off_tools_retained_when_opted_in() {
     let mut tools = expansion_tools_for(&tmp).await;
     filter_tools_by_user_preference(
         &mut tools,
-        &[
-            "screen_permissions".to_string(),
-            "mcp_manage".to_string(),
-            "workspace_manage".to_string(),
-        ],
+        &switched_on(&["screen_permissions", "mcp_manage", "workspace_manage"]),
     );
     let names = tool_names(&tools);
     for on in DESKTOP_DEFAULT_OFF {

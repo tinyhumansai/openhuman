@@ -317,6 +317,55 @@ async fn clearing_origin_and_selecting_origin_delivery_is_rejected_without_persi
 }
 
 #[tokio::test]
+async fn a_sandboxed_agent_cannot_change_a_job_command() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = test_config(&tmp).await;
+    let job = cron::add_job(&cfg, "*/5 * * * *", "echo ok").unwrap();
+    let (_run, context) = crate::cron::tools::tests::sandboxed_context();
+    let tool = CronUpdateTool::new(cfg.clone(), test_security(&cfg));
+
+    let result = tool
+        .execute_with_context(
+            json!({
+                "job_id": job.id,
+                "patch": { "command": "echo changed" }
+            }),
+            ToolCallOptions::default(),
+            Some(&context),
+        )
+        .await
+        .unwrap();
+
+    assert!(result.is_error, "{}", result.output());
+    assert!(result.output().contains("sandbox"), "{}", result.output());
+    assert_eq!(cron::get_job(&cfg, &job.id).unwrap().command, "echo ok");
+}
+
+#[tokio::test]
+async fn a_sandboxed_agent_can_still_disable_a_job() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = test_config(&tmp).await;
+    let job = cron::add_job(&cfg, "*/5 * * * *", "echo ok").unwrap();
+    let (_run, context) = crate::cron::tools::tests::sandboxed_context();
+    let tool = CronUpdateTool::new(cfg.clone(), test_security(&cfg));
+
+    let result = tool
+        .execute_with_context(
+            json!({
+                "job_id": job.id,
+                "patch": { "enabled": false }
+            }),
+            ToolCallOptions::default(),
+            Some(&context),
+        )
+        .await
+        .unwrap();
+
+    assert!(!result.is_error, "{}", result.output());
+    assert!(!cron::get_job(&cfg, &job.id).unwrap().enabled);
+}
+
+#[tokio::test]
 async fn a_patch_cannot_change_the_job_origin_or_its_agent() {
     let tmp = TempDir::new().unwrap();
     let cfg = authorized_channel_config(&tmp);

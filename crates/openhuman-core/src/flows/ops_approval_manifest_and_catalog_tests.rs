@@ -329,3 +329,117 @@ fn toolkit_for_contract_slug_accepts_real_action_slugs() {
     );
     assert_eq!(toolkit_for_contract_slug("nodashhere"), None);
 }
+
+#[tokio::test]
+async fn approval_manifest_names_the_reviewed_flow_version() {
+    let tmp = TempDir::new().unwrap();
+    let config = test_config(&tmp);
+    let flow = store::create_flow(
+        &config,
+        "versioned".to_string(),
+        structurally_valid_graph(trigger_only_graph()),
+        false,
+        false,
+    )
+    .unwrap()
+    .workflow;
+
+    let manifest = flows_approval_manifest(
+        &crate::core::runtime::DispatchCtx::ambient(),
+        &config,
+        Some(&flow.id),
+        None,
+    )
+    .await
+    .expect("manifest for a saved flow");
+
+    assert_eq!(manifest.value["version"], json!(flow.updated_at));
+}
+
+#[tokio::test]
+async fn preauthorizing_a_flow_edited_after_review_is_refused() {
+    use crate::core::runtime::{CoreContext, DispatchCtx, DomainSet};
+
+    let tmp = TempDir::new().unwrap();
+    let config = test_config(&tmp);
+    let reviewed = store::create_flow(
+        &config,
+        "reviewed".to_string(),
+        structurally_valid_graph(trigger_only_graph()),
+        false,
+        false,
+    )
+    .unwrap()
+    .workflow;
+    store::update_flow_graph(
+        &config,
+        &reviewed.id,
+        "edited".to_string(),
+        structurally_valid_graph(approval_gated_graph()),
+        true,
+        None,
+        false,
+        None,
+    )
+    .expect("edit after review");
+
+    let core = CoreContext::for_test_with_config(DomainSet::full(), config.clone());
+    let result = CoreContext::scope(
+        core.clone(),
+        crate::core::invoke::invoke_method(
+            DispatchCtx::new(core),
+            crate::core::invoke::default_state(),
+            "openhuman.approval_preauthorize_flow",
+            json!({
+                "flow_id": reviewed.id,
+                "tool_names": ["flows_http_request"],
+                "expected_version": reviewed.updated_at,
+            }),
+        ),
+    )
+    .await;
+
+    let error = result.expect_err("a grant reviewed against an older revision must be refused");
+    assert!(error.contains("version_conflict"), "{error}");
+}
+
+#[tokio::test]
+async fn enabling_at_a_stale_version_is_refused_and_leaves_the_flow_disabled() {
+    let tmp = TempDir::new().unwrap();
+    let config = test_config(&tmp);
+    let reviewed = store::create_flow(
+        &config,
+        "reviewed".to_string(),
+        structurally_valid_graph(trigger_only_graph()),
+        false,
+        false,
+    )
+    .unwrap()
+    .workflow;
+    assert!(!reviewed.enabled);
+    store::update_flow_graph(
+        &config,
+        &reviewed.id,
+        "edited".to_string(),
+        structurally_valid_graph(approval_gated_graph()),
+        true,
+        None,
+        false,
+        None,
+    )
+    .expect("edit after review");
+
+    let error =
+        flows_set_enabled_at_version(&config, &reviewed.id, true, Some(&reviewed.updated_at))
+            .await
+            .expect_err("a stale version must not enable the edited flow");
+    assert!(error.contains("version_conflict"), "{error}");
+    let stored = store::get_flow(&config, &reviewed.id).unwrap().unwrap();
+    assert!(!stored.enabled);
+
+    let enabled =
+        flows_set_enabled_at_version(&config, &reviewed.id, true, Some(&stored.updated_at))
+            .await
+            .expect("the current version enables");
+    assert!(enabled.value.enabled);
+}

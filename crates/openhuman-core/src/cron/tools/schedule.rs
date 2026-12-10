@@ -106,7 +106,7 @@ impl Tool for ScheduleTool {
             "create" | "add" | "once" => {
                 let origin =
                     crate::agent::tinyagents::host::run_context::turn_origin_for_tool(tool_context);
-                self.handle_create_like(action, &args, origin.as_ref())
+                self.handle_create_like(action, &args, origin.as_ref(), tool_context)
                     .await
             }
             "cancel" | "remove" => {
@@ -222,6 +222,7 @@ impl ScheduleTool {
         action: &str,
         args: &serde_json::Value,
         origin: Option<&crate::core::runtime::turn_origin::AgentTurnOrigin>,
+        tool_context: Option<&dyn tinytools::ToolRunContext>,
     ) -> Result<ToolResult> {
         let command = args
             .get("command")
@@ -365,6 +366,9 @@ impl ScheduleTool {
 
         // ── Shell job (command provided) ─────────────────────────────
         let command = command.unwrap();
+        if let Some(refusal) = super::refuse_shell_job_from_jail(tool_context) {
+            return Ok(refusal);
+        }
         if let Err(reason) = crate::cron::scheduler::shell_job::authorize_shell_command(
             &self.config,
             &self.security,

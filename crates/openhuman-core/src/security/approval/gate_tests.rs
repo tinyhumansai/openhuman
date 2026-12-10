@@ -222,6 +222,8 @@ async fn find_approval_decided(
 
 #[path = "gate_agent_tests.rs"]
 mod agent_tests;
+#[path = "gate_argument_fit_tests.rs"]
+mod argument_fit_tests;
 #[path = "gate_core_flow_tests.rs"]
 mod core_flow_tests;
 #[path = "gate_engine_tests.rs"]

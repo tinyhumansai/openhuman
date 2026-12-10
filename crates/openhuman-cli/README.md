@@ -42,9 +42,11 @@ and never into the shipped binary.
 1. `restore_default_sigpipe()` resets `SIGPIPE` to the default on unix, so
    piping output into `head` ends the process quietly instead of panicking
    on `EPIPE`.
-2. `embed::process::load_dotenv_for_cli()` loads `.env` (or
-   `OPENHUMAN_DOTENV_PATH`) before Sentry starts, so a DSN defined only there
-   is visible. Variables already in the environment win.
+2. `embed::process::load_dotenv_for_cli()` loads the file named by
+   `OPENHUMAN_DOTENV_PATH`, which must be an absolute path, before Sentry
+   starts, so a DSN defined only there is visible. Variables already in the
+   environment win, and no `.env` is looked up in the working directory
+   automatically.
 3. With the `crash-reporting` feature, Sentry starts with
    `embed::process::sentry::client_options`: the DSN from
    `OPENHUMAN_CORE_SENTRY_DSN`, then `OPENHUMAN_SENTRY_DSN`, at runtime and

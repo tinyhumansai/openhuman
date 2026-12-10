@@ -204,3 +204,135 @@ async fn channel_service_created_during_logout_waits_for_sign_in() {
     controller.invalidate();
     service.abort();
 }
+
+#[tokio::test]
+async fn restart_reloads_a_running_service_with_a_fresh_generation() {
+    let controller = ChannelSessionController::new();
+    let (started_tx, mut started_rx) = tokio::sync::mpsc::unbounded_channel();
+    let service = spawn_channel_service_with(
+        &DispatchCtx::unbound(),
+        controller.clone(),
+        move |session| {
+            let started_tx = started_tx.clone();
+            async move {
+                let _ = started_tx.send(session.clone());
+                session.cancelled().await;
+                Ok(())
+            }
+        },
+    );
+    let first = started_rx.recv().await.expect("initial channel generation");
+
+    controller.restart();
+
+    let second = tokio::time::timeout(std::time::Duration::from_secs(1), started_rx.recv())
+        .await
+        .expect("restart starts a new generation")
+        .expect("restarted channel generation");
+    assert!(first.is_cancelled());
+    assert!(!second.is_cancelled());
+    controller.invalidate();
+    service.abort();
+}
+
+#[tokio::test]
+async fn restart_after_logout_does_not_start_listeners() {
+    let controller = ChannelSessionController::new();
+    controller.invalidate();
+    let (started_tx, mut started_rx) = tokio::sync::mpsc::unbounded_channel();
+    let service = spawn_channel_service_with(
+        &DispatchCtx::unbound(),
+        controller.clone(),
+        move |session| {
+            let started_tx = started_tx.clone();
+            async move {
+                let _ = started_tx.send(session.clone());
+                session.cancelled().await;
+                Ok(())
+            }
+        },
+    );
+
+    controller.restart();
+
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(50), started_rx.recv())
+            .await
+            .is_err()
+    );
+    service.abort();
+}
+
+#[tokio::test]
+async fn a_restart_is_acknowledged_once_the_replacement_generation_runs() {
+    let controller = ChannelSessionController::new();
+    let (started_tx, mut started_rx) = tokio::sync::mpsc::unbounded_channel();
+    let service = spawn_channel_service_with(
+        &DispatchCtx::unbound(),
+        controller.clone(),
+        move |session| {
+            let started_tx = started_tx.clone();
+            async move {
+                let _ = started_tx.send(());
+                session.cancelled().await;
+                Ok(())
+            }
+        },
+    );
+    started_rx.recv().await.expect("initial generation");
+
+    assert!(
+        controller
+            .restart_acknowledged(std::time::Duration::from_secs(1))
+            .await
+    );
+    started_rx.recv().await.expect("replacement generation");
+    service.abort();
+}
+
+#[tokio::test]
+async fn a_restart_whose_old_generation_fails_to_close_is_not_acknowledged() {
+    let controller = ChannelSessionController::new();
+    let (started_tx, mut started_rx) = tokio::sync::mpsc::unbounded_channel();
+    let service = spawn_channel_service_with(
+        &DispatchCtx::unbound(),
+        controller.clone(),
+        move |session| {
+            let started_tx = started_tx.clone();
+            async move {
+                let _ = started_tx.send(());
+                session.cancelled().await;
+                Err(anyhow::anyhow!("close was not acknowledged"))
+            }
+        },
+    );
+    started_rx.recv().await.expect("initial generation");
+
+    assert!(
+        !controller
+            .restart_acknowledged(std::time::Duration::from_secs(1))
+            .await
+    );
+    assert!(
+        !controller
+            .restart_acknowledged(std::time::Duration::from_secs(1))
+            .await,
+        "a stopped service stays reported as stopped"
+    );
+    assert!(
+        started_rx.try_recv().is_err(),
+        "no replacement may start against a generation that never closed"
+    );
+    service.abort();
+}
+
+#[tokio::test]
+async fn a_restart_with_no_running_service_has_nothing_to_wait_for() {
+    let controller = ChannelSessionController::new();
+
+    assert!(
+        controller
+            .restart_acknowledged(std::time::Duration::from_secs(1))
+            .await
+    );
+}

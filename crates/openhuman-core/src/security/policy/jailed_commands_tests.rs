@@ -170,3 +170,56 @@ async fn scheduled_commands_keep_the_floor() {
         Err(Refusal::Protected)
     );
 }
+
+#[test]
+fn neutral_text_leaves_a_heredoc_command_as_written() {
+    for command in [
+        "cat <<./EOF\nnote $(touch marker)\n./EOF\ncat /etc/os-release",
+        "cat <<EOF > ../notes.txt\nhello\nEOF",
+        "wc -c <<< ../notes.txt",
+        "cat <\\\n<EOF > ../notes.txt\nhello\nEOF",
+    ] {
+        assert_eq!(neutral_command_text(command), command);
+    }
+}
+
+#[cfg(feature = "security-module")]
+#[tokio::test]
+async fn a_jailed_heredoc_command_naming_a_protected_path_keeps_the_floor() {
+    for autonomy in [
+        AutonomyLevel::ReadOnly,
+        AutonomyLevel::Supervised,
+        AutonomyLevel::Full,
+    ] {
+        for command in [
+            "cat <<./EOF\nnote $(touch marker)\n./EOF\ncat /etc/os-release",
+            "cat <<EOF > ../notes.txt\nhello\nEOF",
+            "wc -c <<< ../notes.txt",
+            "cat <\\\n<EOF > ../notes.txt\nhello\nEOF",
+        ] {
+            let (policy, gateway) = floor_policy(autonomy);
+            assert_eq!(
+                policy.check_jailed_command(harness(command)).await,
+                Err(Refusal::Protected),
+                "{autonomy:?}: {command}"
+            );
+            let queries = gateway.queries.lock().unwrap();
+            assert!(
+                queries.iter().all(|(asked, _, _)| asked == command),
+                "{autonomy:?}: only the command that runs is classified"
+            );
+        }
+    }
+}
+
+#[cfg(feature = "security-module")]
+#[tokio::test]
+async fn a_jailed_heredoc_command_without_a_protected_path_is_answered_as_before() {
+    let (policy, _) = floor_policy(AutonomyLevel::Supervised);
+    let answer = policy
+        .check_jailed_command(harness("cat <<EOF\nhello\nEOF"))
+        .await
+        .expect("a plain heredoc is a read");
+    assert!(!answer.floor_waived);
+    assert_eq!(answer.verdict.gate, GateDecision::Allow);
+}
