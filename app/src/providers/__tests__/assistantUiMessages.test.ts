@@ -1042,3 +1042,71 @@ it('simulates repeated next turns without changing settled part order or identit
     previous = settled;
   }
 });
+
+it('dedupes duplicate sub-agent timeline rows sharing parentCallId and duplicate nested child toolCallIds (#8636)', () => {
+  const answer = msg({
+    id: 'answer-subagent',
+    sender: 'agent',
+    content: 'Done.',
+    extraMetadata: { requestId: 'req-sub' },
+  });
+  const parentCallId = 'call_00_spawn_1';
+  const content = buildRuntimeMessages([answer], null, {
+    turnTimelines: {
+      'req-sub': [
+        tool({ id: parentCallId, name: 'spawn_subagent', seq: 0, status: 'success' }),
+        tool({
+          id: 'subagent-stale-1',
+          name: 'subagent:researcher',
+          seq: 1,
+          status: 'running',
+          detail: 'stale attempt',
+          subagent: {
+            taskId: 'task-1',
+            agentId: 'researcher',
+            parentCallId,
+            status: 'running',
+            toolCalls: [],
+          },
+        }),
+        tool({
+          id: 'subagent-latest-2',
+          name: 'subagent:researcher',
+          seq: 2,
+          status: 'success',
+          detail: 'latest attempt',
+          subagent: {
+            taskId: 'task-2',
+            agentId: 'researcher',
+            parentCallId,
+            status: 'completed',
+            toolCalls: [
+              { callId: 'child-1', toolName: 'search', status: 'running', args: { q: 'a' } },
+              {
+                callId: 'child-1',
+                toolName: 'search',
+                status: 'success',
+                args: { q: 'a' },
+                result: { ok: true },
+              },
+            ],
+          },
+        }),
+      ],
+    },
+    turnTranscripts: {
+      'req-sub': [{ kind: 'toolCall', round: 1, seq: 0, callId: parentCallId }],
+    },
+  })[0]?.content;
+
+  expect(Array.isArray(content)).toBe(true);
+  const toolParts = (content as Array<{ type: string; toolCallId?: string; messages?: Array<{ content: Array<{ type: string; toolCallId?: string }> }> }>).filter(
+    part => part.type === 'tool-call'
+  );
+  expect(toolParts.map(part => part.toolCallId)).toEqual([parentCallId]);
+  const nestedAssistant = toolParts[0]?.messages?.find(m => m.content.some(p => p.type === 'tool-call'));
+  const nestedToolIds = nestedAssistant?.content
+    .filter(part => part.type === 'tool-call')
+    .map(part => part.toolCallId);
+  expect(nestedToolIds).toEqual(['child-1']);
+});

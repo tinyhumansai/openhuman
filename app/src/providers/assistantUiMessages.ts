@@ -191,6 +191,11 @@ function toolArtifact(entry: ToolTimelineEntry): OpenHumanToolArtifact | undefin
  * `parentCallId` (older history) pass through unchanged — those still rely on
  * the reducer-side heuristic collapse.
  */
+function emittedToolCallId(entry: ToolTimelineEntry): string {
+  const isSubagent = entry.name.startsWith('subagent:') || entry.subagent !== undefined;
+  return isSubagent ? (entry.subagent?.parentCallId ?? entry.id) : entry.id;
+}
+
 function resolveSubagentTimeline(
   timeline: readonly ToolTimelineEntry[]
 ): readonly ToolTimelineEntry[] {
@@ -199,9 +204,18 @@ function resolveSubagentTimeline(
     if (entry.subagent?.parentCallId) byParentCallId.set(entry.subagent.parentCallId, entry);
   }
   if (byParentCallId.size === 0) return timeline;
-  const substituted = new Set(byParentCallId.values());
+  const spawnRowIds = new Set(
+    timeline.filter(entry => !entry.subagent?.parentCallId).map(entry => entry.id)
+  );
   return timeline
-    .filter(entry => !substituted.has(entry))
+    .filter(entry => {
+      const parentCallId = entry.subagent?.parentCallId;
+      if (!parentCallId) return true;
+      // Drop every sub-agent row whose parent spawn row will be substituted.
+      if (spawnRowIds.has(parentCallId)) return false;
+      // When no spawn row exists, keep only the newest sub-agent row per parentCallId.
+      return byParentCallId.get(parentCallId) === entry;
+    })
     .map(entry => {
       const subagentEntry = byParentCallId.get(entry.id);
       if (!subagentEntry) return entry;
@@ -267,6 +281,7 @@ export function subagentMessages(activity: SubagentActivity): readonly AuiThread
     likes.push({ role: 'user', content: [{ type: 'text', text: activity.prompt }] });
   }
   const parts: ThreadAssistantMessagePart[] = [];
+  const childToolIndexById = new Map<string, number>();
   for (const item of subagentTranscriptItems(activity)) {
     if (item.kind === 'thinking') {
       if (item.text.trim().length > 0) parts.push(reasoningPart(item.text, undefined, undefined));
@@ -276,7 +291,14 @@ export function subagentMessages(activity: SubagentActivity): readonly AuiThread
       if (item.text.trim().length > 0) parts.push({ type: 'text', text: item.text });
       continue;
     }
-    parts.push(subagentChildToolPart(item));
+    const part = subagentChildToolPart(item);
+    const existingIndex = childToolIndexById.get(part.toolCallId);
+    if (existingIndex !== undefined) {
+      parts[existingIndex] = part;
+    } else {
+      childToolIndexById.set(part.toolCallId, parts.length);
+      parts.push(part);
+    }
   }
   if (parts.length > 0) {
     const running = isActiveTimelineStatus(activity.status);
@@ -315,7 +337,7 @@ function toolPart(entry: ToolTimelineEntry): ThreadAssistantMessagePart {
   // it here (rather than this row's synthetic id) is what lets the part
   // render as ONE task card on the exact call the model made, instead of two
   // separate rows.
-  const toolCallId = isSubagent ? (entry.subagent?.parentCallId ?? entry.id) : entry.id;
+  const toolCallId = emittedToolCallId(entry);
   const nestedMessages = isSubagent && entry.subagent ? subagentMessages(entry.subagent) : [];
 
   return {
@@ -521,8 +543,9 @@ function assistantParts(
   const timelineById = new Map(resolvedTimeline.map(entry => [entry.id, entry]));
   const emittedToolIds = new Set<string>();
   const claim = (entry: ToolTimelineEntry): boolean => {
-    if (emittedToolIds.has(entry.id)) return false;
-    emittedToolIds.add(entry.id);
+    const toolCallId = emittedToolCallId(entry);
+    if (emittedToolIds.has(toolCallId)) return false;
+    emittedToolIds.add(toolCallId);
     return true;
   };
 
