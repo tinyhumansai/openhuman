@@ -92,7 +92,7 @@ impl From<&str> for ThreadsError {
 
 impl From<ThreadsError> for String {
     /// Conversion at the controller-handler boundary: structured variants
-    /// (currently `NotFound`) emit a [`StructuredRpcError`] envelope encoded
+    /// (`NotFound`, `Started`) emit a [`StructuredRpcError`] envelope encoded
     /// as a sentinel-prefixed string; plain variants degrade to `Display`.
     ///
     /// This is the ONLY place where `ThreadNotFound` becomes a wire-shaped
