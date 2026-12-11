@@ -742,7 +742,3 @@ impl ApprovalEngine for StubEngine {
             .collect())
     }
 }
-
-#[path = "engine_stub_recording.rs"]
-mod recording;
-pub(crate) use recording::Recording;
