@@ -83,6 +83,8 @@ mod runtime_adapter_tests;
 mod runtime_adapter_trace_tests;
 #[cfg(test)]
 mod runtime_adapter_usage_tests;
+#[cfg(test)]
+mod threadless_session_tests;
 #[cfg(all(test, feature = "legacy-import"))]
 mod transcript_compat_tests;
 #[cfg(all(test, feature = "legacy-import"))]
