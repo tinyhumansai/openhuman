@@ -75,8 +75,10 @@ async fn local_only_refuses_a_learn_and_queues_nothing_to_send_later() {
 
 #[tokio::test]
 async fn writes_queued_before_local_only_are_not_sent_while_it_is_on() {
-    // The mode comes from each config below; another test may hold local-only
-    // in the live policy meanwhile.
+    // The mode comes from each config below. `enqueue` runs on its own thread,
+    // which the per-thread scope does not reach, so hold the lock the tests
+    // that set the process-wide privacy mode take.
+    let _env = crate::config::TEST_ENV_LOCK.lock().await;
     let _privacy =
         crate::security::live_policy::test_privacy_scope(crate::config::PrivacyMode::Standard);
     let tmp = tempfile::tempdir().unwrap();
