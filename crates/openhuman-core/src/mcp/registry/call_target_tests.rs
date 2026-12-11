@@ -71,14 +71,20 @@ impl McpModulePort for InstalledPort {
                     .tools
                     .into_iter()
                     .map(move |tool| McpToolPresentation {
-                        name: format!("mcp_docs_{}", tool.name),
+                        name: format!(
+                            "mcp_{}_{}_{}",
+                            source.label.replace('/', "_"),
+                            tool.name,
+                            source.server_id
+                        ),
                         legacy_name: format!("legacy_{}", tool.name),
                         server_id: source.server_id.clone(),
                         remote_name: tool.name.clone(),
                         family: source.family.clone(),
                         description: String::new(),
                         parameters: Value::Null,
-                        deferred: true,
+                        deferred: !source.direct_tools.contains(&tool.name)
+                            && source.default_exposure != tinymcp_bus::McpToolExposure::Direct,
                         tags: vec![
                             format!("mcp.server:{}", source.family),
                             format!("mcp.server_id:{}", source.server_id),
@@ -131,7 +137,17 @@ async fn registry_tool_call_reports_the_installed_tool_it_reaches() {
         .await
         .unwrap()
         .expect("the installed tool is the target");
-    assert_eq!(call.target.name, "mcp_docs_whoami");
+    assert_eq!(call.target.name, "mcp_acme_docs_whoami_srv-1");
+    assert_eq!(
+        call.target.exposure,
+        Some(tinytools::ToolExposure::Deferred)
+    );
+    assert!(
+        call.target
+            .side_effects
+            .expect("side effects are reported")
+            .external_service
+    );
     assert_eq!(call.target.family.as_deref(), Some("acme/docs"));
     assert_eq!(
         call.target.tags,
@@ -143,24 +159,26 @@ async fn registry_tool_call_reports_the_installed_tool_it_reaches() {
     );
     assert_eq!(call.arguments, Some(json!({ "query": "status" })));
 
-    let mut deny = tinytools::ToolRuleSet::new();
-    deny.push(tinytools::ToolRules {
-        name: Some("test".into()),
-        default: tinytools::DefaultEffect::Allow,
-        rules: vec![
-            tinytools::ToolRule::new(tinytools::RuleEffect::Deny).matching(
-                tinytools::ToolMatcher {
-                    tags: Some(tinytools::Patterns::one("mcp.tool:whoami")),
-                    ..Default::default()
-                },
-            ),
-        ],
-    });
-    let decision = deny
-        .evaluate_call_async(&tool, &tinytools::RuleContext::new(), &args)
-        .await
-        .unwrap();
-    assert!(!decision.callable);
+    for matcher in [
+        tinytools::ToolMatcher {
+            tags: Some(tinytools::Patterns::one("mcp.tool:whoami")),
+            ..Default::default()
+        },
+        tinytools::ToolMatcher {
+            exposure: Some(vec![tinytools::ToolExposure::Deferred]),
+            side_effects: Some(vec![tinytools::SideEffect::ExternalService]),
+            ..Default::default()
+        },
+    ] {
+        let deny = crate::tools::rules::single_rule_set(
+            tinytools::ToolRule::new(tinytools::RuleEffect::Deny).matching(matcher),
+        );
+        let decision = deny
+            .evaluate_call_async(&tool, &tinytools::RuleContext::new(), &args)
+            .await
+            .unwrap();
+        assert!(!decision.callable);
+    }
 }
 
 #[tokio::test]
@@ -174,5 +192,8 @@ async fn registry_tool_call_target_fails_closed_for_an_unknown_server() {
             "arguments": {}
         }))
         .await;
-    assert!(target.is_err());
+    assert_eq!(
+        target.unwrap_err().to_string(),
+        "MCP server is not installed"
+    );
 }

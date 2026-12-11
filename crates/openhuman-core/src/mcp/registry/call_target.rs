@@ -1,12 +1,11 @@
-//! The installed tool an `mcp_registry_tool_call` reaches, described as its
-//! per-tool adapter is so tool rules written for it apply through the
-//! dispatcher.
+//! The installed tool an `mcp_registry_tool_call` reaches, as a rule target.
 
 use serde_json::Value;
-use tinytools::{IndirectCall, PermissionLevel, ToolCategory, ToolSubject};
+use tinytools::{IndirectCall, ToolExposure, ToolSideEffects};
 
 use crate::config::Config;
 use crate::mcp::module_client::McpConfiguredClient;
+use crate::mcp::rule_target::{prepare_one_tool, presentation_subject};
 
 pub(super) async fn installed_tool_target(
     config: &Config,
@@ -21,41 +20,33 @@ pub(super) async fn installed_tool_target(
         .ok_or_else(|| anyhow::anyhow!("MCP server is not installed"))?;
     let client = McpConfiguredClient::for_config(config)
         .map_err(|_| anyhow::anyhow!("MCP module is unavailable"))?;
-    let presentation = client
-        .prepare_agent_tools(tinymcp_bus::PrepareAgentToolsRequest {
-            sources: vec![tinymcp_bus::McpToolSourceSpec {
-                server_id: server.server_id.clone(),
-                label: server.qualified_name.clone(),
-                family: server.qualified_name,
-                display_name: server.display_name,
-                tools: vec![tinymcp_bus::McpTool::new(tool_name)],
-                default_exposure: tinymcp_bus::McpToolExposure::Deferred,
-                direct_tools: Vec::new(),
-            }],
-        })
-        .await
-        .map_err(|_| anyhow::anyhow!("MCP target preparation failed"))?
-        .into_iter()
-        .find(|presentation| {
-            presentation.server_id == server_id && presentation.remote_name == tool_name
-        })
-        .ok_or_else(|| anyhow::anyhow!("MCP target could not be prepared"))?;
-    let mut target = ToolSubject::named(presentation.name)
-        .with_family(presentation.family)
-        .with_permission(PermissionLevel::Execute);
-    for tag in presentation.tags {
-        target = target.with_tag(tag);
-    }
-    target.category = Some(ToolCategory::Workflow);
+    let presentation = prepare_one_tool(
+        &client,
+        tinymcp_bus::McpToolSourceSpec {
+            server_id: server.server_id,
+            label: server.qualified_name.clone(),
+            family: server.qualified_name,
+            display_name: server.display_name,
+            tools: vec![tinymcp_bus::McpTool::new(tool_name)],
+            default_exposure: tinymcp_bus::McpToolExposure::Deferred,
+            direct_tools: Vec::new(),
+        },
+    )
+    .await?;
+    let mut target = presentation_subject(&presentation);
+    target.exposure = Some(if presentation.deferred {
+        ToolExposure::Deferred
+    } else {
+        ToolExposure::Direct
+    });
+    target.side_effects = Some(ToolSideEffects {
+        external_service: true,
+        ..ToolSideEffects::default()
+    });
     let arguments = client
         .normalize_tool_arguments(arguments)
         .await
         .map_err(|_| anyhow::anyhow!("invalid tool arguments"))?;
-    tracing::debug!(
-        server_id,
-        tool_name,
-        "[mcp] registry tool call target resolved"
-    );
     Ok(Some(
         IndirectCall::new(target).with_arguments(Value::Object(arguments)),
     ))
