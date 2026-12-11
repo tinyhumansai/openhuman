@@ -677,7 +677,6 @@ async fn apply_local_ai_settings_omlx_keeps_provider_and_v1_suffix() {
 
 #[tokio::test]
 async fn apply_analytics_settings_updates_enabled() {
-    // Saving publishes the process-wide analytics consent.
     let _guard = crate::config::TEST_ENV_LOCK.lock().await;
     let tmp = tempdir().unwrap();
     let mut cfg = tmp_config(&tmp);
