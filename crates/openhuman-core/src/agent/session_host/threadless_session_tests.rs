@@ -76,6 +76,11 @@ fn sessions_on_one_thread_share_their_parent_identity() {
     assert_eq!(first.event_session_id(), second.event_session_id());
     assert_ne!(first.event_session_id(), other.event_session_id());
 
+    first.set_thread_id(None::<&str>);
+    second.set_thread_id(None::<&str>);
+    assert!(first.event_session_id().starts_with("standalone-"));
+    assert_ne!(first.event_session_id(), second.event_session_id());
+
     let mut explicit = host(root.path(), &locator, &model);
     explicit.set_event_context("web:session-1", "web");
     explicit.set_thread_id(Some("thread-a"));

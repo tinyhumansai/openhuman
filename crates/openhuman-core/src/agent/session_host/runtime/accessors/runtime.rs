@@ -107,10 +107,14 @@ impl OpenHumanSessionHost {
         self.thread_id = thread_id;
         // Without an event context, calls on one thread share one parent
         // identity, so they find that thread's reusable sub-agent workers;
-        // a session with no thread keeps its own generated id.
+        // a session with no thread keeps (or gets back) its own generated id.
         if self.event_session_generated && self.runtime_session.is_none() {
-            if let Some(thread_id) = &self.thread_id {
-                self.event_session_id = format!("thread-{thread_id}");
+            match &self.thread_id {
+                Some(thread_id) => self.event_session_id = format!("thread-{thread_id}"),
+                None if self.event_session_id.starts_with("thread-") => {
+                    self.event_session_id = format!("standalone-{}", uuid::Uuid::new_v4());
+                }
+                None => {}
             }
         }
         self.session = match (&self.thread_id, self.session_parent_prefix.is_some()) {
