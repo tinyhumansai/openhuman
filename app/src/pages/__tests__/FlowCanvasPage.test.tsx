@@ -1221,6 +1221,50 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
     );
   });
 
+  it('tracks the last saved approval policy so a later proposal back to the loaded value shows as a change', async () => {
+    getFlow.mockResolvedValue(makeFlow({ require_approval: false }));
+    updateFlow.mockResolvedValue(makeFlow({ require_approval: true }));
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+    expect(copilotPanelProps.current?.flowRequireApproval).toBe(false);
+
+    await acceptProposal(makeProposal({ requireApproval: true }));
+
+    await waitFor(() => expect(copilotPanelProps.current?.flowRequireApproval).toBe(true));
+  });
+
+  it('tracks the approval policy the core saved, not the one the proposal asked for', async () => {
+    getFlow.mockResolvedValue(makeFlow({ require_approval: true }));
+    // The core keeps approval on for a flow with an outbound step.
+    updateFlow.mockResolvedValue(makeFlow({ require_approval: true }));
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+
+    await acceptProposal(makeProposal({ requireApproval: false }));
+
+    await waitFor(() =>
+      expect(updateFlow).toHaveBeenCalledWith(
+        'test-id',
+        expect.objectContaining({ requireApproval: false })
+      )
+    );
+    await waitFor(() => expect(copilotPanelProps.current?.flowRequireApproval).toBe(true));
+  });
+
+  it('tells the copilot panel whether Accept will adopt the proposed name', async () => {
+    getFlow.mockResolvedValue(makeFlow({ name: 'My flow' }));
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+    expect(copilotPanelProps.current?.proposalAdoptsName).toBe(false);
+  });
+
+  it('tells the copilot panel Accept will adopt the proposed name for a placeholder title', async () => {
+    getFlow.mockResolvedValue(makeFlow({ name: 'New workflow' }));
+    renderEditor();
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+    expect(copilotPanelProps.current?.proposalAdoptsName).toBe(true);
+  });
+
   // Regression test for the review finding (F1, HIGH): `handleAcceptProposal`
   // used to swallow a failed accept-triggered save (log + no rethrow), so
   // `onAccept` always resolved — the copilot panel's `clearProposal()` always
@@ -1448,6 +1492,52 @@ describe('FlowCanvasPage copilot proposal name adoption', () => {
       expect(caughtErr).toBeInstanceOf(Error);
       expect((caughtErr as Error).message).toBe('enable rpc failed');
     });
+  });
+});
+
+describe('FlowCanvasPage copilot proposal review overlay', () => {
+  beforeEach(() => {
+    copilotPanelProps.current = null;
+    getFlow.mockReset();
+    validateFlow.mockReset();
+    listFlowConnections.mockReset();
+    validateFlow.mockResolvedValue({ valid: true, errors: [], warnings: [] });
+    listFlowConnections.mockResolvedValue([]);
+  });
+
+  it('marks a step the proposal rewrites under the same id', async () => {
+    const proposal = makeProposal();
+    const proposed = proposal.graph as WorkflowGraph;
+    const saved: WorkflowGraph = {
+      ...proposed,
+      nodes: proposed.nodes.map(n =>
+        n.id === 'a' ? { ...n, config: { prompt: 'Summarise the inbox' } } : n
+      ),
+    };
+    getFlow.mockResolvedValue(makeFlow({ graph: saved, require_approval: true }));
+    const { container } = render(
+      <MemoryRouter initialEntries={['/flows/test-id']}>
+        <SidebarSlotProvider>
+          <SidebarSlotOutlet />
+          <Routes>
+            <Route path="/flows/:id" element={<FlowCanvasPage />} />
+          </Routes>
+        </SidebarSlotProvider>
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(screen.getByTestId('flow-canvas')).toBeInTheDocument());
+    await waitFor(() => expect(copilotPanelProps.current).not.toBeNull());
+    expect(container.querySelector('.flow-node-changed')).toBeNull();
+
+    act(() => {
+      (copilotPanelProps.current?.onProposal as (p: WorkflowProposal) => void)(proposal);
+    });
+
+    await waitFor(() =>
+      expect(container.querySelector('.react-flow__node.flow-node-changed')).not.toBeNull()
+    );
+    expect(container.querySelectorAll('.flow-node-changed')).toHaveLength(1);
+    expect(container.querySelector('.flow-node-added')).toBeNull();
   });
 });
 
