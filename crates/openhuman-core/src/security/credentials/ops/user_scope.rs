@@ -52,7 +52,10 @@ mod tests;
 /// anonymous pre-login conversation store is purged so a fresh account never
 /// inherits demo or scratch threads from the pre-login bucket (#1157).
 /// Returns human-readable log lines for the RPC outcome.
-pub(super) fn activate_user_scope(ctx: &DispatchCtx, user_id: &str) -> Result<Vec<String>, String> {
+pub(super) async fn activate_user_scope(
+    ctx: &DispatchCtx,
+    user_id: &str,
+) -> Result<Vec<String>, String> {
     let mut logs = Vec::new();
     if !operator_user_activation_allowed() {
         log::debug!("{LOG_PREFIX} embedder host; skipping global user activation for {user_id}");
@@ -70,9 +73,7 @@ pub(super) fn activate_user_scope(ctx: &DispatchCtx, user_id: &str) -> Result<Ve
     tracing::info!(user_id = %user_id, user_dir = %user_dir.display(), "{LOG_PREFIX} user-scoped directory activated");
 
     if previous_active.is_none() {
-        logs.extend(crate::config::user_scope::purge_pre_login_threads(
-            ctx, &root_dir,
-        ));
+        logs.extend(crate::config::user_scope::purge_pre_login_threads(ctx, &root_dir).await);
     }
     Ok(logs)
 }

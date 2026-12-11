@@ -161,7 +161,7 @@ fn complete(
     ctx: &crate::core::runtime::DispatchCtx,
     activation: &UserScopeActivation,
 ) -> Vec<String> {
-    complete_user_scope_activation(ctx, activation)
+    runtime().block_on(complete_user_scope_activation(ctx, activation))
 }
 
 fn test_thread(id: &str) -> crate::threads::store::CreateConversationThread {

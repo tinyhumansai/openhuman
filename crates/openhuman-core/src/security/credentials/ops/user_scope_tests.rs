@@ -54,7 +54,12 @@ fn first_user_activation_queues_prelogin_purge_in_the_removed_workspace() {
         vec!["prelogin-channel-thread"]
     );
 
-    activate_user_scope(&ctx, "new-user").unwrap();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(activate_user_scope(&ctx, "new-user"))
+        .unwrap();
 
     assert!(list_threads(&ctx, prelogin_workspace.clone())
         .unwrap()
@@ -98,7 +103,12 @@ fn first_user_activation_clears_the_prelogin_store_and_keeps_the_installed_backe
     );
     ensure_thread(&ctx, active_workspace.clone(), thread("account-thread")).unwrap();
 
-    activate_user_scope(&ctx, "new-user").unwrap();
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(activate_user_scope(&ctx, "new-user"))
+        .unwrap();
 
     assert_eq!(
         list_threads(&ctx, active_workspace)

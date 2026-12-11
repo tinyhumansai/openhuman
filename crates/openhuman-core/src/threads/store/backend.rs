@@ -176,6 +176,18 @@ pub(crate) fn begin_thread_purge(workspace_dir: &Path) -> ThreadPurgeGuard {
 const DOMAIN: &str = "threads::store";
 const LOG_PREFIX: &str = "[conversations]";
 
+/// The scope pre-login conversations use on a backend they share with
+/// accounts.
+const PRE_LOGIN_MODULE: &str = "conversations-pre-login";
+
+/// Whether `workspace_dir`'s conversations are on an installed backend other
+/// than the workspace's own default database.
+pub(crate) fn on_shared_backend(workspace_dir: &Path) -> bool {
+    storage::installed().is_some()
+        && storage::installed_url().as_deref()
+            != Some(storage::config::default_url(workspace_dir).as_str())
+}
+
 /// The storage scope conversations live under: the calling tenant's profile,
 /// else `local`; refused in SaaS mode with no profile.
 fn conversation_scope(ctx: &DispatchCtx) -> Result<Scope, String> {
@@ -310,13 +322,22 @@ impl ConversationStore {
     }
 
     pub(super) fn conversation_scope(&self) -> Result<Scope, String> {
-        conversation_scope(&self.ctx)
+        let scope = conversation_scope(&self.ctx)?;
+        if scope.is_local()
+            && self.pinned_backend.is_none()
+            && on_shared_backend(&self.workspace_dir)
+            && crate::config::user_scope::is_pre_login_workspace(&self.workspace_dir)
+        {
+            log::trace!("{LOG_PREFIX} pre-login conversations on a shared backend");
+            return storage::scope_for_module(None, PRE_LOGIN_MODULE).map_err(|e| e.to_string());
+        }
+        Ok(scope)
     }
 
     /// The driver store for this call, its schema declared once per backend
     /// and scope, and the legacy JSONL conversations imported once.
     fn open(&self) -> Result<DriverConversationStore, String> {
-        let scope = conversation_scope(&self.ctx)?;
+        let scope = self.conversation_scope()?;
         let backend = self.backend()?;
         let scoped = backend
             .for_scope(&scope)

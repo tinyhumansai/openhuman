@@ -105,7 +105,7 @@ pub(crate) fn activate_user_scope(
 /// activation (no previous `active_user.toml`) the anonymous pre-login
 /// conversation store is purged so a fresh account never inherits demo or
 /// scratch threads from the pre-login bucket (#1157).
-pub(crate) fn complete_user_scope_activation(
+pub(crate) async fn complete_user_scope_activation(
     ctx: &DispatchCtx,
     activation: &UserScopeActivation,
 ) -> Vec<String> {
@@ -115,31 +115,89 @@ pub(crate) fn complete_user_scope_activation(
     if activation.previous_active.is_some() {
         return Vec::new();
     }
-    purge_pre_login_threads(ctx, root_dir)
+    purge_pre_login_threads(ctx, root_dir).await
 }
 
-/// Purge the anonymous pre-login conversation store under `root_dir`, when
-/// one exists on disk. Returns log lines for the RPC outcome.
-pub(crate) fn purge_pre_login_threads(
+/// The pre-login profile's layout under `root_dir`, detected without creating
+/// anything.
+fn pre_login_layout(root_dir: &std::path::Path) -> crate::config::schema::ProfileLayout {
+    let pre_dir = pre_login_user_dir(root_dir);
+    crate::config::schema::ProfileLayout::with_version(
+        pre_dir.clone(),
+        crate::config::schema::profile_layout::LayoutVersion::detect(&pre_dir),
+    )
+}
+
+/// Whether `workspace_dir` is the operator's pre-login workspace.
+pub(crate) fn is_pre_login_workspace(workspace_dir: &std::path::Path) -> bool {
+    operator_user_activation_allowed()
+        && default_root_openhuman_dir()
+            .is_ok_and(|root| pre_login_layout(&root).workspace_dir == workspace_dir)
+}
+
+/// Purge the anonymous pre-login conversations under `root_dir`: those in the
+/// pre-login default database, when it exists on disk, and those in the
+/// pre-login scope of a shared installed backend. Then drain the memory
+/// deletions the purge queued, on the backend each was queued on. Returns log
+/// lines for the RPC outcome.
+pub(crate) async fn purge_pre_login_threads(
     ctx: &DispatchCtx,
     root_dir: &std::path::Path,
 ) -> Vec<String> {
     let mut logs = Vec::new();
-    let pre_dir = pre_login_user_dir(root_dir);
-    let pre_ws = crate::config::schema::ProfileLayout::with_version(
-        pre_dir.clone(),
-        crate::config::schema::profile_layout::LayoutVersion::detect(&pre_dir),
-    )
-    .workspace_dir;
-    if !crate::storage::config::default_store_exists(&pre_ws) {
+    let layout = pre_login_layout(root_dir);
+    let pre_ws = layout.workspace_dir.clone();
+    let mut queues = Vec::new();
+    if crate::storage::config::default_store_exists(&pre_ws) {
+        let purged = conversations::purge_workspace_default_threads(ctx, pre_ws.clone());
+        record_purge(&mut logs, &pre_ws, "default", purged);
+        match crate::storage::local::workspace_default(&pre_ws) {
+            Ok(backend) => queues.push(Some(backend)),
+            Err(error) => tracing::debug!(
+                error = %error,
+                "{LOG_PREFIX} pre-login default store unavailable for its deletion drain"
+            ),
+        }
+    }
+    if conversations::on_shared_backend(&pre_ws) {
+        let purged = conversations::purge_threads(ctx, pre_ws.clone());
+        record_purge(&mut logs, &pre_ws, "shared", purged);
+        queues.push(None);
+    }
+    if queues.is_empty() {
         tracing::debug!("{LOG_PREFIX} no pre-login conversation store to purge");
         return logs;
     }
-    let pre_ws_log = pre_ws.display().to_string();
-    match conversations::purge_workspace_default_threads(ctx, pre_ws) {
+    let config = match Config::load_from_config_path(&layout.config_path, &pre_ws).await {
+        Ok(config) => config,
+        Err(error) => {
+            tracing::debug!(
+                error = %error,
+                "{LOG_PREFIX} pre-login config unavailable; its memory deletions stay queued"
+            );
+            return logs;
+        }
+    };
+    for backend in queues {
+        let shared = backend.is_none();
+        let settled = crate::memory::deletion::drain_workspace_on(&config, backend).await;
+        tracing::info!(settled, shared, "{LOG_PREFIX} drained pre-login memory deletions");
+        logs.push(format!("pre-login memory deletions settled={settled}"));
+    }
+    logs
+}
+
+fn record_purge(
+    logs: &mut Vec<String>,
+    pre_ws: &std::path::Path,
+    store: &str,
+    purged: Result<conversations::ConversationPurgeStats, String>,
+) {
+    match purged {
         Ok(stats) => {
             tracing::info!(
-                pre_login_workspace = %pre_ws_log,
+                pre_login_workspace = %pre_ws.display(),
+                store,
                 threads = stats.thread_count,
                 messages = stats.message_count,
                 "{LOG_PREFIX} purged pre-login conversation threads after first activation"
@@ -151,11 +209,11 @@ pub(crate) fn purge_pre_login_threads(
         }
         Err(e) => tracing::debug!(
             error = %e,
-            pre_login_workspace = %pre_ws_log,
+            pre_login_workspace = %pre_ws.display(),
+            store,
             "{LOG_PREFIX} pre-login conversation purge skipped (non-fatal)"
         ),
     }
-    logs
 }
 
 /// Undo an activation whose sign-in failed: the previous user is active again
