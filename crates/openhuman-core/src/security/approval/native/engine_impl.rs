@@ -93,8 +93,11 @@ impl ApprovalEngine for NativeEngine {
                 input.tool
             )));
         }
+        // The profile the call started under, not the engine's current one: a
+        // rebind while the proxy is awaited must not file this profile's posture
+        // and legacy grants under the next profile's scope.
+        let config = std::sync::Arc::clone(&input.profile);
         let proxy = self.proxy().await?;
-        let config = self.config();
         let subject = Self::subject(&config, &input.tenant, input.variant)?;
         let generation = Self::generation(&proxy).await?;
         let scope = scopes::ensure(&config, &proxy, subject.clone(), &input.posture, generation)

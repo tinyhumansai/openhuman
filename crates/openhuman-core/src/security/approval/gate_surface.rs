@@ -117,12 +117,17 @@ impl PromptSurface for Surface {
             agent_id: ctx.agent_id.clone(),
         };
         let parked = &self.parked;
+        let started_in = self.profile_generation;
         // Register the waiter BEFORE the request can be decided so a fast
         // `approval_decide` cannot mark it approved while no waiter exists —
         // would otherwise leave the parked call to time out and return `Deny`
         // incorrectly. (CodeRabbit review on PR #2149.) The whole registration
         // and its publication run inside the instance barrier.
         let register = |workspace| {
+            let generation = parked.profile_generation.lock();
+            if *generation != started_in {
+                return Err("the active profile changed before this request was shown".to_owned());
+            }
             parked.waiters.lock().insert(request_id.clone(), waiter);
             // Record the thread → request mapping so an inbound chat reply on this
             // thread can be routed to `approval_decide` (see web channel ingress).
@@ -155,6 +160,7 @@ impl PromptSurface for Surface {
                     pending: pending.clone(),
                 },
             );
+            drop(generation);
             tracing::info!(
                 request_id = %request_id,
                 tool = %delivery.tool_name,
@@ -202,6 +208,7 @@ impl PromptSurface for Surface {
                     workspace,
                 );
             }
+            Ok(())
         };
         let registered = super::flow_surface::register_after_workspace(
             ctx.approval_scope.as_deref(),
@@ -226,7 +233,8 @@ impl PromptSurface for Surface {
         .await;
         match registered {
             Err(resolution) => Err(format!("Agent approval registration closed: {resolution}")),
-            Ok(()) => {
+            Ok(Err(stale)) => Err(stale),
+            Ok(Ok(())) => {
                 *self.delivered.lock() = Some(delivery.request_id.clone());
                 Ok(())
             }

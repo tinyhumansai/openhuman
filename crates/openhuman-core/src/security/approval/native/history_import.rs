@@ -73,13 +73,15 @@ pub(super) async fn ensure(engine: &NativeEngine, proxy: &SecurityProxy) {
     if crate::core::runtime::is_saas() {
         return;
     }
-    let workspace = engine.config().workspace_dir.clone();
+    // One profile for the whole run, even if the engine is rebound meanwhile.
+    let profile = engine.config();
+    let workspace = profile.workspace_dir.clone();
     // Claimed before the run and released at once: the run itself calls back into
     // the engine, which reaches this function again and must find the claim taken.
     if !attempted().lock().await.insert(workspace) {
         return;
     }
-    match run(engine, proxy).await {
+    match run(engine, proxy, &profile).await {
         Ok(Some(report)) => tracing::info!(
             history = report.history,
             trust = report.trust,
@@ -213,14 +215,15 @@ async fn read(config: Config) -> Result<Option<LegacyHistory>, EngineError> {
 pub(super) async fn run(
     engine: &NativeEngine,
     proxy: &SecurityProxy,
+    profile: &Config,
 ) -> Result<Option<Report>, EngineError> {
-    let Some(history) = read(Config::clone(&engine.config())).await? else {
+    let Some(history) = read(profile.clone()).await? else {
         return Ok(None);
     };
     let tenant = Tenant::default();
     let mut report = Report::default();
     if !history.approvals.is_empty() {
-        let scope = engine.history_scope(proxy, &tenant).await?;
+        let scope = engine.history_scope(profile, proxy, &tenant).await?;
         for row in recent_decided(&history)
             .into_iter()
             .chain(open_requests(&history))
@@ -238,7 +241,7 @@ pub(super) async fn run(
             continue;
         }
         match engine
-            .grant_flow_trust(&tenant, &grant.flow_id, &grant.tool_name)
+            .grant_flow_trust_in(profile, &tenant, &grant.flow_id, &grant.tool_name)
             .await
         {
             Ok(()) => report.trust += 1,
@@ -346,16 +349,16 @@ impl NativeEngine {
     /// which the imported history lives under.
     pub(super) async fn history_scope(
         &self,
+        config: &Config,
         proxy: &SecurityProxy,
         tenant: &Tenant,
     ) -> Result<std::sync::Arc<ScopeEntry>, EngineError> {
-        let config = self.config();
-        let subject = Self::subject(&config, tenant, Variant::Standard)?;
+        let subject = Self::subject(config, tenant, Variant::Standard)?;
         let generation = Self::generation(proxy).await?;
         // The import and an orphan's dismissal only need the scope to exist;
         // a live check's posture for the same subject stays as it is.
         scopes::ensure_keeping_posture(
-            &config,
+            config,
             proxy,
             subject,
             &Posture {

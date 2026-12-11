@@ -387,6 +387,7 @@ impl ApprovalGate {
             },
             waiter: Mutex::new(Some(waiter)),
             delivered: Mutex::new(None),
+            profile_generation: *self.parked.profile_generation.lock(),
         });
         // Armed before the engine is asked: it delivers the prompt while the
         // check is still in flight, and a turn torn down right then must not
@@ -425,6 +426,7 @@ impl ApprovalGate {
             },
             ttl: requested_ttl,
             prompt: Arc::clone(&surface) as Arc<dyn PromptSurface>,
+            profile: self.config(),
         };
         let checked = match self.engine.check(input).await {
             Ok(checked) => checked,
@@ -592,6 +594,7 @@ impl ApprovalGate {
             },
             ttl: self.effective_ttl(),
             prompt: Arc::new(NoApprovalSurface),
+            profile: self.config(),
         };
         match self.engine.check(input).await {
             Ok(Checked::Approved { request_id }) => {

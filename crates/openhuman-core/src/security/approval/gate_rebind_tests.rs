@@ -168,3 +168,79 @@ async fn a_dropped_caller_still_finishes_the_rebind_and_what_follows_it() {
     assert_eq!(followed, next.path());
     assert_eq!(gate.config_snapshot().workspace_dir, next.path());
 }
+
+/// The surface of a call that started in profile generation `generation`.
+fn surface_started_in(
+    parked: &Arc<Parked>,
+    generation: u64,
+) -> (Surface, oneshot::Receiver<ApprovalDecision>) {
+    let (waiter, decision) = oneshot::channel();
+    let surface = Surface {
+        parked: Arc::clone(parked),
+        context: ParkContext {
+            chat_thread_id: None,
+            chat_client_id: None,
+            tool_call_id: None,
+            forced: false,
+            variant: Variant::Standard,
+            agent_id: None,
+            approval_scope: None,
+            thread_key: None,
+            detached: false,
+            tenant: crate::core::runtime::Tenant::default(),
+            source_context: None,
+        },
+        waiter: Mutex::new(Some(waiter)),
+        delivered: Mutex::new(None),
+        profile_generation: generation,
+    };
+    (surface, decision)
+}
+
+fn delivery(request_id: &str) -> Delivery {
+    Delivery {
+        call_id: "0123abcd".into(),
+        request_id: request_id.into(),
+        tool_name: "shell".into(),
+        summary: "run a command".into(),
+        args_redacted: serde_json::json!({}),
+        created_at_ms: 0,
+        expires_at_ms: 0,
+    }
+}
+
+/// A call whose profile was replaced before its prompt registered is refused,
+/// so the rebind's denial cannot miss it. A call of the current profile still
+/// registers.
+#[tokio::test]
+async fn a_prompt_from_before_a_profile_change_is_refused_not_registered() {
+    let parked = Arc::new(Parked::default());
+    let (stale, stale_decision) = surface_started_in(&parked, 0);
+    *parked.profile_generation.lock() += 1;
+
+    assert!(stale.deliver(delivery("req-stale")).await.is_err());
+    assert!(stale_decision.await.is_err(), "the stale call's waiter is dropped");
+    assert!(parked.request_routes.lock().is_empty());
+    assert!(parked.waiters.lock().is_empty());
+
+    let (current, _decision) = surface_started_in(&parked, 1);
+    current.deliver(delivery("req-current")).await.unwrap();
+    assert!(parked.request_routes.lock().contains_key("req-current"));
+}
+
+#[tokio::test]
+async fn only_a_change_of_profile_advances_the_generation() {
+    let (gate, dir) = test_gate();
+    gate.rebind(&Config {
+        workspace_dir: dir.path().to_path_buf(),
+        ..Config::default()
+    });
+    assert_eq!(*gate.parked.profile_generation.lock(), 0);
+
+    let next = TempDir::new().unwrap();
+    gate.rebind(&Config {
+        workspace_dir: next.path().to_path_buf(),
+        ..Config::default()
+    });
+    assert_eq!(*gate.parked.profile_generation.lock(), 1);
+}

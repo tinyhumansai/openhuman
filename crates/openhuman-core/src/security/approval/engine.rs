@@ -122,6 +122,9 @@ pub(crate) struct CheckInput {
     pub ttl: Option<Duration>,
     /// Where the engine shows the prompt when a human must decide.
     pub prompt: Arc<dyn PromptSurface>,
+    /// The profile the gate read when the call started: the engine scopes the
+    /// call to it, so a profile change mid-check cannot mix two profiles.
+    pub profile: Arc<crate::config::Config>,
 }
 
 /// What the engine answered for a gated call.

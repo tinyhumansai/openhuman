@@ -72,6 +72,8 @@ impl ApprovalGate {
         let denied = if self.config().workspace_dir == config.workspace_dir {
             0
         } else {
+            // Advanced first: a prompt still registering is refused, not missed.
+            *self.parked.profile_generation.lock() += 1;
             self.deny_parked(|_| true, "profile changed")
         };
         *self.config.write() = Arc::new(config.clone());

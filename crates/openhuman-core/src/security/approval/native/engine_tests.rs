@@ -74,6 +74,7 @@ pub(super) fn input(tool: &str, surface: &Arc<Shown>) -> CheckInput {
         origin: CallOrigin::Operator,
         ttl: Some(Duration::from_secs(600)),
         prompt: Arc::clone(surface) as Arc<dyn PromptSurface>,
+        profile: Arc::new(Config::default()),
     }
 }
 
@@ -609,7 +610,7 @@ async fn the_legacy_history_and_flow_trust_are_carried_into_the_module_once() {
     })
     .unwrap();
 
-    let report = history_import::run(&world.engine, &world.fixture.proxy)
+    let report = history_import::run(&world.engine, &world.fixture.proxy, &world.engine.config())
         .await
         .expect("the module takes the import")
         .expect("there was a legacy file");
@@ -635,7 +636,7 @@ async fn the_legacy_history_and_flow_trust_are_carried_into_the_module_once() {
 
     // The legacy import can be replayed after restart; the module returns its
     // existing rows and unchanged grants without duplicating durable state.
-    let repeated = history_import::run(&world.engine, &world.fixture.proxy)
+    let repeated = history_import::run(&world.engine, &world.fixture.proxy, &world.engine.config())
         .await
         .unwrap()
         .expect("the legacy file is still present");

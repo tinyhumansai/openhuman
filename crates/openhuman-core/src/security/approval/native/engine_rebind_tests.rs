@@ -34,8 +34,14 @@ async fn trusted_tools(engine: &NativeEngine) -> Vec<String> {
         .collect()
 }
 
+/// Runs against the staged TinySecurity module (`OPENHUMAN_TEST_MODULES_STAGED=1`)
+/// and is skipped elsewhere, so it never downloads a release.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rebound_engine_keeps_each_workspaces_tool_trust_apart() {
+    if std::env::var("OPENHUMAN_TEST_MODULES_STAGED").as_deref() != Ok("1") {
+        eprintln!("skipped: no staged TinySecurity module");
+        return;
+    }
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
     let engine = NativeEngine::production(config_at(first.path()));
