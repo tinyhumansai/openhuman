@@ -121,6 +121,7 @@ impl OpenHumanTurnPrelude {
                     recorded_segments = view.prefix.messages().len(),
                     "[session] refresh_prompt_on_resume"
                 );
+                self.clear_pending_announcements();
                 let text = user_text_with_markers(&request.input);
                 request.input = user_message_from_text(&format!("{PROMPT_UPDATE_NOTE}\n\n{text}"));
             } else {

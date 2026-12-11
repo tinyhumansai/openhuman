@@ -87,3 +87,25 @@ async fn on_a_hoisting_model_notes_do_not_add_a_system_message_to_the_prefix() {
     assert!(tail.contains("whats the status?"), "{tail}");
     assert!(tail.contains(&note), "{tail}");
 }
+
+#[test]
+fn close_and_repair_prompt_helper_appends_availability_notes_ephemerally() {
+    use crate::integrations::announcement_notes::skill_retraction_note;
+
+    let retracted = skill_retraction_note(&["deploy".into()]).unwrap();
+    let durable = vec![
+        Message::system("You are helpful."),
+        Message::user("whats the status?"),
+    ];
+
+    let mut prompt_with_notes = durable.clone();
+    append_ephemeral_availability_notes(&mut prompt_with_notes, &[retracted.clone()]);
+    assert_eq!(durable.len(), 2, "durable history must remain unchanged");
+    assert_eq!(prompt_with_notes.len(), 3);
+    assert!(matches!(prompt_with_notes.last(), Some(Message::System(_))));
+    assert_eq!(prompt_with_notes.last().unwrap().text(), retracted);
+
+    let mut prompt_without_notes = durable.clone();
+    append_ephemeral_availability_notes(&mut prompt_without_notes, &[]);
+    assert_eq!(prompt_without_notes, durable);
+}

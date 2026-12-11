@@ -1,9 +1,10 @@
 //! Mid-conversation availability notes, delivered as an ephemeral context
 //! segment when an integration, MCP server or skill was connected or installed
 //! after the session's system prompt was built (`runtime_session.rs` parks the
-//! ids, `prelude.rs` drains them onto `OpenHumanRunContext::availability_notes`,
-//! and `middleware::availability_notes` injects them into model requests without
-//! splicing them into the user's message — #6663).
+//! ids, `prelude.rs` retains the delta against the frozen prompt and copies it
+//! onto `OpenHumanRunContext::availability_notes` for each turn, and
+//! `middleware::availability_notes` + `driver::grounded_close` inject them into
+//! model requests without splicing them into the user's message — #6663).
 
 // Availability notes delivered as an ephemeral context segment when something
 // was connected or installed mid-conversation. They are *status*, not a task:
