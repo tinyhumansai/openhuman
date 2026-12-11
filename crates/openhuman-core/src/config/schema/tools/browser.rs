@@ -32,6 +32,7 @@ pub struct BrowserConfig {
     /// `fresh` creates an isolated disposable Chrome profile; `persistent` uses `profile_path`.
     #[serde(default = "default_profile_mode")]
     pub profile_mode: String,
+    /// Absolute folder for `persistent` mode; on Unix it is made owner-only before use.
     #[serde(default)]
     pub profile_path: Option<String>,
     #[serde(default)]
