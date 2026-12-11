@@ -149,6 +149,7 @@ turn** may take without that approval:
 | `fill`, `type`          | Writing text into a field                                                                                   |
 | `press`                 | A key press such as `Enter`                                                                                 |
 | `select`, `check`       | Choosing an option, ticking a box                                                                           |
+| `task`                  | Starting a browser `task` and following it with `task_continue`                                             |
 | `task_step`             | A browser `task` paused at `needs_approval` before an irreversible step, approved through `confirm_pending` |
 
 - The tool reads the turn origin from the per-turn `CoreContext` that the
@@ -175,6 +176,13 @@ turn** may take without that approval:
 `task_step` waves through steps the task controller itself marks
 irreversible, such as sending, submitting or deleting. List it only for jobs
 whose prompt and allowed websites you control.
+
+A browser task runs its ordinary steps (typing, clicking, key presses)
+without asking, so starting or continuing one is decided by turn origin. A
+live WebChat turn may always run a task. A trusted unattended turn may only
+when `task` is listed; `task_step` alone does not imply it. Every other turn
+is refused a task and can still open and read pages. A task can be followed,
+answered or cancelled only by the conversation that started it.
 
 ## 5. Sites that refuse a datacenter address
 

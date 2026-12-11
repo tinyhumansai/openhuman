@@ -998,5 +998,15 @@
     "category": "A",
     "reason": "Orders analytics settings saves in the desktop app or CLI so each save publishes the process-wide analytics setting in the order the saves reached the config file. It guards no data and holds no tenant state.",
     "verification": "config/ops_tests.rs: apply_analytics_settings_waits_for_an_in_flight_save"
+  },
+  {
+    "file": "crates/openhuman-core/src/tools/impl/browser/browser_task_owner.rs",
+    "scope": "",
+    "name": "OWNERS",
+    "type": "OnceLock<Mutex<Owners>>",
+    "count": 1,
+    "category": "B",
+    "reason": "Maps a browser task id to the key of the conversation that started it, and every continue, answer or cancel must present that same key, so one conversation or profile cannot act on another's task; entries are bounded and released when a task finishes.",
+    "verification": "tools/impl/browser/browser_task_owner_tests.rs: another_conversation_cannot_continue_or_cancel_a_task, threadless_tools_do_not_share_an_owner"
   }
 ]
