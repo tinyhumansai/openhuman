@@ -79,6 +79,9 @@ async fn writes_queued_before_local_only_are_not_sent_while_it_is_on() {
     // which the per-thread scope does not reach, so hold the lock the tests
     // that set the process-wide privacy mode take.
     let _env = crate::config::TEST_ENV_LOCK.lock().await;
+    // A test that held the lock before may have left the process-wide mode
+    // local-only. With no policy installed the mode is already Standard.
+    let _ = crate::security::live_policy::reload_privacy(crate::config::PrivacyMode::Standard);
     let _privacy =
         crate::security::live_policy::test_privacy_scope(crate::config::PrivacyMode::Standard);
     let tmp = tempfile::tempdir().unwrap();
