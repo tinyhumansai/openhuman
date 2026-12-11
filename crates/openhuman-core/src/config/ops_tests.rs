@@ -94,6 +94,8 @@ async fn apply_analytics_settings_waits_for_an_in_flight_save() {
 
 #[path = "ops_agent_paths_tests.rs"]
 mod agent_paths_tests;
+#[path = "ops_auto_approve_grants_tests.rs"]
+mod auto_approve_grants_tests;
 #[path = "ops_files_dir_tests.rs"]
 mod files_dir_tests;
 #[path = "ops_loader_and_search_tests.rs"]

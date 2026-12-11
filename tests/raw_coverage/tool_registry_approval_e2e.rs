@@ -839,16 +839,33 @@ async fn approval_rpc_decision_paths_persist_always_allow_and_recent_audit() {
         &harness.rpc_base,
         24,
         "openhuman.approval_list_recent_decisions",
-        json!({ "limit": 1 }),
+        json!({ "limit": 2 }),
     )
     .await;
     let rows = payload(&recent, "approval_list_recent_decisions")
         .as_array()
         .expect("recent decisions");
-    assert_eq!(rows.len(), 1);
+    // Newest first: the whole-tool grant recorded when the tool joined the
+    // Always-allow list, then the user's decision on the parked request.
+    let field = |row: &Value, name: &str| row.get(name).and_then(Value::as_str).map(str::to_owned);
     assert_eq!(
-        rows[0].get("decision").and_then(Value::as_str),
-        Some("approve_always_for_tool")
+        rows.iter()
+            .map(|row| (field(row, "decision"), field(row, "tool_name")))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                Some("approve_once".to_owned()),
+                Some("tools.composio_execute".to_owned())
+            ),
+            (
+                Some("approve_always_for_tool".to_owned()),
+                Some("tools.composio_execute".to_owned())
+            ),
+        ]
+    );
+    assert_eq!(
+        field(&rows[1], "request_id").as_deref(),
+        Some(request_id.as_str())
     );
 
     let config_after = Config::load_or_init()
