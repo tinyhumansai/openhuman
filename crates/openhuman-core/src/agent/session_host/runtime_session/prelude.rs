@@ -317,7 +317,7 @@ impl OpenHumanTurnPrelude {
             context.push_str(&block);
         }
 
-        let mut enriched = if context.is_empty() {
+        let enriched = if context.is_empty() {
             original_user_message.to_string()
         } else {
             format!("{context}{original_user_message}")
@@ -331,7 +331,7 @@ impl OpenHumanTurnPrelude {
         }
         run_context.response_shape = turn.response_shape.clone();
         run_context.attach_parent(self.parent_context(run_context.parent.as_ref()));
-        self.apply_pending_announcements(&mut enriched);
+        run_context.availability_notes = self.drain_pending_announcements();
         run_context.attachment_placeholders =
             Arc::new(extract_image_placeholders_in_text(original_user_message));
         run_context.dispatch = Some(Arc::new(
@@ -360,12 +360,12 @@ impl OpenHumanTurnPrelude {
         format!("{}\n\n{enriched}", turn.preamble())
     }
 
-    fn apply_pending_announcements(&self, enriched: &mut String) {
+    fn drain_pending_announcements(&self) -> Vec<String> {
         let mut mutable = self
             .mutable
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for note in [
+        let notes: Vec<String> = [
             integration_announcement_note(&std::mem::take(
                 &mut mutable.pending_integration_announcement,
             )),
@@ -375,9 +375,14 @@ impl OpenHumanTurnPrelude {
         ]
         .into_iter()
         .flatten()
-        {
-            *enriched = format!("{note}\n\n{enriched}");
+        .collect();
+        if !notes.is_empty() {
+            tracing::debug!(
+                count = notes.len(),
+                "[session_host::prelude] drained pending availability notes for turn context"
+            );
         }
+        notes
     }
 
     pub(super) async fn finalize_after_durable_commit(
