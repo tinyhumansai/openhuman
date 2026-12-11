@@ -253,6 +253,22 @@ async fn a_config_reached_through_links_is_refused_on_every_route() {
     );
 }
 
+#[cfg(all(unix, feature = "security-module"))]
+#[test]
+fn the_blocking_guard_names_the_same_account_config_files() {
+    let (_tmp, account, policy) = account_with_config();
+    let config = account.join("config.toml");
+    assert!(policy.names_account_config_blocking(&config));
+    // Relative paths resolve against `action_dir`; `link.toml` links to the config.
+    assert!(policy.names_account_config_blocking(std::path::Path::new("link.toml")));
+    assert!(policy.names_account_config_blocking(std::path::Path::new("../config.toml")));
+    // A candidate location is guarded whether or not a file exists there.
+    assert!(policy.names_account_config_blocking(&account.join(".openhuman/config.toml")));
+    assert!(policy.names_account_config_blocking(&account.join("workspace/config.toml")));
+    assert!(!policy.names_account_config_blocking(&account.join("workspace/notes.md")));
+    assert!(policy.is_internal_blocking(&config));
+}
+
 // -- security disabled (`crate::security::switch`) -----------------
 
 /// With security disabled every gate this policy answers allows: paths resolve
