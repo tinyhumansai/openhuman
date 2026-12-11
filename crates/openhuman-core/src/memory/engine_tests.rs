@@ -667,6 +667,8 @@ async fn standard_mode_still_binds_hosted_memory() {
     config.memory.engine = TINYHUMANS_ENGINE.to_string();
     let binds = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     counting_hosted_engine(Arc::clone(&binds));
+    let _privacy =
+        crate::security::live_policy::test_privacy_scope(crate::config::PrivacyMode::Standard);
 
     let binding = resolve(&config).await;
     crate::memory::engine_registry::unregister_memory_engine(TINYHUMANS_ENGINE);
