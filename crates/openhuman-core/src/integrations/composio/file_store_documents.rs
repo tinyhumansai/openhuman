@@ -122,6 +122,11 @@ impl Docs {
     /// import is in flight.
     pub(super) fn finish_legacy(&self, workspace: &Path, name: &str) -> Result<()> {
         let step = import_step(workspace, name);
+        if self.repo.origin_scope().is_none() {
+            // Without an opened backend scope there are no claims, and no
+            // claimed import can be in flight: record completion directly.
+            return import_state::set_done(&self.repo, IMPORT_OWNER, &step);
+        }
         let body_repo = self.repo.clone();
         let body_step = step.clone();
         let workspace = workspace.to_path_buf();

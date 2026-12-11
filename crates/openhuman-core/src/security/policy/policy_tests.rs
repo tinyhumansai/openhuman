@@ -208,7 +208,10 @@ async fn a_config_reached_through_links_is_refused_on_every_route() {
         .validate_path(&through_alias)
         .await
         .expect_err("config through an aliased directory");
-    assert!(error.contains(tinytools::status::POLICY_BLOCKED_MARKER), "{error}");
+    assert!(
+        error.contains(tinytools::status::POLICY_BLOCKED_MARKER),
+        "{error}"
+    );
     // A relative link is resolved against `action_dir`, not the process cwd.
     assert!(
         !policy

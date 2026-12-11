@@ -225,8 +225,9 @@ impl SecurityPolicy {
         self.account_config_dirs().iter().any(|dir| {
             let config = dir.join(ACCOUNT_CONFIG_FILE);
             std::fs::canonicalize(dir).is_ok_and(|dir| requested == dir.join(ACCOUNT_CONFIG_FILE))
-                || std::fs::canonicalize(&config)
-                    .is_ok_and(|canonical| requested == canonical || target.as_ref() == Some(&canonical))
+                || std::fs::canonicalize(&config).is_ok_and(|canonical| {
+                    requested == canonical || target.as_ref() == Some(&canonical)
+                })
         })
     }
 }
