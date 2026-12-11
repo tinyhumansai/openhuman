@@ -272,3 +272,31 @@ async fn paired_identity_is_saved_to_the_callback_config_not_the_home_config() {
     assert_eq!(telegram_allowed_users(&runtime_config).await, ["operator"]);
     assert!(telegram_allowed_users(&home_config).await.is_empty());
 }
+
+#[tokio::test]
+async fn paired_identity_is_saved_under_the_captured_core_context() {
+    let tmp = tempfile::tempdir().unwrap();
+    let runtime_config = telegram_config_at(tmp.path());
+    runtime_config.save().await.unwrap();
+    let core_context = crate::core::runtime::CoreContext::for_test(
+        crate::core::runtime::DomainSet::full(),
+        Some(runtime_config.workspace_dir.clone()),
+    );
+
+    let (dispatch, _received) = tokio::sync::mpsc::channel(1);
+    let callback = ChannelHostCallbacks::new(
+        &crate::core::runtime::DispatchCtx::new(Arc::clone(&core_context)),
+        Arc::new(runtime_config.clone()),
+        Arc::new(OnceLock::new()),
+        Arc::new(OnceLock::from(Arc::new(HashMap::new()))),
+        None,
+        dispatch,
+    );
+    assert!(callback.core_context.is_some());
+    callback
+        .persist_allowed_identity("telegram".into(), "@operator".into())
+        .await
+        .unwrap();
+
+    assert_eq!(telegram_allowed_users(&runtime_config).await, ["operator"]);
+}
