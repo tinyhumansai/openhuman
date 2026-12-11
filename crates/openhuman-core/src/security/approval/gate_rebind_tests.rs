@@ -150,15 +150,21 @@ async fn a_dropped_caller_still_finishes_the_rebind_and_what_follows_it() {
         },
     );
 
-    // Polled once, then dropped, as a disconnected client's request is.
-    let _ = tokio::time::timeout(Duration::ZERO, rebind).await;
+    // Polled once, then dropped, as a disconnected client's request is. The
+    // held read lock stops the rebind before it swaps the profile, so the
+    // caller is gone before the rebind can finish.
+    let held = gate.config.read();
+    let mut rebind = Box::pin(rebind);
+    let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(std::future::Future::poll(rebind.as_mut(), &mut cx).is_pending());
+    drop(rebind);
+    drop(held);
 
-    let followed = tokio::task::spawn_blocking(move || {
-        followed_rx.recv_timeout(Duration::from_secs(5))
-    })
-    .await
-    .unwrap()
-    .expect("the step after the rebind runs although its caller was dropped");
+    let followed =
+        tokio::task::spawn_blocking(move || followed_rx.recv_timeout(Duration::from_secs(5)))
+            .await
+            .unwrap()
+            .expect("the step after the rebind runs although its caller was dropped");
     assert_eq!(followed, next.path());
     assert_eq!(gate.config_snapshot().workspace_dir, next.path());
 }
