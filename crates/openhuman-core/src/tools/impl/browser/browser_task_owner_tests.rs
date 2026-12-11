@@ -80,9 +80,9 @@ async fn the_owning_conversation_passes_the_owner_check() {
 #[tokio::test]
 async fn threadless_tools_do_not_share_an_owner() {
     let (first, second) = (offline_tool(None), offline_tool(None));
-    assert_ne!(first.owner_key(), second.owner_key());
+    assert_ne!(first.owner_key(None), second.owner_key(None));
     let id = TaskId::new(unique("t"));
-    claim(&id, &first.owner_key());
+    claim(&id, &first.owner_key(None));
     let args = json!({"action": "task_continue", "task_id": id.0});
     let refused = second.run(&args, Some(&web_chat())).await.unwrap_err();
     assert!(refused.to_string().contains("No browser task"), "{refused}");
@@ -104,9 +104,9 @@ async fn a_finished_task_is_released() {
     }))
     .unwrap();
     let id = view.id.clone();
-    claim(&id, &tool.owner_key());
+    claim(&id, &tool.owner_key(None));
     tool.report(view).await.unwrap();
-    assert!(!owns(&id, &tool.owner_key()));
+    assert!(!owns(&id, &tool.owner_key(None)));
 }
 
 #[test]
@@ -120,4 +120,28 @@ fn a_full_record_drops_its_oldest_task() {
     assert_eq!(owners.len(), MAX_OWNED_TASKS);
     assert!(!owners.contains_key("t-0"));
     assert!(owners.contains_key(&format!("t-{MAX_OWNED_TASKS}")));
+}
+
+fn workflow(job_id: &str) -> AgentTurnOrigin {
+    AgentTurnOrigin::TrustedAutomation {
+        job_id: job_id.into(),
+        source: crate::core::runtime::turn_origin::TrustedAutomationSource::Workflow {
+            require_approval: false,
+        },
+    }
+}
+
+#[test]
+fn threadless_tools_in_one_workflow_share_an_owner_and_other_workflows_do_not() {
+    let (first, second) = (offline_tool(None), offline_tool(None));
+    let flow = unique("flow-a");
+    let origin = workflow(&flow);
+    assert_eq!(
+        first.owner_key(Some(&origin)),
+        second.owner_key(Some(&origin))
+    );
+    assert_ne!(
+        first.owner_key(Some(&origin)),
+        second.owner_key(Some(&workflow(&unique("flow-b"))))
+    );
 }
