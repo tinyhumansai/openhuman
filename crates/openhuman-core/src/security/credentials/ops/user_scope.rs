@@ -157,7 +157,9 @@ pub(super) async fn rebind_after_credential_change(
     )
     .map_err(|error| error.to_string())?;
     if let Some(gate) = crate::security::approval::ApprovalGate::try_global() {
-        gate.rebind(config);
+        gate.rebind_off_the_caller_runtime(config.clone())
+            .await
+            .map_err(|error| error.to_string())?;
         logs.push("approval gate bound to active workspace".to_string());
     }
     // The process policy follows the profile too: its Privacy Mode and

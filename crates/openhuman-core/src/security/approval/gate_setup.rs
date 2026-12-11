@@ -66,9 +66,14 @@ impl ApprovalGate {
     }
 
     /// Point the gate and its engine at the profile `config` belongs to.
-    /// Approvals parked under the previous profile are denied first.
+    /// Approvals parked under a different profile (another workspace) are
+    /// denied first; signing in again to the same one keeps them.
     pub(crate) fn rebind(&self, config: &Config) {
-        let denied = self.deny_parked(|_| true, "profile changed");
+        let denied = if self.config().workspace_dir == config.workspace_dir {
+            0
+        } else {
+            self.deny_parked(|_| true, "profile changed")
+        };
         *self.config.write() = Arc::new(config.clone());
         self.engine.rebind(config);
         tracing::debug!(
@@ -76,6 +81,19 @@ impl ApprovalGate {
             denied,
             "[approval::gate] rebound to the active profile"
         );
+    }
+
+    /// [`Self::rebind`] from async code. Denying a parked approval blocks on
+    /// the engine, whose cancel can wait for a check only the caller's runtime
+    /// can finish, so the rebind runs on a blocking thread instead.
+    pub(crate) async fn rebind_off_the_caller_runtime(
+        self: Arc<Self>,
+        config: Config,
+    ) -> anyhow::Result<()> {
+        crate::core::runtime::DispatchCtx::ambient()
+            .spawn_blocking(move || self.rebind(&config))
+            .await
+            .map_err(|error| anyhow::anyhow!("the approval gate rebind worker failed: {error}"))
     }
 
     /// The engine this build asks: the TinySecurity module, or, in a build

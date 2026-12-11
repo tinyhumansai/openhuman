@@ -78,8 +78,8 @@ pub(crate) struct StubEngine {
     /// answers, so a test can drop the caller while either is in flight.
     hold_after_delivery: AtomicBool,
     hold_decides: AtomicBool,
-    /// Make `decide` wait for this signal, as the native engine waits for the
-    /// parked call's check to release its subject's stream.
+    /// Make `decide` and `cancel` wait for this signal, as the native engine
+    /// waits for the parked call's check to release its subject's stream.
     decide_waits_for: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// The durable flow trust the module keeps: `(flow, tool)` pairs.
     trust: Mutex<std::collections::BTreeSet<(String, String)>>,
@@ -197,7 +197,7 @@ impl StubEngine {
         self.hold_decides.store(hold, Ordering::SeqCst);
     }
 
-    /// Make every later `decide` wait until `signal` is notified.
+    /// Make every later `decide` and `cancel` wait until `signal` is notified.
     pub(crate) fn decide_waits_for(&self, signal: Arc<tokio::sync::Notify>) {
         *self
             .decide_waits_for
@@ -517,6 +517,14 @@ impl ApprovalEngine for StubEngine {
     fn release(&self, _request_id: &str) {}
 
     async fn cancel(&self, request_id: &str) -> Result<(), EngineError> {
+        let signal = self
+            .decide_waits_for
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(signal) = signal {
+            signal.notified().await;
+        }
         self.with(request_id, |row| {
             if matches!(row.state, State::Pending | State::Approved) {
                 row.state = State::Cancelled;
