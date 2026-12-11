@@ -19,6 +19,51 @@ async fn opening_without_a_registered_callback_answers_the_unavailable_sentinel(
     );
 }
 
+#[tokio::test]
+async fn a_pending_close_is_repeated_until_the_module_reports_it_closed() {
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+
+    let closed = close_until_closed(5, std::time::Duration::from_millis(1), || async {
+        if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2 {
+            CloseAttempt::Pending
+        } else {
+            CloseAttempt::Closed
+        }
+    })
+    .await;
+
+    assert!(closed);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn a_close_that_never_completes_is_bounded() {
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+
+    let closed = close_until_closed(4, std::time::Duration::from_millis(1), || async {
+        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        CloseAttempt::Pending
+    })
+    .await;
+
+    assert!(!closed);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 4);
+}
+
+#[tokio::test]
+async fn a_refused_close_is_not_repeated() {
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+
+    let closed = close_until_closed(4, std::time::Duration::from_millis(1), || async {
+        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        CloseAttempt::Refused
+    })
+    .await;
+
+    assert!(!closed);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
 #[test]
 fn every_transport_operation_carries_the_channel_scoped_by_the_host() {
     for request in [

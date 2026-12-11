@@ -409,7 +409,8 @@ function FlowEditor({
   const [runError, setRunError] = useState<string | null>(null);
   const [changedAfterSave, setChangedAfterSave] = useState(false);
 
-  const { flowId, graph, requireApproval } = editorFlow;
+  const { flowId, graph, requireApproval: loadedRequireApproval } = editorFlow;
+  const [requireApproval, setRequireApproval] = useState(loadedRequireApproval);
   // Draft (unsaved) canvases have no persisted id yet; Save creates the flow
   // rather than updating one, and there is nothing runnable to run.
   const isDraft = flowId === null;
@@ -504,6 +505,7 @@ function FlowEditor({
     base: WorkflowGraph;
     addedNodeIds: Set<string>;
     removedNodeIds: Set<string>;
+    changedNodeIds: Set<string>;
   } | null>(null);
   const [canvasVersion, setCanvasVersion] = useState(0);
 
@@ -664,6 +666,11 @@ function FlowEditor({
       // baseline, so it stays correct either way. Only the remount is gated.
       persistedGraphRef.current = persisted;
       persistedNameRef.current = updated.name;
+      if (requireApprovalChanged) {
+        // The core may keep approval on (an outbound step requires it), so
+        // track the policy it saved, not the one we asked for.
+        setRequireApproval(updated.require_approval);
+      }
       setDraftGraph(persisted);
       if (updated.name !== name) {
         // Re-sync BOTH title states from the response — leaving `titleDraft`
@@ -797,12 +804,20 @@ function FlowEditor({
     (proposal: WorkflowProposal) => {
       const proposedGraph = proposal.graph as WorkflowGraph;
       const d = diffGraphs(draftGraph, proposedGraph);
-      log('copilot proposal: added=%d removed=%d', d.addedNodeIds.size, d.removedNodeIds.size);
+      log(
+        'copilot proposal: added=%d removed=%d changed=%d edges=+%d/-%d',
+        d.addedNodeIds.size,
+        d.removedNodeIds.size,
+        d.changedNodeIds.size,
+        d.addedEdges.length,
+        d.removedEdges.length
+      );
       setPreview({
         proposal,
         base: draftGraph,
         addedNodeIds: d.addedNodeIds,
         removedNodeIds: d.removedNodeIds,
+        changedNodeIds: d.changedNodeIds,
       });
       setCanvasVersion(v => v + 1);
     },
@@ -1330,6 +1345,7 @@ function FlowEditor({
               onGraphChange={handleGraphChange}
               addedNodeIds={preview?.addedNodeIds}
               removedNodeIds={preview?.removedNodeIds}
+              changedNodeIds={preview?.changedNodeIds}
               saveDisabled={preview !== null}
               initialDirty={initialDirty}
               showPalette={false}
@@ -1480,6 +1496,11 @@ function FlowEditor({
                     key={initialCopilotSeed ? `copilot-repair-${locationKey}` : 'copilot'}
                     graph={preview?.base ?? draftGraph}
                     flowId={flowId}
+                    flowName={name}
+                    flowRequireApproval={requireApproval}
+                    proposalAdoptsName={
+                      !renaming && isPlaceholderTitle(titleDraft, t('flows.page.newWorkflow'))
+                    }
                     onProposal={handleProposal}
                     onAccept={handleAcceptProposal}
                     onReject={handleRejectProposal}
