@@ -214,7 +214,10 @@ async fn resolve_or_open_keeps_the_lease_of_a_live_agent_for_the_whole_run() {
 fn a_config_owned_agent_keeps_the_saved_tool_denylist() {
     let workspace = tempfile::tempdir().unwrap();
     let shipped = definition("orchestrator");
-    assert!(!shipped.disallowed_tools.iter().any(|name| name == "file_write"));
+    assert!(!shipped
+        .disallowed_tools
+        .iter()
+        .any(|name| name == "file_write"));
     let mut config = Config::default();
     config.workspace_dir = workspace.path().to_path_buf();
     let mut entry = crate::agent_registry::default_agents()

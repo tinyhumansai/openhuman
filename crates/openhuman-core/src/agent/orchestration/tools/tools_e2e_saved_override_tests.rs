@@ -87,8 +87,17 @@ async fn child_tool_names(denylist: &[&str]) -> Vec<String> {
     .await
     .expect("spawn tool executes");
     assert!(!result.is_error, "{}", result.output());
-    let seen = provider.seen.lock();
-    seen.first().cloned().expect("the child called its model")
+    // The spawn answers with a task reference; the child runs on its own.
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if let Some(first) = provider.seen.lock().first().cloned() {
+                break first;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the child called its model")
 }
 
 #[tokio::test]

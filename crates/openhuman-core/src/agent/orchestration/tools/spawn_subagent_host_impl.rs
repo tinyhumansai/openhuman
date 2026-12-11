@@ -43,7 +43,9 @@ impl SpawnSubagentTool {
         // on every other route that builds it.
         let mut definition = definition;
         match run_context.hosted_base.as_ref() {
-            Some(base) => crate::agent_registry::apply_saved_override(&base.config, &mut definition),
+            Some(base) => {
+                crate::agent_registry::apply_saved_override(&base.config, &mut definition)
+            }
             None => match dispatch.load_config().await {
                 Ok(config) => crate::agent_registry::apply_saved_override(&config, &mut definition),
                 Err(error) => {
