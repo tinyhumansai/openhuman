@@ -1700,6 +1700,8 @@ const messages: TranslationMap = {
     'Der Workflow konnte nicht gespeichert werden. Bitte versuchen Sie es erneut.',
   'chat.flowProposal.versionConflict':
     'Dieser Workflow wurde nach dem Vorschlag geändert und daher nicht überschrieben. Fordern Sie eine neue Überarbeitung an.',
+  'chat.flowProposal.loadError':
+    'Der gespeicherte Ablauf konnte nicht zum Vergleich geladen werden.',
   'chat.flowProposal.enableError':
     'Workflow gespeichert, konnte aber nicht aktiviert werden. Versuchen Sie es erneut oder aktivieren Sie ihn auf der Workflows-Seite.',
   'chat.flowProposal.savedConfirmation': 'Gespeichert',
@@ -2125,7 +2127,18 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': 'Vorgeschlagene Änderungen',
   'flows.copilot.added': '{count} hinzugefügt',
   'flows.copilot.removed': '{count} entfernt',
-  'flows.copilot.noChanges': 'Dieser Vorschlag ändert keine Knoten.',
+  'flows.copilot.noChanges':
+    'Dieser Vorschlag enthält keine Änderungen an Schritten oder Verbindungen.',
+  'flows.copilot.field.kind': 'Typ',
+  'flows.copilot.field.name': 'Name',
+  'flows.copilot.field.ports': 'Ports',
+  'flows.copilot.field.typeVersion': 'Typversion',
+  'flows.copilot.field.config': 'Einstellung',
+  'flows.copilot.field.requireApproval': 'Genehmigung erforderlich',
+  'flows.copilot.changed': '{count} geändert',
+  'flows.copilot.connectionsChanged': '{count} Verbindungen geändert',
+  'flows.copilot.diff.before': 'Vorher',
+  'flows.copilot.diff.after': 'Nachher',
   'flows.copilot.acceptAndSave': 'Übernehmen & speichern',
   'flows.copilot.saveAndEnable': 'Speichern & aktivieren',
   'flows.copilot.saving': 'Wird gespeichert…',
