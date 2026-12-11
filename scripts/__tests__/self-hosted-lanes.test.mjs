@@ -204,7 +204,7 @@ test("the complete suites run, not subsets", () => {
 
 test("the lane plan retains the shared CI checks", () => {
   const shared = [
-    "cargo fmt --manifest-path Cargo.toml --package openhuman --package openhuman-cli --package openhuman-embed --package openhuman-modules-linked --package openhuman-rpc --package openhuman-tinyhumans --package openhuman-tui -- --check",
+    "cargo fmt --manifest-path Cargo.toml --package openhuman --package openhuman-cli --package openhuman-embed --package openhuman-modules-linked --package openhuman-platform --package openhuman-rpc --package openhuman-tinyhumans --package openhuman-tui -- --check",
     "node scripts/ci/check-openhuman-rust-layout.mjs",
     "node scripts/ci/check-storage-owner.mjs",
     "node scripts/ci/check-storage-schema.mjs",
@@ -229,6 +229,7 @@ test("the lane plan retains the shared CI checks", () => {
     "cargo clippy -p openhuman-embed --all-targets -- -D warnings",
     "cargo check -p openhuman-embed --no-default-features",
     "cargo clippy -p openhuman-tinyhumans --all-targets -- -D warnings",
+    "cargo clippy -p openhuman-platform --all-targets -- -D warnings",
     "bash scripts/check-kernel-floor.sh --verbose",
     "bash scripts/ci/check-dep-sim-calibration.sh",
     "cargo clippy --manifest-path crates/openhuman-app/Cargo.toml -- -D warnings",
