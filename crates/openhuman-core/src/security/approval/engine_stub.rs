@@ -21,7 +21,7 @@ use async_trait::async_trait;
 
 use super::engine::{
     ApprovalEngine, CallOrigin, CheckInput, Checked, Choice, Decided, Delivery, EngineError,
-    Posture, PromptSurface, Sealed, Variant,
+    Posture, Sealed, Variant,
 };
 use super::types::{ApprovalAuditEntry, ApprovalDecision, ExecutionOutcome};
 use crate::core::runtime::Tenant;
@@ -743,19 +743,6 @@ impl ApprovalEngine for StubEngine {
     }
 }
 
-/// A prompt surface that records what it was shown, for the tests of an engine.
-#[derive(Default)]
-pub(crate) struct Recording {
-    pub(crate) shown: Mutex<Vec<Delivery>>,
-}
-
-#[async_trait]
-impl PromptSurface for Recording {
-    async fn deliver(&self, delivery: Delivery) -> Result<(), String> {
-        self.shown
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(delivery);
-        Ok(())
-    }
-}
+#[path = "engine_stub_recording.rs"]
+mod recording;
+pub(crate) use recording::Recording;
