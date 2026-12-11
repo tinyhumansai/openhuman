@@ -320,3 +320,21 @@ fn navigation_rejects_non_global_ip_literal_urls() {
         assert!(error.contains("is blocked"), "{url}: {error}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn a_session_prepares_its_persistent_profile_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let profile = root.path().join("chrome");
+    std::fs::create_dir(&profile).unwrap();
+    std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut config = Config::default();
+    config.browser.profile_mode = "persistent".into();
+    config.browser.profile_path = Some(profile.to_string_lossy().into_owned());
+    BrowserClient::new(Arc::new(config))
+        .ensure_private_profile()
+        .unwrap();
+    let mode = std::fs::metadata(&profile).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+}

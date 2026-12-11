@@ -55,3 +55,54 @@ fn a_fresh_profile_client_drops_the_persistent_profile_and_keeps_the_rest() {
         "the original client is untouched"
     );
 }
+
+#[cfg(unix)]
+mod private {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn mode(path: &Path) -> u32 {
+        std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    fn set_mode(path: &Path, mode: u32) {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    #[test]
+    fn a_missing_folder_is_created_owner_only() {
+        let root = tempfile::tempdir().unwrap();
+        let profile = root.path().join("a").join("chrome");
+        ensure_private(&profile).unwrap();
+        assert!(profile.is_dir());
+        assert_eq!(mode(&profile), 0o700);
+    }
+
+    #[test]
+    fn a_folder_open_to_the_group_or_others_is_narrowed() {
+        let root = tempfile::tempdir().unwrap();
+        let profile = root.path().join("chrome");
+        std::fs::create_dir(&profile).unwrap();
+        set_mode(&profile, 0o755);
+        ensure_private(&profile).unwrap();
+        assert_eq!(mode(&profile), 0o700);
+    }
+
+    #[test]
+    fn a_path_that_is_a_file_is_refused() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("chrome");
+        std::fs::write(&file, b"x").unwrap();
+        assert!(ensure_private(&file).is_err());
+    }
+
+    #[test]
+    fn an_owner_only_folder_is_left_alone() {
+        let root = tempfile::tempdir().unwrap();
+        let profile = root.path().join("chrome");
+        std::fs::create_dir(&profile).unwrap();
+        set_mode(&profile, 0o700);
+        ensure_private(&profile).unwrap();
+        assert_eq!(mode(&profile), 0o700);
+    }
+}
