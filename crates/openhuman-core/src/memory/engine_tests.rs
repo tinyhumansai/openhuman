@@ -567,6 +567,13 @@ async fn a_disabled_component_overrides_an_installed_test_engine() {
     assert!(switched_off(&config));
 }
 
+/// The reason memory is off under local-only privacy mode names the engine,
+/// whether the security module refused the transfer or could not answer.
+fn assert_local_only_off(binding: Binding, engine: &str) {
+    let reason = off_reason(binding);
+    assert!(reason.contains(&format!("`{engine}`")), "{reason}");
+}
+
 fn counting_hosted_engine(binds: Arc<std::sync::atomic::AtomicUsize>) {
     crate::memory::engine_registry::register_memory_engine(
         TINYHUMANS_ENGINE,
@@ -609,7 +616,7 @@ async fn local_only_config_keeps_hosted_memory_off_without_binding() {
     let binding = resolve(&config).await;
     crate::memory::engine_registry::unregister_memory_engine(TINYHUMANS_ENGINE);
 
-    assert_eq!(off_reason(binding), LOCAL_ONLY_REASON);
+    assert_local_only_off(binding, TINYHUMANS_ENGINE);
     assert_eq!(binds.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
@@ -627,7 +634,7 @@ async fn local_only_live_policy_keeps_hosted_memory_off() {
     let rooted = bind_with_root(&config, None).await;
     crate::memory::engine_registry::unregister_memory_engine(TINYHUMANS_ENGINE);
 
-    assert_eq!(off_reason(binding), LOCAL_ONLY_REASON);
+    assert_local_only_off(binding, TINYHUMANS_ENGINE);
     assert!(matches!(rooted, Err(MemoryError::Off(_))));
     assert_eq!(binds.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
@@ -639,7 +646,7 @@ async fn local_only_keeps_a_remote_cortexdb_off() {
     with_cortexdb_endpoint(&mut config, "https://cortex.example.com");
     config.privacy.mode = crate::config::PrivacyMode::LocalOnly;
 
-    assert_eq!(off_reason(resolve(&config).await), LOCAL_ONLY_REASON);
+    assert_local_only_off(resolve(&config).await, CORTEXDB_ENGINE);
 }
 
 #[tokio::test]
@@ -655,6 +662,9 @@ async fn local_only_leaves_a_loopback_cortexdb_alone() {
 
 #[tokio::test]
 async fn standard_mode_still_binds_hosted_memory() {
+    // Another test may hold local-only in the live policy meanwhile.
+    let _privacy =
+        crate::security::live_policy::test_privacy_scope(crate::config::PrivacyMode::Standard);
     let tmp = tempfile::tempdir().unwrap();
     let mut config = config_in(&tmp);
     config.memory.engine = TINYHUMANS_ENGINE.to_string();
@@ -666,4 +676,49 @@ async fn standard_mode_still_binds_hosted_memory() {
 
     assert!(binding.is_on());
     assert_eq!(binds.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
+/// A registered engine bound at `endpoint`, unregistered on drop.
+struct RegisteredAt(&'static str);
+
+impl RegisteredAt {
+    fn new(id: &'static str, endpoint: &'static str) -> Self {
+        crate::memory::engine_registry::register_memory_engine(
+            id,
+            crate::memory::engine_registry::EngineEntry {
+                build: Arc::new(move |_| {
+                    Box::pin(async move {
+                        Binding::On(crate::memory::engine_registry::bound_engine(
+                            id,
+                            endpoint,
+                            Arc::new(tinymemory_api::conformance::ReferenceEngine::new()),
+                        ))
+                    })
+                }),
+                free_background: None,
+            },
+        );
+        Self(id)
+    }
+}
+
+impl Drop for RegisteredAt {
+    fn drop(&mut self) {
+        crate::memory::engine_registry::unregister_memory_engine(self.0);
+    }
+}
+
+#[tokio::test]
+async fn local_only_keeps_any_engine_off_this_device_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = config_in(&tmp);
+    config.privacy.mode = crate::config::PrivacyMode::LocalOnly;
+
+    let _remote = RegisteredAt::new("local-only-remote", "https://memory.example");
+    config.memory.engine = "local-only-remote".into();
+    assert_local_only_off(resolve(&config).await, "local-only-remote");
+
+    let _local = RegisteredAt::new("local-only-loopback", "http://127.0.0.1:7720");
+    config.memory.engine = "local-only-loopback".into();
+    assert!(resolve(&config).await.is_on());
 }

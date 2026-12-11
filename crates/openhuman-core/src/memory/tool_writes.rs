@@ -169,6 +169,9 @@ impl WriteSink for HostWriteSink {
         if super::engine::switched_off(&self.config) {
             return Err(Error::Off("memory is disabled".into()));
         }
+        if let Some(reason) = super::engine::local_only_queue_refusal(&self.config) {
+            return Err(Error::Off(reason));
+        }
         super::ops::saas_confinement(&self.config, Policy::Clamp)?;
         Ok(())
     }
@@ -181,6 +184,11 @@ impl WriteSink for HostWriteSink {
 fn enqueue_operation(config: &Config, operation: WriteOperation, scope: &ToolScope) -> Result<Ack> {
     if super::engine::switched_off(config) {
         return Err(Error::Off("memory is disabled".into()));
+    }
+    // A write queued now runs later: under local-only privacy mode it is not
+    // queued for an engine off this device, so it cannot leave afterwards.
+    if let Some(reason) = super::engine::local_only_queue_refusal(config) {
+        return Err(Error::Off(reason));
     }
     let confinement = super::ops::saas_confinement(config, Policy::Clamp)?;
     let mut reach = scope

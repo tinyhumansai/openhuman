@@ -384,19 +384,26 @@ pub(crate) fn host_binding_with<T>(
     Ok(if root.is_none() { host } else { None })
 }
 
-/// The configured engine with its scope root (`None` legacy).
+/// The configured engine with its scope root (`None` legacy). Under local-only
+/// privacy mode, an engine off this device is off: the built-in engines are
+/// refused before binding, any other once its endpoint is known.
 async fn resolve_configured(config: &Config, root: Option<&str>) -> Binding {
     let engine_id = config.memory.engine.trim().to_string();
-    if let Some(refused) = local_only_refusal(config, &engine_id) {
+    if let Some(refused) = local_only_refusal(config, &engine_id).await {
         return refused;
     }
+    keep_on_device(config, bind_configured(config, &engine_id, root).await).await
+}
+
+/// The configured engine with its scope root, as configured.
+async fn bind_configured(config: &Config, engine_id: &str, root: Option<&str>) -> Binding {
     // A registered engine (`engine_registry`) wins over the built-in match, and
     // is resolved per config, so SaaS admits it for every tenant.
-    if let Some(entry) = super::engine_registry::lookup(&engine_id) {
+    if let Some(entry) = super::engine_registry::lookup(engine_id) {
         tracing::debug!(engine = %engine_id, "[memory:engine] binding a registered engine");
         return (entry.build)(&super::engine_registry::EngineRequest { config, root }).await;
     }
-    match engine_id.as_str() {
+    match engine_id {
         // The hosted engine is registered by the host layer that owns it
         // (`engine_registry`); without one it is simply unavailable.
         TINYHUMANS_ENGINE => off(
@@ -428,32 +435,91 @@ async fn resolve_configured(config: &Config, root: Option<&str>) -> Binding {
     }
 }
 
-/// The off binding for an engine that would take memory off this device while
-/// the privacy mode is local-only: the hosted engine always, CortexDB unless its
-/// endpoint is loopback. `None` for any other engine.
-fn local_only_refusal(config: &Config, engine_id: &str) -> Option<Binding> {
+/// Whether local-only privacy mode is on, in the saved config or the live
+/// policy (a mode switched on since the config was read still counts).
+pub(crate) fn local_only(config: &Config) -> bool {
     use crate::config::PrivacyMode;
-    let local_only = config.privacy.mode == PrivacyMode::LocalOnly
-        || crate::security::live_policy::current_privacy_mode() == PrivacyMode::LocalOnly;
-    if !local_only {
+    config.privacy.mode == PrivacyMode::LocalOnly
+        || crate::security::live_policy::current_privacy_mode() == PrivacyMode::LocalOnly
+}
+
+/// What a memory engine receives: conversation text, sent to `engine`.
+fn memory_egress(engine: &str, external: bool) -> crate::security::egress::EgressDescriptor {
+    use crate::security::egress::{DataKind, EgressDescriptor, EgressReason};
+    EgressDescriptor::new(
+        "memory",
+        engine,
+        external,
+        EgressReason::Integration,
+        vec![DataKind::Prompt],
+    )
+}
+
+/// The privacy verdict for memory going to `engine` under local-only mode,
+/// from the security module. A destination on this device never leaves it.
+async fn local_only_verdict(engine: &str, endpoint: Option<&str>) -> Option<String> {
+    let external = endpoint.is_none_or(|endpoint| !is_loopback_endpoint(endpoint));
+    if !external {
+        return None;
+    }
+    crate::security::egress::privacy::egress_blocks_message(
+        crate::config::PrivacyMode::LocalOnly,
+        &memory_egress(engine, external),
+    )
+    .await
+}
+
+/// The off binding for a built-in engine that would take memory off this
+/// device under local-only privacy mode, decided before binding: the hosted
+/// engine always, CortexDB unless its endpoint is loopback. `None` otherwise.
+async fn local_only_refusal(config: &Config, engine_id: &str) -> Option<Binding> {
+    if !local_only(config) {
         return None;
     }
     let endpoint = match engine_id {
         TINYHUMANS_ENGINE => None,
-        CORTEXDB_ENGINE => {
-            let endpoint = cortexdb_endpoint(config);
-            if is_loopback_endpoint(&endpoint) {
-                return None;
-            }
-            Some(endpoint)
-        }
+        CORTEXDB_ENGINE => Some(cortexdb_endpoint(config)),
         _ => return None,
     };
+    let reason = local_only_verdict(engine_id, endpoint.as_deref()).await?;
     tracing::debug!(engine = %engine_id, "[memory:engine] local-only privacy mode keeps memory off");
-    Some(off(Some(engine_id), endpoint, LOCAL_ONLY_REASON))
+    Some(off(Some(engine_id), endpoint, &reason))
 }
 
-const LOCAL_ONLY_REASON: &str = "Local-only privacy mode keeps memory on this device";
+/// Under local-only privacy mode, any other bound engine whose endpoint is not
+/// on this device is off.
+async fn keep_on_device(config: &Config, binding: Binding) -> Binding {
+    let Binding::On(bound) = binding else {
+        return binding;
+    };
+    if !local_only(config) {
+        return Binding::On(bound);
+    }
+    match local_only_verdict(&bound.id, Some(&bound.endpoint)).await {
+        Some(reason) => {
+            tracing::debug!(engine = %bound.id, "[memory:engine] local-only privacy mode keeps a bound engine off");
+            off(Some(&bound.id), Some(bound.endpoint.clone()), &reason)
+        }
+        None => Binding::On(bound),
+    }
+}
+
+/// The local-only refusal for a write queued now and sent later, decided
+/// without binding: only CortexDB on this device may receive it, since another
+/// engine's endpoint is not known until it binds.
+pub(crate) fn local_only_queue_refusal(config: &Config) -> Option<String> {
+    if !local_only(config) {
+        return None;
+    }
+    let engine = config.memory.engine.trim();
+    if engine == CORTEXDB_ENGINE && is_loopback_endpoint(&cortexdb_endpoint(config)) {
+        return None;
+    }
+    Some(format!(
+        "Local-only privacy mode is active: this action needs external service \
+         `{engine}`. Disable local-only mode in Settings to allow it."
+    ))
+}
 
 /// Why memory answers off while `[components] memory = false`.
 const COMPONENT_OFF_REASON: &str = "memory component is disabled ([components] memory = false)";
