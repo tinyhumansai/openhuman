@@ -511,11 +511,24 @@ impl ApprovalGate {
     /// [`Self::decide`] for `ApproveAlwaysForTool`. The engine keeps the grant
     /// durably and approves that exact tool in that exact flow from then on.
     pub fn insert_flow_trust(&self, flow_id: &str, tool_name: &str) -> anyhow::Result<()> {
+        self.insert_flow_trust_for(self.config(), flow_id, tool_name)
+    }
+
+    /// [`Self::insert_flow_trust`] for `profile`, the one the request was decided
+    /// under, even if the active profile changes before the grant is saved.
+    pub(crate) fn insert_flow_trust_for(
+        &self,
+        profile: Arc<Config>,
+        flow_id: &str,
+        tool_name: &str,
+    ) -> anyhow::Result<()> {
         let tenant = current_route_tenant();
         let (flow, tool) = (flow_id.to_owned(), tool_name.to_owned());
-        self.run_engine(
-            |engine| async move { engine.grant_flow_trust(&tenant, &flow, &tool).await },
-        )?
+        self.run_engine(|engine| async move {
+            engine
+                .grant_flow_trust_in(&profile, &tenant, &flow, &tool)
+                .await
+        })?
         .map_err(|error| anyhow::anyhow!("could not save the flow trust: {error}"))
     }
 

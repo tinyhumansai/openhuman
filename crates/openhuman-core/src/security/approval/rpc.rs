@@ -325,6 +325,10 @@ pub async fn approval_decide(
         );
         anyhow!(error)
     })?;
+    // The profile this decision is made under. A profile change denies every
+    // parked request first, so a request still decidable belongs to it, and a
+    // flow grant below is saved here even if the profile changes meanwhile.
+    let profile = gate.config_snapshot();
     let decided = decide_off_the_caller_runtime(
         std::sync::Arc::clone(&gate),
         tenant,
@@ -439,7 +443,7 @@ pub async fn approval_decide(
     if decision == ApprovalDecision::ApproveAlwaysForFlow {
         match &row.source_context {
             Some(ApprovalSourceContext::Flow { flow_id, .. }) => {
-                match gate.insert_flow_trust(flow_id, &row.tool_name) {
+                match gate.insert_flow_trust_for(profile, flow_id, &row.tool_name) {
                     Ok(()) => {
                         tracing::info!(
                             flow_id = flow_id.as_str(),

@@ -60,7 +60,7 @@ impl ApprovalGate {
         Arc::clone(&self.config.read())
     }
 
-    #[cfg(test)]
+    /// The profile the gate answers for right now.
     pub(crate) fn config_snapshot(&self) -> Arc<Config> {
         self.config()
     }

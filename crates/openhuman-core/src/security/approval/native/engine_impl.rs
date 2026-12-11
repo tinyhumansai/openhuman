@@ -433,8 +433,19 @@ impl ApprovalEngine for NativeEngine {
         flow_id: &str,
         tool: &str,
     ) -> Result<(), EngineError> {
+        let config = self.config();
+        self.grant_flow_trust_in(&config, tenant, flow_id, tool).await
+    }
+
+    async fn grant_flow_trust_in(
+        &self,
+        config: &Config,
+        tenant: &crate::core::runtime::Tenant,
+        flow_id: &str,
+        tool: &str,
+    ) -> Result<(), EngineError> {
         let proxy = self.proxy().await?;
-        let scope = self.flow_scope(&proxy, tenant).await?;
+        let scope = Self::flow_scope(config, &proxy, tenant).await?;
         let _guard = scope.stream.lock().await;
         let generation = Self::generation(&proxy).await?;
         let audit = Self::correlation(&scope, generation).await?;
@@ -588,7 +599,7 @@ impl ApprovalEngine for NativeEngine {
         tool: &str,
     ) -> Result<bool, EngineError> {
         let proxy = self.proxy().await?;
-        let scope = self.flow_scope(&proxy, tenant).await?;
+        let scope = Self::flow_scope(&self.config(), &proxy, tenant).await?;
         let _guard = scope.stream.lock().await;
         let generation = Self::generation(&proxy).await?;
         let audit = Self::correlation(&scope, generation).await?;
@@ -616,7 +627,7 @@ impl ApprovalEngine for NativeEngine {
         flow_id: &str,
     ) -> Result<Vec<String>, EngineError> {
         let proxy = self.proxy().await?;
-        let scope = self.flow_scope(&proxy, tenant).await?;
+        let scope = Self::flow_scope(&self.config(), &proxy, tenant).await?;
         let listed: FlowTrustList2 = proxy
             .call_confidential(
                 names::methods::LIST_FLOW_TRUST2,

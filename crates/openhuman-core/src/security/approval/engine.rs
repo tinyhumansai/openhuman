@@ -276,6 +276,19 @@ pub(crate) trait ApprovalEngine: sealed::Sealed + std::fmt::Debug + Send + Sync 
         tool: &str,
     ) -> Result<(), EngineError>;
 
+    /// [`Self::grant_flow_trust`] under the profile `config` belongs to, not the
+    /// engine's current one, so a decision's grant stays with the profile its
+    /// request was parked under. Engines with no profile state grant as usual.
+    async fn grant_flow_trust_in(
+        &self,
+        _config: &crate::config::Config,
+        tenant: &Tenant,
+        flow_id: &str,
+        tool: &str,
+    ) -> Result<(), EngineError> {
+        self.grant_flow_trust(tenant, flow_id, tool).await
+    }
+
     /// Withdraw the trust of `tool` inside `flow_id`; `Ok(false)` when there was
     /// none.
     async fn revoke_flow_trust(

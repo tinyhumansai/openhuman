@@ -684,5 +684,34 @@ async fn a_flow_trust_the_module_holds_approves_that_tool_in_that_flow_after_a_r
     ));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+#[cfg(feature = "native-security-tests")]
+async fn a_flow_grant_for_a_profile_stays_with_it_after_a_rebind() {
+    let world = world().await;
+    let tenant = crate::core::runtime::Tenant::default();
+    let other_dir = tempfile::tempdir().unwrap();
+    let other_config = Config {
+        workspace_dir: other_dir.path().to_path_buf(),
+        ..Config::default()
+    };
+    ApprovalEngine::rebind(&world.engine, &other_config);
+
+    world
+        .engine
+        .grant_flow_trust_in(&world.config, &tenant, "flow-1", "http_request")
+        .await
+        .expect("the module keeps the flow trust");
+
+    assert!(
+        world.engine.flow_trust(&tenant, "flow-1").await.unwrap().is_empty(),
+        "the active profile never approved it"
+    );
+    ApprovalEngine::rebind(&world.engine, &world.config);
+    assert_eq!(
+        world.engine.flow_trust(&tenant, "flow-1").await.unwrap(),
+        ["http_request"]
+    );
+}
+
 #[path = "engine_origin_tests.rs"]
 mod origin_tests;

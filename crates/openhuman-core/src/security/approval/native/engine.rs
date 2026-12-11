@@ -182,15 +182,14 @@ impl NativeEngine {
     /// strict-flow subject, registered with the restrictive posture if it is new
     /// (the next gated call refreshes it to the user's configuration).
     async fn flow_scope(
-        &self,
+        config: &Config,
         proxy: &SecurityProxy,
         tenant: &crate::core::runtime::Tenant,
     ) -> Result<std::sync::Arc<ScopeEntry>, EngineError> {
-        let config = self.config();
-        let subject = Self::subject(&config, tenant, Variant::FlowStrict)?;
+        let subject = Self::subject(config, tenant, Variant::FlowStrict)?;
         let generation = Self::generation(proxy).await?;
         scopes::ensure(
-            &config,
+            config,
             proxy,
             subject,
             &super::super::engine::Posture {

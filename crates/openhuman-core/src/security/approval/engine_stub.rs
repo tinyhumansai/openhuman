@@ -83,6 +83,8 @@ pub(crate) struct StubEngine {
     decide_waits_for: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// The durable flow trust the module keeps: `(flow, tool)` pairs.
     trust: Mutex<std::collections::BTreeSet<(String, String)>>,
+    /// The workspace of the profile each flow grant was made for, in order.
+    flow_grant_workspaces: Mutex<Vec<std::path::PathBuf>>,
     /// Durable whole-tool trust keyed by the exact tenant and posture variant.
     tool_trust: Mutex<HashSet<(Tenant, Variant, String)>>,
     /// Legacy `auto_approve` entries already imported, per tenant. The module
@@ -164,6 +166,14 @@ impl StubEngine {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&(tenant.clone(), variant, tool.to_owned()));
+    }
+
+    /// The workspace of the profile each flow grant was made for, in order.
+    pub(crate) fn flow_grant_workspaces(&self) -> Vec<std::path::PathBuf> {
+        self.flow_grant_workspaces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Make every later `check` fail, as a module that cannot answer does.
@@ -575,6 +585,21 @@ impl ApprovalEngine for StubEngine {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert((flow_id.to_owned(), tool.to_owned()));
+        Ok(())
+    }
+
+    async fn grant_flow_trust_in(
+        &self,
+        config: &crate::config::Config,
+        tenant: &Tenant,
+        flow_id: &str,
+        tool: &str,
+    ) -> Result<(), EngineError> {
+        self.grant_flow_trust(tenant, flow_id, tool).await?;
+        self.flow_grant_workspaces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(config.workspace_dir.clone());
         Ok(())
     }
 
