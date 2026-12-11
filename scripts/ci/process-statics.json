@@ -978,5 +978,15 @@
     "category": "A",
     "reason": "The browser.egress section TinyComputer's callback-bound load admitted. TinyComputer is one module per process with one host config, and TinyBus refuses a refresh that differs from what was loaded, so this mirrors the module's own process-wide config. It holds the operator's [browser] upstream_proxies (process configuration), never tenant data.",
     "verification": "modules/browser_egress_host_tests.rs: a_refresh_keeps_the_upstream_proxies_admitted_at_load"
+  },
+  {
+    "file": "crates/openhuman-core/src/tools/impl/browser/browser_task_owner.rs",
+    "scope": "",
+    "name": "OWNERS",
+    "type": "OnceLock<Mutex<Owners>>",
+    "count": 1,
+    "category": "B",
+    "reason": "Maps a browser task id to the key of the conversation that started it, and every continue, answer or cancel must present that same key, so one conversation or profile cannot act on another's task; entries are bounded and released when a task finishes.",
+    "verification": "tools/impl/browser/browser_task_owner_tests.rs: another_conversation_cannot_continue_or_cancel_a_task, threadless_tools_do_not_share_an_owner"
   }
 ]
