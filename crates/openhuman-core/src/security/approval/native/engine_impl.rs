@@ -94,17 +94,12 @@ impl ApprovalEngine for NativeEngine {
             )));
         }
         let proxy = self.proxy().await?;
-        let subject = self.subject(&input.tenant, input.variant)?;
+        let config = self.config();
+        let subject = Self::subject(&config, &input.tenant, input.variant)?;
         let generation = Self::generation(&proxy).await?;
-        let scope = scopes::ensure(
-            &self.config(),
-            &proxy,
-            subject.clone(),
-            &input.posture,
-            generation,
-        )
-        .await
-        .map_err(EngineError::Unavailable)?;
+        let scope = scopes::ensure(&config, &proxy, subject.clone(), &input.posture, generation)
+            .await
+            .map_err(EngineError::Unavailable)?;
         #[cfg(feature = "legacy-import")]
         if !crate::core::runtime::is_saas()
             && input.variant == Variant::Standard
@@ -472,10 +467,11 @@ impl ApprovalEngine for NativeEngine {
             return Err(unavailable("TinySecurity refuses this tool name"));
         }
         let proxy = self.proxy().await?;
-        let subject = self.subject(tenant, variant)?;
+        let config = self.config();
+        let subject = Self::subject(&config, tenant, variant)?;
         let generation = Self::generation(&proxy).await?;
         let scope = scopes::ensure(
-            &self.config(),
+            &config,
             &proxy,
             subject,
             &Posture {
@@ -515,9 +511,10 @@ impl ApprovalEngine for NativeEngine {
         posture: Posture,
     ) -> Result<Vec<crate::security::approval::types::ToolTrustEntry>, EngineError> {
         let proxy = self.proxy().await?;
-        let subject = self.subject(tenant, variant)?;
+        let config = self.config();
+        let subject = Self::subject(&config, tenant, variant)?;
         let generation = Self::generation(&proxy).await?;
-        let scope = scopes::ensure(&self.config(), &proxy, subject, &posture, generation)
+        let scope = scopes::ensure(&config, &proxy, subject, &posture, generation)
             .await
             .map_err(EngineError::Unavailable)?;
         let listed: ToolTrustList2 = proxy
@@ -554,9 +551,10 @@ impl ApprovalEngine for NativeEngine {
             return Err(unavailable("invalid TinySecurity tool grant id"));
         }
         let proxy = self.proxy().await?;
-        let subject = self.subject(tenant, variant)?;
+        let config = self.config();
+        let subject = Self::subject(&config, tenant, variant)?;
         let generation = Self::generation(&proxy).await?;
-        let scope = scopes::ensure(&self.config(), &proxy, subject, &posture, generation)
+        let scope = scopes::ensure(&config, &proxy, subject, &posture, generation)
             .await
             .map_err(EngineError::Unavailable)?;
         let _guard = scope.stream.lock().await;

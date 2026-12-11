@@ -164,13 +164,13 @@ impl NativeEngine {
     /// The subject a call runs under: the tenant, the workspace and the agent,
     /// with the variant that selects its posture.
     pub(super) fn subject(
-        &self,
+        config: &Config,
         tenant: &crate::core::runtime::Tenant,
         variant: Variant,
     ) -> Result<SubjectScope, EngineError> {
         let mut subject = policy_translation::subject_scope(
             tenant,
-            &self.config().workspace_dir,
+            &config.workspace_dir,
             crate::core::runtime::is_saas(),
         )
         .map_err(EngineError::Unavailable)?;
@@ -186,10 +186,11 @@ impl NativeEngine {
         proxy: &SecurityProxy,
         tenant: &crate::core::runtime::Tenant,
     ) -> Result<std::sync::Arc<ScopeEntry>, EngineError> {
-        let subject = self.subject(tenant, Variant::FlowStrict)?;
+        let config = self.config();
+        let subject = Self::subject(&config, tenant, Variant::FlowStrict)?;
         let generation = Self::generation(proxy).await?;
         scopes::ensure(
-            &self.config(),
+            &config,
             proxy,
             subject,
             &super::super::engine::Posture {

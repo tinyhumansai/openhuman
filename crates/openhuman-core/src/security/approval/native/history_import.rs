@@ -345,12 +345,13 @@ impl NativeEngine {
         proxy: &SecurityProxy,
         tenant: &Tenant,
     ) -> Result<std::sync::Arc<ScopeEntry>, EngineError> {
-        let subject = self.subject(tenant, Variant::Standard)?;
+        let config = self.config();
+        let subject = Self::subject(&config, tenant, Variant::Standard)?;
         let generation = Self::generation(proxy).await?;
         // The import and an orphan's dismissal only need the scope to exist;
         // a live check's posture for the same subject stays as it is.
         scopes::ensure_keeping_posture(
-            &self.config(),
+            &config,
             proxy,
             subject,
             &Posture {

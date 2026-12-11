@@ -13,11 +13,45 @@ fn a_rebound_engine_derives_its_subject_from_the_new_workspace() {
     let second = tempfile::tempdir().unwrap();
     let engine = NativeEngine::production(config_at(first.path()));
     let tenant = crate::core::runtime::Tenant::default();
-    let before = engine.subject(&tenant, Variant::Standard).unwrap();
 
     ApprovalEngine::rebind(&engine, &config_at(second.path()));
 
-    let after = engine.subject(&tenant, Variant::Standard).unwrap();
-    assert_ne!(before.workspace, after.workspace);
-    assert_eq!(after.workspace, second.path().to_string_lossy());
+    let subject = NativeEngine::subject(&engine.config(), &tenant, Variant::Standard).unwrap();
+    assert_eq!(subject.workspace, second.path().to_string_lossy());
+}
+
+async fn trusted_tools(engine: &NativeEngine) -> Vec<String> {
+    engine
+        .tool_trust(
+            &crate::core::runtime::Tenant::default(),
+            Variant::Standard,
+            Posture::default(),
+        )
+        .await
+        .expect("list tool trust")
+        .into_iter()
+        .map(|entry| entry.tool)
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rebound_engine_keeps_each_workspaces_tool_trust_apart() {
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let engine = NativeEngine::production(config_at(first.path()));
+    engine
+        .grant_tool_trust(
+            &crate::core::runtime::Tenant::default(),
+            Variant::Standard,
+            "gmail_send",
+        )
+        .await
+        .expect("grant tool trust");
+    assert_eq!(trusted_tools(&engine).await, ["gmail_send"]);
+
+    ApprovalEngine::rebind(&engine, &config_at(second.path()));
+    assert!(trusted_tools(&engine).await.is_empty());
+
+    ApprovalEngine::rebind(&engine, &config_at(first.path()));
+    assert_eq!(trusted_tools(&engine).await, ["gmail_send"]);
 }
