@@ -387,3 +387,27 @@ async fn pick_listen_port_identifies_ipv6_openhuman_listener_when_supported() {
         matches!(error, PickListenPortError::WouldTakeOver { preferred, fingerprint } if preferred == port && fingerprint == "openhuman-core")
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn adopt_listener_takes_the_handed_socket() {
+    use std::os::fd::{AsRawFd, IntoRawFd};
+
+    let handed = reserve_port();
+    let addr = handed.local_addr().unwrap();
+    let fd = handed.into_raw_fd();
+    let listener = adopt_listener(std::ffi::OsStr::new(&fd.to_string())).expect("adopt");
+    assert_eq!(listener.local_addr().unwrap(), addr);
+    assert_ne!(listener.as_raw_fd(), fd);
+    std::net::TcpStream::connect(addr).expect("the adopted socket still listens");
+}
+
+#[cfg(unix)]
+#[test]
+fn adopt_listener_rejects_a_non_socket() {
+    use std::os::fd::IntoRawFd;
+
+    let fd = std::fs::File::open("/dev/null").unwrap().into_raw_fd();
+    assert!(adopt_listener(std::ffi::OsStr::new(&fd.to_string())).is_err());
+    assert!(adopt_listener(std::ffi::OsStr::new("not-a-number")).is_err());
+}

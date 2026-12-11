@@ -78,6 +78,7 @@ async fn close_request_under(replay: &SessionRunOptions) -> (Vec<String>, Vec<St
         "host-selected-model",
         0.0,
         None,
+        None,
         &tinytools_agent::dialect::NativeDialect,
         &history(),
         "summarize",

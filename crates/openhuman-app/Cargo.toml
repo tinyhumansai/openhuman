@@ -71,6 +71,7 @@ serde_json = "1"
 # `openhuman-rpc`'s own: `http-client` (the relay client), `server` (the
 # embedded JSON-RPC server and `host::desktop`) and `jev` (the Jev-backed
 # `tool_search` ranker the product ships).
+tinystoragedrivers-document = { path = "../../vendor/tinystoragedrivers/crates/tinystoragedrivers-document", default-features = false, features = ["file"] }
 openhuman-rpc = { path = "../openhuman-rpc", default-features = false, features = [
     "os-keyring",
     "http-client",

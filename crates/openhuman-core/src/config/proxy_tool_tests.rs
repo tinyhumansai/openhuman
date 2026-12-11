@@ -415,3 +415,70 @@ async fn unknown_action_returns_error() {
         Ok(r) => assert!(r.is_error, "expected error for unknown action"),
     }
 }
+
+// ── proxy URLs in tool output ────────────────────────────────────
+
+#[test]
+fn proxy_json_shows_proxy_hosts_without_userinfo() {
+    let proxy = ProxyConfig {
+        http_proxy: Some("http://http-user:http-pass@proxy.example.test:8080".into()),
+        https_proxy: Some("http://https-user:https-pass@proxy.example.test:8443".into()),
+        all_proxy: Some("socks5://all-user:all-pass@proxy.example.test:1080".into()),
+        ..ProxyConfig::default()
+    };
+
+    let json = ProxyConfigTool::proxy_json(&proxy);
+
+    assert_eq!(json["http_proxy"], "http://***@proxy.example.test:8080");
+    assert_eq!(json["https_proxy"], "http://***@proxy.example.test:8443");
+    assert_eq!(json["all_proxy"], "socks5://***@proxy.example.test:1080");
+}
+
+#[tokio::test]
+async fn get_action_shows_proxy_hosts_without_userinfo() {
+    let _proxy = RuntimeProxyRestore::hold().await;
+    let tmp = TempDir::new().unwrap();
+    let mut config = Config {
+        workspace_dir: tmp.path().join("workspace"),
+        action_dir: tmp.path().join("workspace"),
+        config_path: tmp.path().join("config.toml"),
+        ..Config::default()
+    };
+    config.proxy.http_proxy = Some("http://file-user:file-pass@proxy.example.test:8080".into());
+    config.save().await.unwrap();
+    set_runtime_proxy_config(ProxyConfig {
+        all_proxy: Some("socks5://live-user:live-pass@proxy.example.test:1080".into()),
+        ..ProxyConfig::default()
+    });
+    let previous_env = std::env::var("HTTP_PROXY").ok();
+    std::env::set_var(
+        "HTTP_PROXY",
+        "http://env-user:env-pass@proxy.example.test:3128",
+    );
+
+    let result = ProxyConfigTool::new(Arc::new(config), test_security())
+        .execute(json!({"action": "get"}))
+        .await;
+
+    match previous_env {
+        Some(value) => std::env::set_var("HTTP_PROXY", value),
+        None => std::env::remove_var("HTTP_PROXY"),
+    }
+    let output = result.unwrap().output();
+    for hidden in ["file-pass", "live-pass", "env-pass"] {
+        assert!(!output.contains(hidden), "{hidden} in {output}");
+    }
+    let output: Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(
+        output["proxy"]["http_proxy"],
+        "http://***@proxy.example.test:8080"
+    );
+    assert_eq!(
+        output["runtime_proxy"]["all_proxy"],
+        "socks5://***@proxy.example.test:1080"
+    );
+    assert_eq!(
+        output["environment"]["HTTP_PROXY"],
+        "http://***@proxy.example.test:3128"
+    );
+}

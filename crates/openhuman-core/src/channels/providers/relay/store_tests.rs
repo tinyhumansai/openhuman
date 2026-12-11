@@ -61,37 +61,45 @@ async fn an_inbound_message_is_recorded_once() {
     assert_eq!(messages[0].extra_metadata["channel"], "telegram");
 }
 
+async fn append_legacy(dir: &Path, thread: &str, id: &str, sender: &str, content: &str) {
+    conversations::append_message(
+        crate::core::runtime::DispatchCtx::ambient(),
+        dir.to_path_buf(),
+        thread.to_string(),
+        ConversationMessage {
+            id: id.to_string(),
+            content: content.to_string(),
+            message_type: "text".to_string(),
+            extra_metadata: json!({ "scope": "channel", "channel": "telegram" }),
+            sender: sender.to_string(),
+            created_at: Utc::now().to_rfc3339(),
+        },
+    )
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
-async fn replies_are_recorded_and_seed_the_next_turn() {
+async fn legacy_rows_seed_the_next_turn() {
     let tmp = tempfile::tempdir().unwrap();
-    let first = params("m1", "hello");
     let thread = RELAY_THREAD_ID.to_owned();
     record_inbound(
         &crate::core::runtime::DispatchCtx::ambient(),
         tmp.path(),
-        &first,
+        &params("m0", "first"),
         &thread,
     )
     .await
     .unwrap();
-    record_reply(
-        &crate::core::runtime::DispatchCtx::ambient(),
+    append_legacy(tmp.path(), &thread, "user:old1", "user", "hello").await;
+    append_legacy(
         tmp.path(),
-        &first,
         &thread,
-        &[],
+        "assistant:old1",
+        "assistant",
+        "hi\n\nthere",
     )
-    .await
-    .expect("nothing sent, nothing recorded");
-    record_reply(
-        &crate::core::runtime::DispatchCtx::ambient(),
-        tmp.path(),
-        &first,
-        &thread,
-        &["hi".into(), "there".into()],
-    )
-    .await
-    .unwrap();
+    .await;
     let second = params("m2", "again");
     record_inbound(
         &crate::core::runtime::DispatchCtx::ambient(),
@@ -121,7 +129,7 @@ async fn replies_are_recorded_and_seed_the_next_turn() {
             ("user".to_string(), "hello".to_string()),
             ("assistant".to_string(), "hi\n\nthere".to_string()),
         ],
-        "earlier turns only, not the message being answered"
+        "earlier legacy turns only, not the message being answered"
     );
     let limited = prior_turns(
         &crate::core::runtime::DispatchCtx::ambient(),
@@ -134,6 +142,53 @@ async fn replies_are_recorded_and_seed_the_next_turn() {
     .unwrap();
     assert_eq!(limited.len(), 1);
     assert_eq!(limited[0].content, "hi\n\nthere", "the most recent rows");
+}
+
+#[tokio::test]
+async fn rows_the_relay_records_do_not_seed_the_next_turn() {
+    let tmp = tempfile::tempdir().unwrap();
+    let first = params("m1", "text the turn never accepted");
+    let thread = RELAY_THREAD_ID.to_owned();
+    record_inbound(
+        &crate::core::runtime::DispatchCtx::ambient(),
+        tmp.path(),
+        &first,
+        &thread,
+    )
+    .await
+    .unwrap();
+    record_reply(
+        &crate::core::runtime::DispatchCtx::ambient(),
+        tmp.path(),
+        &first,
+        &thread,
+        &["refused".into()],
+    )
+    .await
+    .unwrap();
+    record_inbound(
+        &crate::core::runtime::DispatchCtx::ambient(),
+        tmp.path(),
+        &params("m2", "again"),
+        &thread,
+    )
+    .await
+    .unwrap();
+
+    let prior = prior_turns(
+        &crate::core::runtime::DispatchCtx::ambient(),
+        tmp.path(),
+        &thread,
+        "m2",
+        10,
+    )
+    .await
+    .unwrap();
+    assert!(
+        prior.is_empty(),
+        "the session owns relayed turns; got {:?}",
+        prior.iter().map(|m| &m.content).collect::<Vec<_>>()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

@@ -57,7 +57,7 @@ async fn serve_relative_path(state: HostedDirState, headers: HeaderMap, path: &s
         Ok(metadata) if metadata.is_dir() => {
             serve_directory(&state.root_dir, &resolved, path).await
         }
-        Ok(metadata) if metadata.is_file() => serve_file(&resolved).await,
+        Ok(metadata) if metadata.is_file() => serve_file(&resolved, Path::new(path)).await,
         Ok(_) => (StatusCode::NOT_FOUND, "not found").into_response(),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             (StatusCode::NOT_FOUND, "not found").into_response()
@@ -77,7 +77,7 @@ async fn serve_relative_path(state: HostedDirState, headers: HeaderMap, path: &s
     }
 }
 
-async fn serve_file(path: &Path) -> Response {
+async fn serve_file(path: &Path, content_type_path: &Path) -> Response {
     match tokio::fs::File::open(path).await {
         Ok(file) => {
             let stream = ReaderStream::new(file);
@@ -85,7 +85,7 @@ async fn serve_file(path: &Path) -> Response {
             *response.status_mut() = StatusCode::OK;
             response.headers_mut().insert(
                 header::CONTENT_TYPE,
-                HeaderValue::from_static(content_type_for_path(path)),
+                HeaderValue::from_static(content_type_for_path(content_type_path)),
             );
             response
         }
@@ -105,13 +105,24 @@ async fn serve_file(path: &Path) -> Response {
 }
 
 async fn serve_directory(root_dir: &Path, dir: &Path, requested_path: &str) -> Response {
-    let index_path = dir.join("index.html");
+    let index_request = format!("{}/index.html", requested_path.trim_end_matches('/'));
+    let index_path = match resolve_request_path(root_dir, &index_request) {
+        Ok(path) => path,
+        Err(error) => {
+            log::warn!(
+                "{LOG_PREFIX} rejected index path='{}': {}",
+                index_request,
+                error
+            );
+            return (StatusCode::BAD_REQUEST, error).into_response();
+        }
+    };
     if tokio::fs::metadata(&index_path)
         .await
         .map(|metadata| metadata.is_file())
         .unwrap_or(false)
     {
-        return serve_file(&index_path).await;
+        return serve_file(&index_path, Path::new("index.html")).await;
     }
 
     match tokio::fs::read_dir(dir).await {

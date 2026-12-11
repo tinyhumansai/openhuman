@@ -551,13 +551,13 @@ async fn flow_origin_park_publishes_flow_approval_request_and_notification() {
                 }),
                 "composio",
                 "post to slack",
-                serde_json::json!({}),
+                serde_json::json!({"channel": "general", "text_chars": 12}),
             ),
         )
         .await
     });
 
-    let (request_id, run_id, tool_name) = tokio::time::timeout(
+    let (request_id, run_id, tool_name, args_redacted) = tokio::time::timeout(
         Duration::from_secs(5),
         find_flow_approval_requested(&mut event_rx, "flow-9"),
     )
@@ -565,6 +565,8 @@ async fn flow_origin_park_publishes_flow_approval_request_and_notification() {
     .expect("timed out waiting for FlowApprovalRequested");
     assert_eq!(run_id, "run-9");
     assert_eq!(tool_name, "composio");
+    assert_eq!(args_redacted["channel"], "general");
+    assert_eq!(args_redacted["text_chars"], 12);
 
     let notif = tokio::time::timeout(
         Duration::from_secs(5),

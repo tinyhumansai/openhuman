@@ -1,4 +1,4 @@
-use super::{expand_enabled_tool_names, filter_tools_by_user_preference};
+use super::{expand_enabled_tool_names, filter_tools_by_user_preference, ToolSelection};
 use async_trait::async_trait;
 use tinytools::{Tool, ToolResult};
 
@@ -57,7 +57,7 @@ fn tools(names: &[&'static str]) -> Vec<Box<dyn Tool>> {
 #[test]
 fn empty_preference_list_is_a_noop() {
     let mut t = tools(&["cron_add", "shell", "file_read"]);
-    filter_tools_by_user_preference(&mut t, &[]);
+    filter_tools_by_user_preference(&mut t, &ToolSelection::default());
     assert_eq!(names(&t).len(), 3);
 }
 
@@ -69,7 +69,7 @@ fn empty_preference_list_is_a_noop() {
 fn retains_cron_when_snapshot_predates_cron_family() {
     let mut t = tools(&["cron_add", "cron_list", "web_search_tool", "shell"]);
     // Snapshot only references web_search; the cron family is absent.
-    filter_tools_by_user_preference(&mut t, &["web_search_tool".to_string()]);
+    filter_tools_by_user_preference(&mut t, &on(&["web_search_tool"]));
     let kept = names(&t);
     assert!(
         kept.contains(&"cron_add"),
@@ -90,7 +90,7 @@ fn retains_cron_when_snapshot_predates_cron_family() {
 fn retains_default_on_cron_sibling_even_when_family_referenced() {
     let mut t = tools(&["cron_add", "cron_list", "shell"]);
     // Snapshot references the cron family via cron_list but omits cron_add.
-    filter_tools_by_user_preference(&mut t, &["cron_list".to_string()]);
+    filter_tools_by_user_preference(&mut t, &on(&["cron_list"]));
     let kept = names(&t);
     assert!(kept.contains(&"cron_list"));
     assert!(
@@ -106,7 +106,7 @@ fn retains_default_on_cron_sibling_even_when_family_referenced() {
 fn strips_default_off_family_when_not_opted_in() {
     let mut t = tools(&["service_start", "service_stop", "file_read", "cron_add"]);
     // Snapshot references only file_read (a default-ON family).
-    filter_tools_by_user_preference(&mut t, &["file_read".to_string()]);
+    filter_tools_by_user_preference(&mut t, &on(&["file_read"]));
     let kept = names(&t);
     assert!(
         !kept.contains(&"service_start"),
@@ -130,7 +130,7 @@ fn strips_default_off_family_when_not_opted_in() {
 #[test]
 fn retains_default_off_family_when_opted_in() {
     let mut t = tools(&["service_start", "service_stop", "file_read"]);
-    filter_tools_by_user_preference(&mut t, &["service_lifecycle".to_string()]);
+    filter_tools_by_user_preference(&mut t, &on(&["service_lifecycle"]));
     let kept = names(&t);
     assert!(kept.contains(&"service_start"));
     assert!(kept.contains(&"service_stop"));
@@ -140,7 +140,7 @@ fn retains_default_off_family_when_opted_in() {
 #[test]
 fn ui_toggle_id_enables_whole_cron_family() {
     let mut t = tools(&["cron_add", "cron_list", "cron_remove", "service_start"]);
-    filter_tools_by_user_preference(&mut t, &["cron".to_string()]);
+    filter_tools_by_user_preference(&mut t, &on(&["cron"]));
     let kept = names(&t);
     assert!(kept.contains(&"cron_add"));
     assert!(kept.contains(&"cron_list"));
@@ -149,14 +149,81 @@ fn ui_toggle_id_enables_whole_cron_family() {
     assert!(!kept.contains(&"service_start"));
 }
 
-/// A list whose entries match no known UI ID or tool name yields an empty
-/// allowed set, tripping the safety fallback that leaves tools unfiltered.
-#[test]
-fn unrecognized_only_list_leaves_tools_unfiltered() {
-    let mut t = tools(&["cron_add", "service_start"]);
-    filter_tools_by_user_preference(&mut t, &["totally_unknown".to_string()]);
-    assert_eq!(names(&t).len(), 2);
+fn on(enabled: &[&str]) -> ToolSelection {
+    ToolSelection {
+        enabled: enabled.iter().map(|n| n.to_string()).collect(),
+        disabled: Vec::new(),
+    }
 }
 
-// #3762: enabling the App UI Control / App Automation tool is the opt-in
-// for the mutating click/type actions.
+/// A saved list whose entries match no known UI ID or tool name is still a
+/// saved selection: families fall back to their defaults.
+#[test]
+fn unrecognized_only_list_applies_family_defaults() {
+    let mut t = tools(&["cron_add", "service_start"]);
+    filter_tools_by_user_preference(&mut t, &on(&["totally_unknown"]));
+    assert_eq!(names(&t), vec!["cron_add"]);
+}
+
+#[test]
+fn default_on_family_switched_off_is_removed() {
+    let mut t = tools(&["cron_add", "cron_list", "shell", "file_read", "memory"]);
+    let selection = ToolSelection {
+        enabled: vec!["file_read".into()],
+        disabled: vec!["cron".into(), "shell".into()],
+    };
+    filter_tools_by_user_preference(&mut t, &selection);
+    assert_eq!(names(&t), vec!["file_read", "memory"]);
+}
+
+#[test]
+fn switched_off_wins_over_switched_on() {
+    let mut t = tools(&["browser", "browser_open", "file_read"]);
+    let selection = ToolSelection {
+        enabled: vec!["browser".into(), "browser_open".into(), "file_read".into()],
+        disabled: vec!["browser".into()],
+    };
+    filter_tools_by_user_preference(&mut t, &selection);
+    assert_eq!(names(&t), vec!["browser_open", "file_read"]);
+}
+
+#[test]
+fn saved_empty_selection_keeps_no_optional_tools() {
+    let mut t = tools(&[
+        "cron_add",
+        "shell",
+        "file_read",
+        "web_search_tool",
+        "service_start",
+        "list_artifacts",
+    ]);
+    let selection = ToolSelection {
+        enabled: Vec::new(),
+        disabled: vec![
+            "cron".into(),
+            "shell".into(),
+            "file_read".into(),
+            "web_search".into(),
+        ],
+    };
+    filter_tools_by_user_preference(&mut t, &selection);
+    assert_eq!(names(&t), vec!["list_artifacts"]);
+}
+
+#[test]
+fn signature_ignores_order_and_duplicates() {
+    let a = ToolSelection {
+        enabled: vec!["shell".into(), "cron".into()],
+        disabled: vec!["memory".into()],
+    };
+    let b = ToolSelection {
+        enabled: vec!["cron".into(), "shell".into(), "cron".into()],
+        disabled: vec!["memory".into()],
+    };
+    assert_eq!(a.signature(), b.signature());
+    let c = ToolSelection {
+        enabled: vec!["cron".into(), "shell".into()],
+        disabled: Vec::new(),
+    };
+    assert_ne!(a.signature(), c.signature());
+}

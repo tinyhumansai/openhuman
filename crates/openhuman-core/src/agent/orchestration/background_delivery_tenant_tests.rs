@@ -11,7 +11,7 @@ use std::sync::Arc;
 use super::background_completions::*;
 use super::background_delivery::{drain_schedule_in, Drain};
 use crate::core::events::DomainEvent;
-use crate::core::runtime::{ContextOverlay, CoreContext, DomainSet};
+use crate::core::runtime::{ContextOverlay, CoreContext, DomainSet, Tenant};
 use crate::tools::toolpacks::ToolGroups;
 
 fn profile(name: &str, workspace: &Path) -> Arc<CoreContext> {
@@ -80,10 +80,10 @@ async fn an_off_task_completion_drains_only_its_owners_thread() {
         )
         .await;
     }
-    let resolve = |p: &str| {
+    let resolve = |owner: &Tenant| {
         [&alice, &bob]
             .into_iter()
-            .find(|c| c.profile() == Some(p))
+            .find(|c| owner.profile.is_some() && c.profile() == owner.profile.as_deref())
             .cloned()
     };
 
@@ -118,7 +118,9 @@ async fn an_off_task_completion_drains_only_its_owners_thread() {
     assert_eq!(seen, want);
 
     // An owner with no live context is not drained under anyone else's.
-    let only_bob = |p: &str| (p == bob_id).then(|| Arc::clone(&bob));
+    let only_bob = |owner: &Tenant| {
+        (owner.profile.as_deref() == Some(bob_id.as_str())).then(|| Arc::clone(&bob))
+    };
     let drains = drain_schedule_in(true, &completed(&session, &unique("sub-x")), only_bob);
     assert_eq!(drains.len(), 1);
     assert_eq!(seen_by(&drains[0]).0.as_deref(), Some(bob_id.as_str()));
@@ -129,7 +131,7 @@ async fn an_off_task_completion_drains_only_its_owners_thread() {
 #[test]
 fn an_unknown_session_is_dropped_in_saas() {
     let session = format!(r#"{{"client_id":"c","thread_id":"{}"}}"#, unique("t"));
-    let resolve = |_: &str| -> Option<Arc<CoreContext>> {
+    let resolve = |_: &Tenant| -> Option<Arc<CoreContext>> {
         panic!("nothing owns this session; no profile may be resolved")
     };
     assert!(drain_schedule_in(true, &completed(&session, &unique("sub")), resolve).is_empty());
@@ -181,4 +183,102 @@ async fn busy_marks_are_keyed_by_the_explicit_context() {
     assert_eq!(clear_busy_for_thread(&alice, &thread), 1);
     assert!(!is_busy(&alice, &thread));
     drop(held);
+}
+
+fn embedded_agent(agent: &str, workspace: &Path) -> Arc<CoreContext> {
+    let config = crate::config::Config {
+        workspace_dir: workspace.to_path_buf(),
+        ..crate::config::Config::default()
+    };
+    CoreContext::for_test(DomainSet::full(), None).derive_with(
+        ContextOverlay::new(config, DomainSet::kernel(), ToolGroups::none()).session_agent(agent),
+    )
+}
+
+#[tokio::test]
+async fn an_embedded_agents_completion_drains_only_in_that_agents_scope() {
+    let _guard = crate::config::TEST_ENV_LOCK.lock().await;
+    let ws = TestWorkspace::new();
+    let agent_id = unique("embedded");
+    let agent = embedded_agent(&agent_id, ws.path());
+    let session = unique("agent-session");
+    let thread = unique("agent-thread");
+    let task = unique("sub-agent");
+    record_completion(
+        &DispatchCtx::new(Arc::clone(&agent)),
+        ws.path(),
+        &session,
+        task.as_str(),
+        "r",
+        "done",
+        Some(thread.clone()),
+    )
+    .await;
+    let resolve = |owner: &Tenant| {
+        (owner.profile.is_none() && owner.agent.as_deref() == Some(agent_id.as_str()))
+            .then(|| Arc::clone(&agent))
+    };
+
+    let drains = drain_schedule_in(false, &completed(&session, &task), resolve);
+    assert_eq!(drains.len(), 1);
+    let owner = drains[0]
+        .owner
+        .as_ref()
+        .expect("the drain runs in the spawning agent's scope");
+    assert_eq!(owner.session_agent(), Some(agent_id.as_str()));
+    assert_eq!(drains[0].thread_id, thread);
+
+    let turn_done = DomainEvent::AgentTurnCompleted {
+        session_id: session.clone(),
+        text_chars: 0,
+        iterations: 0,
+    };
+    let drains = drain_schedule_in(false, &turn_done, resolve);
+    assert_eq!(drains.len(), 1);
+    assert_eq!(
+        drains[0].owner.as_ref().and_then(|ctx| ctx.session_agent()),
+        Some(agent_id.as_str())
+    );
+
+    let gone = |_: &Tenant| -> Option<Arc<CoreContext>> { None };
+    assert!(
+        drain_schedule_in(false, &completed(&session, &task), gone).is_empty(),
+        "an agent with no live context is not drained under the host"
+    );
+}
+
+#[tokio::test]
+async fn the_hosts_own_completion_still_drains_unscoped() {
+    let _guard = crate::config::TEST_ENV_LOCK.lock().await;
+    let ws = TestWorkspace::new();
+    let config = crate::config::Config {
+        workspace_dir: ws.path().to_path_buf(),
+        ..crate::config::Config::default()
+    };
+    let host = CoreContext::for_test(DomainSet::full(), None).derive_with(ContextOverlay::new(
+        config,
+        DomainSet::kernel(),
+        ToolGroups::none(),
+    ));
+    let session = unique("host-session");
+    let thread = unique("host-thread");
+    let task = unique("sub-host");
+    record_completion(
+        &DispatchCtx::new(host),
+        ws.path(),
+        &session,
+        task.as_str(),
+        "r",
+        "done",
+        Some(thread.clone()),
+    )
+    .await;
+    let resolve = |_: &Tenant| -> Option<Arc<CoreContext>> {
+        panic!("the host's completion has no owner to resolve")
+    };
+
+    let drains = drain_schedule_in(false, &completed(&session, &task), resolve);
+    assert_eq!(drains.len(), 1);
+    assert!(drains[0].owner.is_none());
+    assert_eq!(drains[0].thread_id, thread);
 }

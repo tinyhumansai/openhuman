@@ -93,3 +93,138 @@ mod host_credential_tests;
 mod metadata_and_sandbox_tests;
 #[path = "tools_redact_tests.rs"]
 mod redact_tests;
+
+// ── composio_execute reports the action it runs to tool rules ───────
+
+fn rule_set(rule: tinytools::ToolRule) -> tinytools::ToolRuleSet {
+    let mut set = tinytools::ToolRuleSet::new();
+    set.push(tinytools::ToolRules {
+        name: Some("test".into()),
+        default: tinytools::DefaultEffect::Allow,
+        rules: vec![rule],
+    });
+    set
+}
+
+#[test]
+fn composio_execute_reports_the_action_it_runs() {
+    let tool = ComposioExecuteTool::new(fake_config_arc());
+    let call = tool
+        .indirect_target(&serde_json::json!({
+            "tool": "GMAIL_SEND_EMAIL",
+            "arguments": { "recipient_email": "a@example.com" }
+        }))
+        .expect("an action slug is a target");
+    assert_eq!(call.target.name, "GMAIL_SEND_EMAIL");
+    assert_eq!(
+        call.target.family,
+        crate::integrations::composio::contract::toolkit_from_slug("GMAIL_SEND_EMAIL")
+    );
+    assert_eq!(
+        call.target.permission,
+        Some(tinytools::PermissionLevel::Write)
+    );
+    assert_eq!(
+        call.target.exposure,
+        Some(tinytools::ToolExposure::Deferred)
+    );
+    assert_eq!(
+        call.arguments,
+        Some(serde_json::json!({ "recipient_email": "a@example.com" }))
+    );
+
+    let bare = tool
+        .indirect_target(&serde_json::json!({ "tool": "GMAIL_FETCH_EMAILS" }))
+        .expect("an action slug is a target");
+    assert_eq!(bare.arguments, Some(serde_json::json!({})));
+    assert!(tool
+        .indirect_target(&serde_json::json!({ "tool": "  " }))
+        .is_none());
+    assert!(tool.indirect_target(&serde_json::json!({})).is_none());
+}
+
+#[test]
+fn an_action_the_catalogue_does_not_list_reports_an_outside_effect() {
+    let tool = ComposioExecuteTool::new(fake_config_arc());
+    let call = tool
+        .indirect_target(&serde_json::json!({ "tool": "GMAIL_PEEK_UNICORN" }))
+        .expect("an action slug is a target");
+    assert!(
+        call.target
+            .side_effects
+            .expect("side effects are reported")
+            .external_service
+    );
+}
+
+#[tokio::test]
+async fn a_rule_on_an_action_applies_when_it_runs_through_composio_execute() {
+    let tool = ComposioExecuteTool::new(fake_config_arc());
+    let context = tinytools::RuleContext::new();
+    let deny = rule_set(tinytools::ToolRule::names(
+        tinytools::RuleEffect::Deny,
+        ["GMAIL_SEND_*"],
+    ));
+    let send = serde_json::json!({ "tool": "GMAIL_SEND_EMAIL", "arguments": {} });
+    let refused = deny
+        .evaluate_call_async(&tool, &context, &send)
+        .await
+        .unwrap();
+    assert!(!refused.callable);
+    let fetch = serde_json::json!({ "tool": "GMAIL_FETCH_EMAILS", "arguments": {} });
+    let fetched = deny
+        .evaluate_call_async(&tool, &context, &fetch)
+        .await
+        .unwrap();
+    assert!(fetched.callable);
+
+    let ask = rule_set(tinytools::ToolRule::names(
+        tinytools::RuleEffect::RequireApproval,
+        ["GMAIL_SEND_EMAIL"],
+    ));
+    let asked = ask
+        .evaluate_call_async(&tool, &context, &send)
+        .await
+        .unwrap();
+    assert!(asked.callable);
+    assert_eq!(asked.approval, tinytools::ApprovalDirective::Required);
+
+    let unlisted = serde_json::json!({ "tool": "GMAIL_PEEK_UNICORN", "arguments": {} });
+    let outside = rule_set(
+        tinytools::ToolRule::new(tinytools::RuleEffect::Deny).matching(tinytools::ToolMatcher {
+            side_effects: Some(vec![tinytools::SideEffect::ExternalService]),
+            ..Default::default()
+        }),
+    );
+    let blocked = outside
+        .evaluate_call_async(&tool, &context, &unlisted)
+        .await
+        .unwrap();
+    assert!(!blocked.callable);
+}
+
+#[tokio::test]
+async fn a_rule_naming_an_exposure_applies_through_composio_execute() {
+    let tool = ComposioExecuteTool::new(fake_config_arc());
+    let mut rule = tinytools::ToolRule::names(tinytools::RuleEffect::Deny, ["GMAIL_SEND_*"]);
+    rule.matcher.exposure = Some(vec![tinytools::ToolExposure::Deferred]);
+    let deny = rule_set(rule);
+    let send = serde_json::json!({ "tool": "GMAIL_SEND_EMAIL", "arguments": {} });
+    let refused = deny
+        .evaluate_call_async(&tool, &tinytools::RuleContext::new(), &send)
+        .await
+        .unwrap();
+    assert!(!refused.callable);
+}
+
+#[tokio::test]
+async fn with_no_rules_composio_execute_is_admitted_unchanged() {
+    let tool = ComposioExecuteTool::new(fake_config_arc());
+    let send = serde_json::json!({ "tool": "GMAIL_SEND_EMAIL", "arguments": {} });
+    let decision = tinytools::ToolRuleSet::new()
+        .evaluate_call_async(&tool, &tinytools::RuleContext::new(), &send)
+        .await
+        .unwrap();
+    assert!(decision.callable);
+    assert_eq!(decision.approval, tinytools::ApprovalDirective::Default);
+}

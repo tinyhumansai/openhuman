@@ -82,6 +82,12 @@ impl Tool for CronRunTool {
             }
         };
 
+        if matches!(job.job_type, tinyflows_bus::schedule::types::JobType::Shell) {
+            if let Some(refusal) = super::refuse_shell_job_from_jail(context) {
+                return Ok(refusal);
+            }
+        }
+
         if let Err(e) = cron::limits::check_run(&self.config, &job) {
             return Ok(ToolResult::error(e.to_string()));
         }

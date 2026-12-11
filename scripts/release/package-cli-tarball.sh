@@ -31,7 +31,12 @@ chmod +x "$WORK/openhuman-core" "$WORK/openhuman-tui"
 # binary; the host key follows the tarball's target triple.
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 node "$REPO_ROOT/scripts/release/stage-modules.mjs" --target "$TARGET" --output "$WORK/bundled-modules"
-tar -czf "$TARBALL" -C "$WORK" openhuman-core openhuman-tui bundled-modules
+if tar --version 2>/dev/null | grep -q 'GNU tar'; then
+  ROOT_OWNER=(--owner=0 --group=0 --numeric-owner)
+else
+  ROOT_OWNER=(--uid 0 --gid 0 --numeric-owner)
+fi
+tar "${ROOT_OWNER[@]}" -czf "$TARBALL" -C "$WORK" openhuman-core openhuman-tui bundled-modules
 
 # openssl dgst works on both macOS and Linux
 openssl dgst -sha256 -r "$TARBALL" | awk '{print $1}' > "${TARBALL}.sha256"

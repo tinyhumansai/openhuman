@@ -122,19 +122,32 @@ pub(super) fn mask_secret_named_strings_outside_data_keyed_maps(config: &mut ser
             .filter_map(|entry| entry.get_mut("metadata"))
             .for_each(blank_strings);
     }
-    let held: Vec<_> = DATA_KEYED_MAPS
+    mask_secret_named_strings_outside(config, DATA_KEYED_MAPS);
+}
+
+/// [`mask_secret_named_strings`] over `value`, reading the keys of the maps at
+/// `data_keyed_maps` as data; their values are still walked.
+fn mask_secret_named_strings_outside(value: &mut serde_json::Value, data_keyed_maps: &[&str]) {
+    let held: Vec<_> = data_keyed_maps
         .iter()
-        .filter_map(|at| Some((*at, config.pointer_mut(at)?.take())))
+        .filter_map(|at| Some((*at, value.pointer_mut(at)?.take())))
         .collect();
-    mask_secret_named_strings(config);
+    mask_secret_named_strings(value);
     for (at, mut map) in held {
         if let serde_json::Value::Object(entries) = &mut map {
             entries.values_mut().for_each(mask_secret_named_strings);
         }
-        if let Some(slot) = config.pointer_mut(at) {
+        if let Some(slot) = value.pointer_mut(at) {
             *slot = map;
         }
     }
+}
+
+/// A config slice as an agent tool returns it: the settings payload with
+/// credential-named strings blanked and URLs shown without userinfo or query.
+pub fn model_view(mut value: serde_json::Value) -> serde_json::Value {
+    mask_secret_named_strings_outside(&mut value, &["/reasoning_effort_by_model"]);
+    value
 }
 
 /// Blanks every string under a key that names a credential (`password`,

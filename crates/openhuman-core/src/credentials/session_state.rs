@@ -296,6 +296,19 @@ pub fn normalize_session_backend(raw: &str) -> Result<String, String> {
 /// Purely verifies that a stored session belongs to the selected config's
 /// control-plane endpoint. It does not publish expiry events or mutate auth state.
 pub fn check_session_backend(config: &Config, profile: Option<&AuthProfile>) -> Result<(), String> {
+    check_issuer(
+        profile,
+        config.resolved_endpoints.control_plane_url.as_deref(),
+    )
+}
+
+/// Purely verifies that a stored session was issued by the origin of
+/// `endpoint`, the URL about to receive it.
+pub fn check_session_endpoint(profile: Option<&AuthProfile>, endpoint: &str) -> Result<(), String> {
+    check_issuer(profile, Some(endpoint))
+}
+
+fn check_issuer(profile: Option<&AuthProfile>, target: Option<&str>) -> Result<(), String> {
     let Some(profile) = profile else {
         return Ok(());
     };
@@ -308,11 +321,8 @@ pub fn check_session_backend(config: &Config, profile: Option<&AuthProfile>) -> 
     let Some(issuing) = profile.metadata.get(SESSION_ISSUING_BACKEND_META) else {
         return Ok(());
     };
-    let matches = config
-        .resolved_endpoints
-        .control_plane_url
-        .clone()
-        .and_then(|base| normalize_session_backend(&base).ok())
+    let matches = target
+        .and_then(|target| normalize_session_backend(target).ok())
         .zip(normalize_session_backend(issuing).ok())
         .is_some_and(|(current, issuing)| current == issuing);
     if !matches {

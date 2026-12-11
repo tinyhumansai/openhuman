@@ -304,3 +304,60 @@ async fn provider_from_config_managed_builds_cloud() {
         .expect("managed provider must build");
     assert_eq!(provider.name(), "cloud");
 }
+
+#[tokio::test]
+async fn test_connection_refuses_a_remote_endpoint_under_local_only() {
+    let _guard = crate::inference::inference_test_guard_async().await;
+    let _mode =
+        crate::security::live_policy::test_privacy_scope(crate::config::PrivacyMode::LocalOnly);
+    let tmp = TempDir::new().unwrap();
+    let mut config = Config::default();
+    config.config_path = tmp.path().join("config.toml");
+
+    let error = test_connection(
+        &config,
+        Some("custom:https://embed.example.invalid/v1"),
+        Some("m"),
+        Some(4),
+    )
+    .await
+    .expect_err("a remote endpoint must not be probed under local-only");
+    assert!(error.contains("Local-only"), "{error}");
+}
+
+#[tokio::test]
+async fn test_connection_refuses_a_remote_endpoint_under_a_local_only_config() {
+    let _guard = crate::inference::inference_test_guard_async().await;
+    let tmp = TempDir::new().unwrap();
+    let mut config = Config::default();
+    config.config_path = tmp.path().join("config.toml");
+    config.privacy.mode = crate::config::PrivacyMode::LocalOnly;
+
+    let error = test_connection(
+        &config,
+        Some("custom:https://embed.example.invalid/v1"),
+        Some("m"),
+        Some(4),
+    )
+    .await
+    .expect_err("a remote endpoint must not be probed under a local-only config");
+    assert!(error.contains("Local-only"), "{error}");
+}
+
+#[tokio::test]
+async fn doctor_probe_refuses_a_remote_ollama_under_a_local_only_config() {
+    let _guard = crate::inference::inference_test_guard_async().await;
+    let tmp = TempDir::new().unwrap();
+    let mut config = Config::default();
+    config.config_path = tmp.path().join("config.toml");
+    config.privacy.mode = crate::config::PrivacyMode::LocalOnly;
+    config.memory.embedding_provider = "ollama".into();
+    config.memory.embedding_model = "m".into();
+    config.local_ai.base_url = Some("http://gpu.example.invalid:11434".into());
+
+    let error = match probe_dimensions_for_inspection(&config).await {
+        Ok(_) => panic!("a remote Ollama must not be probed under local-only"),
+        Err(error) => error,
+    };
+    assert_eq!(error, InspectionEmbeddingError::ProviderUnavailable);
+}

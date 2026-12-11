@@ -337,12 +337,12 @@ async fn run() {
         run_id: "r1".into(),
         tool_name: "shell".into(),
         summary: "run it".into(),
+        args_redacted: serde_json::json!({"command": "ls"}),
         agent_id: None,
     });
-    assert_eq!(
-        wait_for(&mut ws, "flow_approval_request").await["request_id"],
-        "a1"
-    );
+    let approval = wait_for(&mut ws, "flow_approval_request").await;
+    assert_eq!(approval["request_id"], "a1");
+    assert_eq!(approval["args_redacted"]["command"], "ls");
 
     let connected = publish_until(&mut ws, "channel:connection-updated", || {
         bus.publish(DomainEvent::ChannelConnected {
