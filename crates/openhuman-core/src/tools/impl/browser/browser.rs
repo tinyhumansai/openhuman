@@ -613,7 +613,6 @@ impl Tool for BrowserTool {
         tinytools::ToolTimeout::Millis(BROWSER_TOOL_TIMEOUT_MS)
     }
     fn external_effect_with_args(&self, args: &Value) -> bool {
-        // Direct actions and task runs are decided inside `execute` by turn origin.
         let _ = args;
         false
     }
