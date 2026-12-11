@@ -76,6 +76,7 @@ async fn apply_analytics_settings_waits_for_an_in_flight_save() {
     let tmp = tempdir().unwrap();
     let mut cfg = tmp_config(&tmp);
     crate::core::analytics_consent::publish(false);
+    let revision = crate::core::analytics_consent::revision();
     let in_flight = crate::core::analytics_consent::SAVE_ORDER.lock().await;
     let mut pending = Box::pin(apply_analytics_settings(
         &mut cfg,
@@ -85,7 +86,7 @@ async fn apply_analytics_settings_waits_for_an_in_flight_save() {
     ));
     let waited = tokio::time::timeout(std::time::Duration::from_millis(100), &mut pending).await;
     assert!(waited.is_err());
-    assert!(!crate::core::analytics_consent::granted());
+    assert_eq!(crate::core::analytics_consent::revision(), revision);
     drop(in_flight);
     pending.await.expect("apply");
     assert!(crate::core::analytics_consent::granted());
