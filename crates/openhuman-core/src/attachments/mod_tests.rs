@@ -366,6 +366,66 @@ async fn hard_zero_and_count_gate_precede_reads() {
 }
 
 #[tokio::test]
+async fn a_zero_image_limit_refuses_an_image_marker() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = config(temp.path());
+    config.multimodal.max_images = 0;
+    let error = stage(
+        "[IMAGE:data:image/png;name=two.png;base64,iVBORw0KGgo=]",
+        "thread",
+        &config,
+        &AttachmentAccessScope::default(),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains("count exceeds"), "{error}");
+    assert!(!config.action_dir.exists());
+}
+
+#[tokio::test]
+async fn a_zero_image_limit_refuses_an_image_sent_as_a_file_marker() {
+    let temp = tempfile::tempdir().unwrap();
+    let mut config = config(temp.path());
+    config.multimodal.max_images = 0;
+    let error = stage(
+        "[FILE:data:image/png;name=shot.png;base64,iVBORw0KGgo=]",
+        "thread",
+        &config,
+        &AttachmentAccessScope::default(),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains("count exceeds"), "{error}");
+    assert!(!config.action_dir.join("uploads").exists());
+}
+
+#[tokio::test]
+async fn an_image_marker_without_an_image_signature_stages_as_a_file() {
+    let temp = tempfile::tempdir().unwrap();
+    let config = config(temp.path());
+    // HEIC: an image the provider cannot type.
+    let bytes = b"\0\0\0\x18ftypheic\0\0\0\0";
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    let staged = stage(
+        &format!("[IMAGE:data:image/heic;name=photo.heic;base64,{encoded}]"),
+        "thread",
+        &config,
+        &AttachmentAccessScope::default(),
+    )
+    .await
+    .unwrap();
+    let (_, files) = parse(&staged);
+    assert_eq!(files.len(), 1);
+    assert_eq!(files[0].mime, "application/octet-stream");
+    assert_eq!(
+        tokio::fs::read(config.action_dir.join(&files[0].path))
+            .await
+            .unwrap(),
+        bytes
+    );
+}
+
+#[tokio::test]
 async fn vision_without_explicit_references_fails_before_configuration_or_inference() {
     assert!(!has_resolvable_image(
         &crate::core::runtime::DispatchCtx::ambient(),

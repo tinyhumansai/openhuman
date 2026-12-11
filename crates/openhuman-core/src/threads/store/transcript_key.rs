@@ -19,7 +19,6 @@ use super::backend::ConversationStore;
 use super::storage_schema::{spec, TRANSCRIPT_KEYS as COLLECTION};
 use crate::storage::documents::Repo;
 use crate::storage::schema_support::key_of;
-use crate::storage::{self};
 
 const DOMAIN: &str = "threads::transcript_key";
 const LOG_PREFIX: &str = "[conversations:transcript-key]";
@@ -31,8 +30,7 @@ fn collections() -> Vec<CollectionSpec> {
 impl ConversationStore {
     fn key_repo(&self) -> Result<Repo, String> {
         let scope = self.conversation_scope()?;
-        let backend = storage::local::backend_for(&self.workspace_dir)
-            .map_err(|e| format!("{LOG_PREFIX} open the storage backend: {e:#}"))?;
+        let backend = self.backend()?;
         Repo::on(&backend, &scope, DOMAIN, collections).map_err(|e| format!("{LOG_PREFIX} {e:#}"))
     }
 

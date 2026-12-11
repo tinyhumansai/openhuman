@@ -1662,6 +1662,7 @@ const messages: TranslationMap = {
   'chat.flowProposal.error': 'Не удалось сохранить рабочий процесс. Попробуйте еще раз.',
   'chat.flowProposal.versionConflict':
     'Этот рабочий процесс изменился после создания предложения, поэтому он не был перезаписан. Запросите новую редакцию.',
+  'chat.flowProposal.loadError': 'Не удалось загрузить сохранённый процесс для сравнения.',
   'chat.flowProposal.enableError':
     'Рабочий процесс сохранён, но не удалось его включить. Попробуйте ещё раз или включите его на странице Workflows.',
   'chat.flowProposal.savedConfirmation': 'Сохранено',
@@ -1688,6 +1689,13 @@ const messages: TranslationMap = {
     'Выберите способ ниже: напишите управляемому боту OpenHuman, чтобы привязать его, или вставьте собственный токен бота от @BotFather.',
   'channels.connectHelp.slackNote':
     'Ищете Slack? Slack подключается как приложение в разделе Подключения → OAuth, а не как канал сообщений здесь.',
+  'channels.yuanbao.allowAnyone': 'Разрешить всем писать боту',
+  'channels.yuanbao.allowAnyoneHint': 'Любой, кто найдёт бота, сможет общаться с вашим агентом.',
+  'channels.yuanbao.allowedUsers': 'Разрешённые ID пользователей Yuanbao',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'ID пользователей Yuanbao через запятую, которым можно писать боту',
+  'channels.yuanbao.allowedUsersRequired':
+    'Добавьте хотя бы один ID пользователя Yuanbao или разрешите всем писать боту',
   'channels.yuanbao.connect': 'Подключиться',
   'channels.yuanbao.connecting': 'Подключение…',
   'channels.yuanbao.fieldRequired': '{field} обязателен',
@@ -2073,7 +2081,17 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': 'Предлагаемые изменения',
   'flows.copilot.added': 'добавлено: {count}',
   'flows.copilot.removed': 'удалено: {count}',
-  'flows.copilot.noChanges': 'Это предложение не меняет ни одного узла.',
+  'flows.copilot.noChanges': 'В этом предложении нет изменений шагов или связей.',
+  'flows.copilot.field.kind': 'Тип',
+  'flows.copilot.field.name': 'Название',
+  'flows.copilot.field.ports': 'Порты',
+  'flows.copilot.field.typeVersion': 'Версия типа',
+  'flows.copilot.field.config': 'Настройка',
+  'flows.copilot.field.requireApproval': 'Требовать подтверждения',
+  'flows.copilot.changed': 'изменено: {count}',
+  'flows.copilot.connectionsChanged': 'изменено связей: {count}',
+  'flows.copilot.diff.before': 'До',
+  'flows.copilot.diff.after': 'После',
   'flows.copilot.acceptAndSave': 'Принять и сохранить',
   'flows.copilot.saveAndEnable': 'Сохранить и включить',
   'flows.copilot.saving': 'Сохранение…',
@@ -2337,6 +2355,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Всё равно включить',
   'flows.enableApproval.granting': 'Одобрение…',
   'flows.enableApproval.error': 'Не удалось сохранить одобрения. Попробуйте ещё раз.',
+  'flows.enableApproval.changed':
+    'Этот рабочий процесс изменился после вашей проверки, поэтому ничего не было одобрено или включено. Проверьте его снова.',
+  'flows.enableApproval.changedAfterApproval':
+    'Этот рабочий процесс изменился после сохранения ваших одобрений, поэтому он не был включен. Проверьте его снова.',
+  'flows.enableApproval.changedAfterSave':
+    'Кто-то другой изменил этот рабочий процесс после вашего сохранения. Загрузите текущую версию, чтобы проверить его.',
   'flows.enableApproval.blockedHint': 'Заблокировано настройками доступа агента.',
   'flows.enableApproval.dynamicHint':
     'Определяется во время выполнения; при необходимости спросит вас.',

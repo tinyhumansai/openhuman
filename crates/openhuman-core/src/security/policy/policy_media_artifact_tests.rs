@@ -174,3 +174,84 @@ fn media_artifact_outside_the_artifacts_reservation_is_a_read_only_trusted_root(
     }));
     assert!(!native.trusted_roots.iter().any(|root| root.path == inside));
 }
+
+#[derive(Debug)]
+struct ReservationPort;
+
+#[async_trait::async_trait]
+impl crate::modules::security::gap::PathValidationPort for ReservationPort {
+    async fn validate_host_path(
+        &self,
+        policy: tinysecurity_bus::PathPolicy,
+        path: String,
+        _parent: bool,
+    ) -> Result<tinysecurity_bus::PathValidationResult, String> {
+        let path = std::path::PathBuf::from(path);
+        if policy.reserved_paths.iter().any(|r| r.path == path) {
+            Ok(tinysecurity_bus::PathValidationResult::Denied {
+                category: tinysecurity_bus::PathErrorCategory::PolicyDenied,
+            })
+        } else {
+            Ok(tinysecurity_bus::PathValidationResult::Allowed { resolved: path })
+        }
+    }
+}
+
+#[tokio::test]
+async fn account_dir_config_and_mcp_token_are_reserved() {
+    let _floor = crate::modules::security::gap::install_path_floor_port(
+        crate::modules::security::gap::ScriptedPathFloorPort::new([], vec![]),
+    );
+    let _validation =
+        crate::modules::security::gap::install_path_validation_port(Arc::new(ReservationPort));
+    let tmp = TempDir::new().unwrap();
+    let account = tmp.path().join("account");
+    let policy = SecurityPolicy {
+        workspace_dir: account.join("workspace"),
+        action_dir: tmp.path().join("acting"),
+        ..SecurityPolicy::default()
+    };
+
+    for name in ["config.toml", "mcp.token"] {
+        let path = account.join(name);
+        assert!(
+            policy
+                .validate_native_path(&path.to_string_lossy(), true)
+                .await
+                .is_err(),
+            "{name} beside the workspace must be reserved"
+        );
+    }
+    let ordinary = account.join("workspace").join("notes.md");
+    assert!(policy
+        .validate_native_path(&ordinary.to_string_lossy(), true)
+        .await
+        .is_ok());
+}
+
+#[tokio::test]
+async fn legacy_config_dir_files_are_reserved() {
+    let _floor = crate::modules::security::gap::install_path_floor_port(
+        crate::modules::security::gap::ScriptedPathFloorPort::new([], vec![]),
+    );
+    let _validation =
+        crate::modules::security::gap::install_path_validation_port(Arc::new(ReservationPort));
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path().join("project");
+    let policy = SecurityPolicy {
+        workspace_dir: project.join("workspace"),
+        action_dir: tmp.path().join("acting"),
+        ..SecurityPolicy::default()
+    };
+
+    for name in ["config.toml", "mcp.token"] {
+        let path = project.join(".openhuman").join(name);
+        assert!(
+            policy
+                .validate_native_path(&path.to_string_lossy(), true)
+                .await
+                .is_err(),
+            "{name} in the legacy config directory must be reserved"
+        );
+    }
+}

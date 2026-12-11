@@ -14,7 +14,7 @@ async fn persist_prepared_yuanbao_without_plaintext_secret() {
         &config,
         "yuanbao",
         ChannelAuthMode::ApiKey,
-        serde_json::json!({"app_key":"real-key", "app_secret":"real-secret"}),
+        serde_json::json!({"app_key":"real-key", "app_secret":"real-secret", "allowed_users":"owner-1"}),
         tinychannels_bus::module_controller::ChannelConfigUpdate::Yuanbao(Box::new(update)),
     )
     .await
@@ -78,7 +78,7 @@ async fn persist_yuanbao_module_verified_api_override() {
         &config,
         "yuanbao",
         ChannelAuthMode::ApiKey,
-        serde_json::json!({"app_key":"k", "app_secret":"s"}),
+        serde_json::json!({"app_key":"k", "app_secret":"s", "allowed_users":"owner-1"}),
         tinychannels_bus::module_controller::ChannelConfigUpdate::Yuanbao(Box::new(update)),
     )
     .await
@@ -121,7 +121,7 @@ async fn persist_prepared_yuanbao_environment_override() {
         &config,
         "yuanbao",
         ChannelAuthMode::ApiKey,
-        serde_json::json!({"app_key":"k", "app_secret":"s"}),
+        serde_json::json!({"app_key":"k", "app_secret":"s", "allowed_users":"owner-1"}),
         tinychannels_bus::module_controller::ChannelConfigUpdate::Yuanbao(Box::new(update)),
     )
     .await
@@ -142,6 +142,130 @@ async fn persist_prepared_yuanbao_environment_override() {
     assert_eq!(
         yb.get("route_env").and_then(toml::Value::as_str),
         Some("canary")
+    );
+}
+
+async fn persisted_yuanbao(config: &Config) -> toml::Table {
+    let raw = tokio::fs::read_to_string(&config.config_path)
+        .await
+        .expect("config should be persisted");
+    let parsed: toml::Value = toml::from_str(&raw).expect("config parses");
+    parsed
+        .get("channels_config")
+        .and_then(|v| v.get("yuanbao"))
+        .and_then(toml::Value::as_table)
+        .cloned()
+        .expect("channels_config.yuanbao persisted")
+}
+
+fn module_yuanbao_default() -> tinychannels_bus::module_controller::ChannelConfigUpdate {
+    tinychannels_bus::module_controller::ChannelConfigUpdate::Yuanbao(Box::new(YuanbaoConfig {
+        app_key: "k".into(),
+        dm_access: "open".into(),
+        ..Default::default()
+    }))
+}
+
+#[tokio::test]
+async fn new_yuanbao_connection_answers_only_listed_users() {
+    let (_tmp, config) = isolated_test_config();
+    persist_module_fixture(
+        &config,
+        "yuanbao",
+        ChannelAuthMode::ApiKey,
+        serde_json::json!({"app_key":"k", "app_secret":"s", "allowed_users":"owner-1，friend-2"}),
+        module_yuanbao_default(),
+    )
+    .await
+    .expect("a new connection with listed users should persist");
+
+    let yb = persisted_yuanbao(&config).await;
+    assert_eq!(
+        yb.get("dm_access").and_then(toml::Value::as_str),
+        Some("allowlist")
+    );
+    let users: Vec<&str> = yb
+        .get("allowed_users")
+        .and_then(toml::Value::as_array)
+        .expect("allowed_users persisted")
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .collect();
+    assert_eq!(users, ["owner-1", "friend-2"]);
+
+    let profile = crate::credentials::AuthService::from_config(&config)
+        .get_profile("channel:yuanbao:api_key", None)
+        .await
+        .expect("credentials lookup succeeds")
+        .expect("yuanbao credentials stored");
+    assert!(!profile.metadata.contains_key("allowed_users"));
+    assert!(!profile.metadata.contains_key("dm_access"));
+}
+
+#[tokio::test]
+async fn new_yuanbao_connection_without_allowed_users_is_refused() {
+    let (_tmp, config) = isolated_test_config();
+    let error = persist_module_fixture(
+        &config,
+        "yuanbao",
+        ChannelAuthMode::ApiKey,
+        serde_json::json!({"app_key":"k", "app_secret":"s"}),
+        module_yuanbao_default(),
+    )
+    .await
+    .expect_err("a connection that would answer nobody must be refused");
+
+    assert!(error.contains("allowed_users"), "{error}");
+    assert!(!config.config_path.exists());
+    let stored = crate::credentials::AuthService::from_config(&config)
+        .get_profile("channel:yuanbao:api_key", None)
+        .await
+        .expect("credentials lookup succeeds");
+    assert!(stored.is_none());
+}
+
+#[tokio::test]
+async fn new_yuanbao_connection_opens_only_when_asked() {
+    let (_tmp, config) = isolated_test_config();
+    persist_module_fixture(
+        &config,
+        "yuanbao",
+        ChannelAuthMode::ApiKey,
+        serde_json::json!({"app_key":"k", "app_secret":"s", "dm_access":"open"}),
+        module_yuanbao_default(),
+    )
+    .await
+    .expect("an explicit open connection should persist");
+
+    let yb = persisted_yuanbao(&config).await;
+    assert_eq!(
+        yb.get("dm_access").and_then(toml::Value::as_str),
+        Some("open")
+    );
+}
+
+#[tokio::test]
+async fn yuanbao_reconnect_keeps_an_existing_open_setting() {
+    let (_tmp, mut config) = isolated_test_config();
+    config.channels_config.yuanbao = Some(YuanbaoConfig {
+        app_key: "k".into(),
+        dm_access: "open".into(),
+        ..Default::default()
+    });
+    persist_module_fixture(
+        &config,
+        "yuanbao",
+        ChannelAuthMode::ApiKey,
+        serde_json::json!({"app_key":"k", "app_secret":"s"}),
+        module_yuanbao_default(),
+    )
+    .await
+    .expect("reconnecting keeps the saved access setting");
+
+    let yb = persisted_yuanbao(&config).await;
+    assert_eq!(
+        yb.get("dm_access").and_then(toml::Value::as_str),
+        Some("open")
     );
 }
 

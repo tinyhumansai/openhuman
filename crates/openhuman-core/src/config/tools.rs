@@ -59,7 +59,12 @@ macro_rules! read_tool {
             ) -> anyhow::Result<ToolResult> {
                 log::debug!(concat!("[tool][config] ", $name, " invoked"));
                 let ctx = crate::agent::tinyagents::host::run_context::dispatch_ctx_for_tool(context);
-                emit!(ops::$fn(&ctx).await, $name)
+                let outcome = ops::$fn(&ctx)
+                    .await
+                    .map_err(|e| anyhow::anyhow!(concat!($name, ": {}"), e))?;
+                Ok(ToolResult::success(serde_json::to_string(
+                    &ops::model_view(outcome.value),
+                )?))
             }
             fn is_concurrency_safe(&self, _args: &serde_json::Value) -> bool {
                 true

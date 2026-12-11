@@ -45,7 +45,7 @@ fn b64url(input: &[u8]) -> String {
     out
 }
 
-fn unsigned_jwt(claims: Value, signature: &str) -> String {
+pub fn unsigned_jwt(claims: Value, signature: &str) -> String {
     let header = b64url(br#"{"alg":"none","typ":"JWT"}"#);
     let payload = b64url(claims.to_string().as_bytes());
     format!("{header}.{payload}.{signature}")

@@ -570,9 +570,8 @@ impl ApprovalGate {
             .and_then(|route| route.approval_scope.clone())
     }
 
-    /// The request_id of the approval currently parked on `thread_id` by the
-    /// ambient tenant (SaaS profile and/or embedded agent), if any. Used by
-    /// the web channel to route an inbound yes/no reply to a decision.
+    /// The oldest request_id parked on `thread_id` by the ambient tenant
+    /// (SaaS profile and/or embedded agent), if any.
     pub fn pending_for_thread(&self, thread_id: &str) -> Option<String> {
         self.pending_for_tenant_thread(&super::gate::current_route_tenant(), thread_id)
     }
@@ -587,17 +586,35 @@ impl ApprovalGate {
         self.pending_for_tenant_thread(&tenant, thread_id)
     }
 
-    /// The request_id `tenant` has parked on `thread_id`, if any.
+    /// The oldest request_id `tenant` has parked on `thread_id`, if any.
     pub fn pending_for_tenant_thread(
         &self,
         tenant: &crate::core::runtime::Tenant,
         thread_id: &str,
     ) -> Option<String> {
+        self.pending_requests_for_tenant_thread(tenant, thread_id)
+            .into_iter()
+            .next()
+    }
+
+    /// Every request_id the ambient tenant has parked on `thread_id`, oldest
+    /// first. A typed yes/no decides a request only when this holds exactly
+    /// one; with several, the reply cannot say which it means.
+    pub fn pending_requests_for_thread(&self, thread_id: &str) -> Vec<String> {
+        self.pending_requests_for_tenant_thread(&super::gate::current_route_tenant(), thread_id)
+    }
+
+    fn pending_requests_for_tenant_thread(
+        &self,
+        tenant: &crate::core::runtime::Tenant,
+        thread_id: &str,
+    ) -> Vec<String> {
         self.parked
             .thread_to_request
             .lock()
             .get(&thread_route_key(tenant, thread_id))
             .cloned()
+            .unwrap_or_default()
     }
 
     /// The full pending row parked on `thread_id`, if any.
@@ -647,11 +664,11 @@ impl ApprovalGate {
     /// Every approval still parked on `thread_id` by the ambient context's
     /// agent, oldest first.
     ///
-    /// [`Self::parked_request_for_thread`] follows the single thread route,
-    /// which holds only the newest park. Several async-delegated sub-agents can
+    /// [`Self::parked_request_for_thread`] follows the thread route's oldest
+    /// park only. Several async-delegated sub-agents can
     /// park on the same parent thread at once; each keeps its own waiter and
     /// [`RequestRoute`], so replay reads those instead and a rejoining client
-    /// can rebuild every card, not only the last one raised.
+    /// can rebuild every card, not only the oldest.
     pub fn parked_requests_for_thread(&self, thread_id: &str) -> Vec<PendingApproval> {
         let agent = crate::core::runtime::agent_scope::current_agent_id();
         let mut rows: Vec<PendingApproval> = self

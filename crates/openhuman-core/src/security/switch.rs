@@ -127,7 +127,11 @@ pub fn disabled_by_config(config: &crate::config::Config) -> Option<DisabledReas
 /// prompt screen.
 pub fn apply_boot_config(config: &crate::config::Config) {
     set_configured_off(!config.security.enforces());
-    if let Some(reason) = disabled() {
+    if disabled() == Some(DisabledReason::FeatureAbsent) && config.security.enforces() {
+        tracing::warn!(
+            "[security] configured [security] mode = \"enforce\" is not honoured: this build has no security-module feature, so tool calls, paths, budget and egress are allowed without the module, and tool output, diagnostics and log URLs are not redacted"
+        );
+    } else if let Some(reason) = disabled() {
         tracing::info!(
             "[security] TinySecurity checks disabled ({}): tool calls, paths, budget and egress are allowed without the module, and tool output, diagnostics and log URLs are not redacted",
             reason.describe()

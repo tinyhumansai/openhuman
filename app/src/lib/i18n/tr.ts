@@ -1679,6 +1679,7 @@ const messages: TranslationMap = {
   'chat.flowProposal.error': 'İş akışı kaydedilemedi. Lütfen yeniden deneyin.',
   'chat.flowProposal.versionConflict':
     'Bu iş akışı öneri oluşturulduktan sonra değişti, bu yüzden üzerine yazılmadı. Yeni bir revizyon isteyin.',
+  'chat.flowProposal.loadError': 'Karşılaştırma için kayıtlı akış yüklenemedi.',
   'chat.flowProposal.enableError':
     'İş akışı kaydedildi ancak etkinleştirilemedi. Yeniden deneyin veya İş akışları sayfasından etkinleştirin.',
   'chat.flowProposal.savedConfirmation': 'Kaydedildi',
@@ -1705,6 +1706,13 @@ const messages: TranslationMap = {
     "Aşağıdan bir yöntem seçin: bağlamak için yönetilen OpenHuman botuna mesaj gönderin veya @BotFather'dan aldığınız kendi bot token'ınızı yapıştırın.",
   'channels.connectHelp.slackNote':
     "Slack'i mi arıyorsunuz? Slack burada bir mesajlaşma kanalı olarak değil, Bağlantılar → OAuth altında bir uygulama olarak bağlanır.",
+  'channels.yuanbao.allowAnyone': 'Herkesin bota mesaj göndermesine izin ver',
+  'channels.yuanbao.allowAnyoneHint': 'Botu bulan herkes ajanınızla konuşabilir.',
+  'channels.yuanbao.allowedUsers': 'İzin verilen Yuanbao kullanıcı kimlikleri',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'Bota mesaj gönderebilecek, virgülle ayrılmış Yuanbao kullanıcı kimlikleri',
+  'channels.yuanbao.allowedUsersRequired':
+    'En az bir Yuanbao kullanıcı kimliği ekleyin veya herkesin bota mesaj göndermesine izin verin',
   'channels.yuanbao.connect': 'Bağlan',
   'channels.yuanbao.connecting': 'Bağlanıyor…',
   'channels.yuanbao.fieldRequired': '{field} gerekli',
@@ -2167,7 +2175,17 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': 'Önerilen değişiklikler',
   'flows.copilot.added': '{count} eklendi',
   'flows.copilot.removed': '{count} kaldırıldı',
-  'flows.copilot.noChanges': 'Bu öneride düğüm değişikliği yok.',
+  'flows.copilot.noChanges': 'Bu öneride adım veya bağlantı değişikliği yok.',
+  'flows.copilot.field.kind': 'Tür',
+  'flows.copilot.field.name': 'Ad',
+  'flows.copilot.field.ports': 'Bağlantı noktaları',
+  'flows.copilot.field.typeVersion': 'Tür sürümü',
+  'flows.copilot.field.config': 'Ayar',
+  'flows.copilot.field.requireApproval': 'Onay gerekli',
+  'flows.copilot.changed': '{count} değiştirildi',
+  'flows.copilot.connectionsChanged': '{count} bağlantı değiştirildi',
+  'flows.copilot.diff.before': 'Önce',
+  'flows.copilot.diff.after': 'Sonra',
   'flows.copilot.acceptAndSave': 'Kabul et ve kaydet',
   'flows.copilot.saveAndEnable': 'Kaydet ve etkinleştir',
   'flows.copilot.saving': 'Kaydediliyor…',
@@ -2426,6 +2444,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'Yine de etkinleştir',
   'flows.enableApproval.granting': 'Onaylanıyor…',
   'flows.enableApproval.error': 'Onaylar kaydedilemedi. Lütfen tekrar deneyin.',
+  'flows.enableApproval.changed':
+    'Bu iş akışı siz inceledikten sonra değişti, bu yüzden hiçbir şey onaylanmadı veya açılmadı. Yeniden inceleyin.',
+  'flows.enableApproval.changedAfterApproval':
+    'Bu iş akışı onaylarınız kaydedildikten sonra değişti, bu yüzden açılmadı. Yeniden inceleyin.',
+  'flows.enableApproval.changedAfterSave':
+    'Siz kaydettikten sonra başka biri bu iş akışını değiştirdi. İncelemek için güncel sürümü yükleyin.',
   'flows.enableApproval.blockedHint': 'Ajan erişim ayarlarınız tarafından engellendi.',
   'flows.enableApproval.dynamicHint': 'İş akışı çalışırken seçilir; gerekirse size sorulur.',
   'flows.enableApproval.agentHint':

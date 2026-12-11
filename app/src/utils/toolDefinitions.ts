@@ -96,7 +96,7 @@ export const TOOL_CATALOG: ToolDefinition[] = [
     description: 'Search the web for information.',
     category: 'Web',
     defaultEnabled: true,
-    rustToolNames: ['web_search_tool'],
+    rustToolNames: ['web_search_tool', 'web_answer_tool', 'web_contents_tool'],
   },
 
   // Memory

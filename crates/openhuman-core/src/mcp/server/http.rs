@@ -26,13 +26,13 @@ use super::module::{headers_object, ServerError, ServerPort, ServerSession};
 #[derive(Debug, Clone)]
 pub struct HttpServerConfig {
     pub bind_addr: SocketAddr,
-    pub auth_token: Option<String>,
+    pub auth_token: String,
 }
 
 #[derive(Clone)]
 struct HttpState {
     port: Arc<dyn ServerPort>,
-    auth_token: Option<String>,
+    auth_token: String,
     sessions: Arc<tokio::sync::Mutex<HashMap<String, Arc<ServerSession>>>>,
 }
 
@@ -47,7 +47,16 @@ pub async fn run_http_reporting(
     ready: Option<tokio::sync::oneshot::Sender<SocketAddr>>,
 ) -> anyhow::Result<()> {
     let host_config = Config::load_or_init().await?;
-    let port = ServerSession::port_for_config(&host_config);
+    serve_http(config, &host_config, ready).await
+}
+
+/// Serve the endpoint for an already loaded host config.
+pub(super) async fn serve_http(
+    config: HttpServerConfig,
+    host_config: &Config,
+    ready: Option<tokio::sync::oneshot::Sender<SocketAddr>>,
+) -> anyhow::Result<()> {
+    let port = ServerSession::port_for_config(host_config);
     let state = HttpState {
         port,
         auth_token: config.auth_token,
@@ -218,7 +227,7 @@ async fn close_http_sessions(state: &HttpState) {
 }
 
 fn check_auth(state: &HttpState, headers: &HeaderMap) -> Option<Response> {
-    let expected = state.auth_token.as_deref()?;
+    let expected = state.auth_token.as_str();
     let provided = headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())

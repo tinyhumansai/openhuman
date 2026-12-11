@@ -199,3 +199,38 @@ fn progressive_delivery_failure_kinds_name_sanitized_causes_only() {
     assert!(delivery_failure_kinds(&clean_outcome).is_empty());
     assert!(delivery_failure_kinds(&ProgressiveResult::Updated).is_empty());
 }
+
+#[tokio::test]
+async fn a_hosted_relay_without_a_bound_core_refuses_to_open() {
+    let config = crate::config::Config::default();
+    let target = NativeProgressiveTarget {
+        kind: ProgressiveTargetKind::HostedRelay {
+            client: crate::modules::client(config.clone()),
+            runtimes: None,
+            channel: Arc::new(crate::channels::providers::relay::RelayChannel::new(
+                "telegram",
+                "client",
+                "channel:telegram/sender/chat",
+                "request",
+                "message",
+            )),
+            ctx: crate::core::runtime::DispatchCtx::unbound(),
+            config,
+            client_id: "client".into(),
+            thread_id: "channel:telegram/sender/chat".into(),
+            request_id: "request".into(),
+        },
+        channel: tinychannels_bus::channel::ChannelRef {
+            id: "telegram".into(),
+            account_id: Some("hosted-account".into()),
+        },
+        conversation: tinychannels_bus::channel::ConversationRef {
+            id: "chat".into(),
+            ..Default::default()
+        },
+    };
+
+    let error = target.open("turn").await.err().expect("open is refused");
+
+    assert!(error.to_string().contains("no bound core"), "{error}");
+}

@@ -329,8 +329,13 @@ pub struct OpenHumanRunContext {
     /// Autonomous skill-run iteration cap lifted onto every sub-agent in the
     /// tree (inherited by `child()` through the clone); `None` for ordinary turns.
     pub autonomous_iter_cap: Option<usize>,
-    /// Sandbox mode of the agent definition executing this turn.
+    /// Sandbox mode of the agent definition executing this turn. Set through
+    /// [`Self::set_definition_sandbox_mode`], which keeps what the runs above
+    /// required in [`Self::inherited_sandbox`].
     pub sandbox_mode: Option<SandboxMode>,
+    /// Sandbox requirements kept from the runs above this one; only ever
+    /// raised, and copied to a child by `child()`.
+    pub(crate) inherited_sandbox: InheritedSandbox,
     /// The definition executing this turn opted its sandboxed shell into a
     /// files-only jail (`AgentExt::sandbox_filesystem_only`). Set from the
     /// definition for a session's root run; `child()` copies the parent's value
@@ -442,7 +447,8 @@ pub(crate) use super::operation_context::{
     browser_view_only_for_tool, command_environment_for_tool, dispatch_ctx_for_tool,
     memory_identity_for_tool, memory_in_prompt_for_tool, parent_agent_id_for_tool,
     sandbox_filesystem_only_for_tool, sandbox_mode_for_tool, shell_processes_for_tool,
-    task_recency_window_for_tool, turn_origin_for_tool, HostOperationContext,
+    shell_sandbox_mode_for_tool, task_recency_window_for_tool, turn_origin_for_tool,
+    HostOperationContext, InheritedSandbox,
 };
 #[cfg(test)]
 pub(crate) use super::operation_context::{test_turn_run, tool_context_with_approval};

@@ -35,7 +35,7 @@ static HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 #[cfg(target_os = "macos")]
 fn http_client() -> &'static reqwest::Client {
     HTTP_CLIENT.get_or_init(|| {
-        reqwest::Client::builder()
+        crate::core_rpc::core_client_builder()
             .timeout(Duration::from_secs(10))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new())

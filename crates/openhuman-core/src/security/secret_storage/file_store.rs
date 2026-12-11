@@ -263,8 +263,6 @@ fn write_atomic_fallback(path: &Path, bytes: &[u8]) -> Result<(), SecretStorageE
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            // Before any bytes land: a window where the file is world-readable
-            // is a window where a secret is world-readable.
             file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
         }
         file.write_all(bytes)?;
@@ -397,7 +395,24 @@ fn replace_durably(source: &Path, destination: &Path) -> std::io::Result<()> {
 #[cfg(not(any(unix, windows)))]
 compile_error!("keyring durable replacement requires a platform implementation");
 
-/// Reserve a fresh temp file, advancing past leftovers from crashed writers.
+trait OwnerOnly {
+    fn owner_only(&mut self) -> &mut Self;
+}
+
+impl OwnerOnly for OpenOptions {
+    #[cfg(unix)]
+    fn owner_only(&mut self) -> &mut Self {
+        std::os::unix::fs::OpenOptionsExt::mode(self, 0o600)
+    }
+
+    #[cfg(not(unix))]
+    fn owner_only(&mut self) -> &mut Self {
+        self
+    }
+}
+
+/// Reserve a fresh owner-only temp file, advancing past leftovers from crashed
+/// writers.
 fn reserve_temp_file(
     mut next_path: impl FnMut() -> PathBuf,
 ) -> Result<(PathBuf, File), SecretStorageError> {
@@ -406,6 +421,7 @@ fn reserve_temp_file(
         match OpenOptions::new()
             .create_new(true)
             .write(true)
+            .owner_only()
             .open(&tmp_path)
         {
             Ok(file) => break Ok((tmp_path, file)),

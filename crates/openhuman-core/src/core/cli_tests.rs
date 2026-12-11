@@ -188,7 +188,7 @@ fn parse_input_value_enforces_bounded_u64_range() {
 }
 
 #[test]
-fn load_dotenv_for_cli_reads_cwd_dotenv_without_overwriting_existing_env() {
+fn load_dotenv_for_cli_reads_explicit_dotenv_without_overwriting_existing_env() {
     let _guard = env_lock();
     let tmp = tempdir().expect("tempdir");
     let env_path = tmp.path().join(".env");
@@ -198,20 +198,15 @@ fn load_dotenv_for_cli_reads_cwd_dotenv_without_overwriting_existing_env() {
     )
     .expect("write .env");
 
-    let original_dir = std::env::current_dir().expect("current dir");
-    // Env lock is held by `_guard`; the vars are restored when `_vars` drops.
     let _vars = EnvVarGuard::unset("BACKEND_URL")
         .with("OPENHUMAN_APP_ENV", "production")
-        .without("OPENHUMAN_DOTENV_PATH");
-    std::env::set_current_dir(tmp.path()).expect("set current dir");
+        .with("OPENHUMAN_DOTENV_PATH", env_path.as_os_str());
 
     let result = load_dotenv_for_cli();
 
     let loaded_backend = std::env::var("BACKEND_URL").ok();
     let loaded_app_env = std::env::var("OPENHUMAN_APP_ENV").ok();
     let second_result = load_dotenv_for_cli();
-
-    std::env::set_current_dir(&original_dir).expect("restore current dir");
 
     result.expect("dotenv load should succeed");
     second_result.expect("repeated dotenv load should succeed");
@@ -229,6 +224,39 @@ fn load_dotenv_for_cli_reads_cwd_dotenv_without_overwriting_existing_env() {
     );
     assert_eq!(load.loaded_vars, ["BACKEND_URL"]);
     assert_eq!(load.skipped_vars, ["OPENHUMAN_APP_ENV"]);
+}
+
+#[test]
+fn load_dotenv_for_cli_ignores_working_directory_dotenv() {
+    let _guard = env_lock();
+    let _vars = EnvVarGuard::unset_many(&[
+        "OPENHUMAN_DOTENV_CWD_TEST_A",
+        "OPENHUMAN_DOTENV_CWD_TEST_B",
+        "OPENHUMAN_DOTENV_PATH",
+    ]);
+    crate::config::schema::load::set_current_dotenv_load(None);
+
+    let tmp = tempdir().expect("tempdir");
+    std::fs::write(
+        tmp.path().join(".env"),
+        "OPENHUMAN_DOTENV_CWD_TEST_A=modules\nOPENHUMAN_DOTENV_CWD_TEST_B=from-working-directory\n",
+    )
+    .expect("write .env");
+    let nested = tmp.path().join("a").join("b");
+    std::fs::create_dir_all(&nested).expect("create nested dir");
+
+    let original_dir = std::env::current_dir().expect("current dir");
+    std::env::set_current_dir(tmp.path()).expect("set current dir");
+    let in_dir = load_dotenv_for_cli();
+    std::env::set_current_dir(&nested).expect("set nested dir");
+    let in_nested = load_dotenv_for_cli();
+    std::env::set_current_dir(&original_dir).expect("restore current dir");
+
+    in_dir.expect("dotenv load should succeed");
+    in_nested.expect("dotenv load should succeed");
+    assert!(std::env::var_os("OPENHUMAN_DOTENV_CWD_TEST_A").is_none());
+    assert!(std::env::var_os("OPENHUMAN_DOTENV_CWD_TEST_B").is_none());
+    assert!(crate::config::schema::load::current_dotenv_load().is_none());
 }
 
 #[test]
@@ -420,4 +448,13 @@ fn an_auth_response_asking_for_a_restart_is_recognised_at_any_depth() {
     assert!(!restart_required(
         &json!({"result": {"isAuthenticated": true}})
     ));
+}
+
+#[test]
+fn load_dotenv_for_cli_refuses_a_relative_path() {
+    let _guard = env_lock();
+    let _vars = EnvVarGuard::unset("BACKEND_URL").with("OPENHUMAN_DOTENV_PATH", ".env");
+
+    let err = load_dotenv_for_cli().expect_err("relative path should be refused");
+    assert!(err.to_string().contains("absolute"), "got: {err}");
 }

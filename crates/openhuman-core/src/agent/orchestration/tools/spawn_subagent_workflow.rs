@@ -31,7 +31,9 @@ pub(crate) fn extract_workflow_proposal_from_history(
 /// proposal it produced (see [`persist_workflow_proposal`]), then record a flow
 /// it persisted onto the thread's live proposal (see
 /// [`record_agent_saved_workflow`]), in that order, so a save made in the same
-/// run settles the proposal the user is now looking at.
+/// run settles the proposal the user is now looking at. `saved_flow_graph` is
+/// the stored graph of the flow the run saved (see [`saved_workflow_graph`]).
+#[allow(clippy::too_many_arguments)]
 fn attach_workflow_proposal(
     ctx: &DispatchCtx,
     workspace_dir: &std::path::Path,
@@ -39,6 +41,7 @@ fn attach_workflow_proposal(
     task_id: &str,
     agent_id: &str,
     final_history: &[TranscriptMessage],
+    saved_flow_graph: Option<&serde_json::Value>,
     summary: String,
 ) -> String {
     let summary = persist_workflow_proposal(
@@ -51,7 +54,14 @@ fn attach_workflow_proposal(
         summary,
     );
     if let Some(thread_id) = parent_thread_id {
-        record_agent_saved_workflow(ctx, workspace_dir, thread_id, task_id, final_history);
+        record_agent_saved_workflow(
+            ctx,
+            workspace_dir,
+            thread_id,
+            task_id,
+            final_history,
+            saved_flow_graph,
+        );
     }
     summary
 }
@@ -137,14 +147,18 @@ pub(crate) fn extract_saved_workflow_from_history(
 /// proposal message as `saved_flow_id`, the same field the card writes. The
 /// card then resumes at the enable step for that flow instead of creating a
 /// second copy. Only the newest proposal message counts, and only while it is
-/// unsettled and has the saved flow's name, so an unrelated proposal is never
-/// claimed. Best-effort: a failure is logged and the delivery is unaffected.
+/// unsettled, has the saved flow's name and the flow's stored graph
+/// (`saved_flow_graph`), when it could be read, is the proposed one. An
+/// unreadable graph still links the flow; the card re-checks the stored graph
+/// before enabling it. Best-effort: a failure is logged and the delivery
+/// is unaffected.
 fn record_agent_saved_workflow(
     ctx: &DispatchCtx,
     workspace_dir: &std::path::Path,
     thread_id: &str,
     task_id: &str,
     final_history: &[TranscriptMessage],
+    saved_flow_graph: Option<&serde_json::Value>,
 ) {
     let Some((flow_id, name)) = extract_saved_workflow_from_history(final_history) else {
         return;
@@ -172,10 +186,12 @@ fn record_agent_saved_workflow(
     };
     let meta = &proposal.extra_metadata;
     let settled = meta["consumed"] == true || meta.get("saved_flow_id").is_some();
-    if settled || meta["proposal"]["name"] != name.as_str() {
+    let same_graph = saved_flow_graph
+        .is_none_or(|stored| same_workflow_graph(stored, &meta["proposal"]["graph"]));
+    if settled || meta["proposal"]["name"] != name.as_str() || !same_graph {
         log::debug!(
             "[spawn_subagent] agent-saved workflow: newest proposal {} not claimed \
-             (settled={settled}) task_id={task_id} flow_id={flow_id}",
+             (settled={settled} same_graph={same_graph}) task_id={task_id} flow_id={flow_id}",
             proposal.id
         );
         return;
@@ -201,6 +217,41 @@ fn record_agent_saved_workflow(
              flow_id={flow_id} task_id={task_id} error={err}",
             proposal.id
         ),
+    }
+}
+
+/// Whether two workflow graphs describe the same flow. The graph-level `name`
+/// is display metadata the builder stamps onto a proposal, so it is ignored.
+pub(crate) fn same_workflow_graph(a: &serde_json::Value, b: &serde_json::Value) -> bool {
+    let without_name = |graph: &serde_json::Value| {
+        let mut graph = graph.clone();
+        if let Some(object) = graph.as_object_mut() {
+            object.remove("name");
+        }
+        graph
+    };
+    a.is_object() && without_name(a) == without_name(b)
+}
+
+/// The stored graph of the flow a finished run saved, read through
+/// `flows.get` off the worker. `None` when the run saved nothing or the flow
+/// cannot be read.
+async fn saved_workflow_graph(
+    ctx: &DispatchCtx,
+    thread_id: Option<&str>,
+    final_history: &[TranscriptMessage],
+) -> Option<serde_json::Value> {
+    let thread_id = thread_id?;
+    let (flow_id, _) = extract_saved_workflow_from_history(final_history)?;
+    match flows_get_off_worker(ctx, thread_id, &flow_id).await {
+        Ok(flow) => flow.get("result").unwrap_or(&flow).get("graph").cloned(),
+        Err(error) => {
+            log::debug!(
+                "[spawn_subagent] agent-saved workflow: stored graph unavailable \
+                 thread_id={thread_id} flow_id={flow_id} error={error}"
+            );
+            None
+        }
     }
 }
 
@@ -394,22 +445,33 @@ pub(crate) fn presence_from_flow_get(
     }
 }
 
-/// Ask the flows controller whether `flow_id` is still stored. No `flows::`
-/// import: this module is always compiled, and the flows domain stays a leaf.
-async fn saved_flow_presence(ctx: &DispatchCtx, flow_id: &str) -> SavedFlowPresence {
-    let result = crate::core::invoke::invoke_method(
+/// Ask the flows controller for `flow_id`. No `flows::` import: this module is
+/// always compiled, and the flows domain stays a leaf.
+async fn flows_get(ctx: &DispatchCtx, flow_id: &str) -> Result<serde_json::Value, String> {
+    crate::core::invoke::invoke_method(
         ctx.clone(),
         crate::core::invoke::default_state(),
         "openhuman.flows_get",
         json!({ "id": flow_id }),
     )
-    .await;
-    let presence = presence_from_flow_get(&result);
+    .await
+}
+
+/// Whether `flow_id` is still stored.
+fn saved_flow_presence(
+    flow_id: &str,
+    result: &Result<serde_json::Value, String>,
+) -> SavedFlowPresence {
+    let presence = presence_from_flow_get(result);
     if presence == SavedFlowPresence::Unknown {
         log::debug!(
             "[spawn_subagent] saved-flow lookup unavailable flow_id={flow_id} \
              error={}",
-            result.err().unwrap_or_default()
+            result
+                .as_ref()
+                .err()
+                .map(String::as_str)
+                .unwrap_or_default()
         );
     }
     presence

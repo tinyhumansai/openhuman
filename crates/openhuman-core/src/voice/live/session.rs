@@ -92,6 +92,20 @@ pub(crate) fn system_prompt(recent: &[ConversationMessage]) -> String {
     prompt
 }
 
+/// Where the session's approval requests surface: its thread, on the
+/// requesting client (a per-session id when it named none).
+pub(crate) fn approval_chat(
+    thread_id: &str,
+    client_id: Option<String>,
+    session_id: &str,
+) -> ApprovalChatContext {
+    ApprovalChatContext {
+        thread_id: thread_id.to_string(),
+        client_id: client_id.unwrap_or_else(|| format!("voice-live-{session_id}")),
+        request_id: None,
+    }
+}
+
 /// Makes sure the session's thread exists, creating a voice thread when the
 /// client is not on one.
 async fn ensure_thread(
@@ -141,7 +155,11 @@ pub(crate) async fn start(
         .map_err(|e| LiveVoiceError::internal(format!("agent build failed: {e}")))?;
     host.set_event_context(format!("voice_live_{session_id}"), "voice");
     host.set_thread_id(Some(&thread_id));
-    let harness = assemble_live_tool_harness(host.live_tool_surface());
+    let approval = approval_chat(&thread_id, request.client_id, session_id);
+    let harness = assemble_live_tool_harness(
+        host.live_tool_surface(),
+        ApprovalTurnContext::chat(approval.clone()),
+    );
 
     let recent = crate::threads::store::blocking::get_messages(
         ctx.clone(),
@@ -182,13 +200,6 @@ pub(crate) async fn start(
         message_id: format!("voice-live-{session_id}"),
         history_key: None,
         channel_session: None,
-    };
-    let approval = ApprovalChatContext {
-        thread_id: thread_id.clone(),
-        client_id: request
-            .client_id
-            .unwrap_or_else(|| format!("voice-live-{session_id}")),
-        request_id: None,
     };
     let mut context = OpenHumanRunContext::new();
     context.origin = Some(origin.clone());
