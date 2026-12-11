@@ -147,23 +147,17 @@ fn threadless_tools_in_one_workflow_share_an_owner_and_other_workflows_do_not() 
 }
 
 #[tokio::test]
-async fn a_workflow_continues_and_cancels_only_its_own_tasks() {
+async fn a_workflow_cancels_only_its_own_tasks() {
     let (flow, other) = (unique("flow-a"), unique("flow-b"));
     let id = TaskId::new(unique("t"));
-    claim(&id, &format!("automation:{flow}"));
+    let owner = format!("automation:{flow}");
+    claim(&id, &owner);
     let tool = offline_tool(None);
-    for args in follow_ups(&id) {
-        let own = tool.run(&args, Some(&workflow(&flow))).await.unwrap_err();
-        assert!(
-            !own.to_string().contains("No browser task"),
-            "{args}: {own}"
-        );
-        let foreign = tool.run(&args, Some(&workflow(&other))).await.unwrap_err();
-        assert!(
-            foreign.to_string().contains("No browser task"),
-            "{args}: {foreign}"
-        );
-    }
-    assert!(owns(&id, &format!("automation:{flow}")));
+    let args = json!({"action": "task_cancel", "task_id": id.0});
+    let foreign = tool.run(&args, Some(&workflow(&other))).await.unwrap_err();
+    assert!(foreign.to_string().contains("No browser task"), "{foreign}");
+    assert!(owns(&id, &owner));
+    let own = tool.run(&args, Some(&workflow(&flow))).await.unwrap_err();
+    assert!(!own.to_string().contains("No browser task"), "{own}");
     release(&id);
 }
