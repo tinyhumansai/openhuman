@@ -19,6 +19,7 @@ fn offline_tool(thread_key: Option<&str>) -> BrowserTool {
     let mut config = crate::config::Config::default();
     config.modules.enabled = false;
     config.modules.allow_download = false;
+    config.browser.unattended_actions = vec!["task".into()];
     let tool = BrowserTool::new(Arc::new(BrowserClient::new(Arc::new(config))), 3);
     *tool.thread_key.lock().unwrap() = thread_key.map(str::to_owned);
     tool
@@ -147,17 +148,24 @@ fn threadless_tools_in_one_workflow_share_an_owner_and_other_workflows_do_not() 
 }
 
 #[tokio::test]
-async fn a_workflow_cancels_only_its_own_tasks() {
+async fn a_workflow_continues_and_cancels_only_its_own_tasks() {
     let (flow, other) = (unique("flow-a"), unique("flow-b"));
     let id = TaskId::new(unique("t"));
     let owner = format!("automation:{flow}");
     claim(&id, &owner);
     let tool = offline_tool(None);
-    let args = json!({"action": "task_cancel", "task_id": id.0});
-    let foreign = tool.run(&args, Some(&workflow(&other))).await.unwrap_err();
-    assert!(foreign.to_string().contains("No browser task"), "{foreign}");
+    for args in follow_ups(&id) {
+        let own = tool.run(&args, Some(&workflow(&flow))).await.unwrap_err();
+        assert!(
+            !own.to_string().contains("No browser task"),
+            "{args}: {own}"
+        );
+        let foreign = tool.run(&args, Some(&workflow(&other))).await.unwrap_err();
+        assert!(
+            foreign.to_string().contains("No browser task"),
+            "{args}: {foreign}"
+        );
+    }
     assert!(owns(&id, &owner));
-    let own = tool.run(&args, Some(&workflow(&flow))).await.unwrap_err();
-    assert!(!own.to_string().contains("No browser task"), "{own}");
     release(&id);
 }
