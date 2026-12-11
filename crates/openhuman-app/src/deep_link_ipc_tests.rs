@@ -255,6 +255,15 @@ fn forwarding_retries_until_the_primary_accepts() {
 
     assert!(matches!(result, ForwardResult::Forwarded));
     assert_eq!(waits, 1);
+    // The second pre-filled connection, then the one that forwarded the URLs.
+    listener.accept().unwrap();
+    let (mut forwarded, _) = listener.accept().unwrap();
+    let mut payload = String::new();
+    std::io::Read::read_to_string(&mut forwarded, &mut payload).unwrap();
+    assert_eq!(
+        payload,
+        "openhuman://auth?token=one\nopenhuman://auth?token=two\n"
+    );
 }
 
 #[test]

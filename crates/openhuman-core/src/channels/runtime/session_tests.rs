@@ -336,3 +336,30 @@ async fn a_restart_with_no_running_service_has_nothing_to_wait_for() {
             .await
     );
 }
+
+#[tokio::test]
+async fn a_restart_whose_old_generation_does_not_close_in_time_is_not_acknowledged() {
+    let controller = ChannelSessionController::new();
+    let (started_tx, mut started_rx) = tokio::sync::mpsc::unbounded_channel();
+    let service = spawn_channel_service_with(
+        &DispatchCtx::unbound(),
+        controller.clone(),
+        move |_session| {
+            let started_tx = started_tx.clone();
+            async move {
+                let _ = started_tx.send(());
+                // Never closes: the cancellation is not honoured.
+                std::future::pending::<()>().await;
+                Ok(())
+            }
+        },
+    );
+    started_rx.recv().await.expect("initial generation");
+
+    assert!(
+        !controller
+            .restart_acknowledged(std::time::Duration::from_millis(50))
+            .await
+    );
+    service.abort();
+}

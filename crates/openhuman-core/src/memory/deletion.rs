@@ -36,11 +36,17 @@ const STATE: &str = "pending_deletions";
 /// dropped and logged; an empty queue removes the value.
 struct FileStore {
     workspace_dir: PathBuf,
+    /// `None` uses the backend installed for `workspace_dir`.
+    backend: Option<Arc<dyn crate::storage::StorageBackend>>,
 }
 
 impl ListStore<PendingDeletion> for FileStore {
     fn load(&self) -> std::result::Result<Vec<PendingDeletion>, StoreError> {
-        match super::state_store::load_workspace(&self.workspace_dir, STATE) {
+        match super::state_store::load_workspace_with(
+            &self.workspace_dir,
+            self.backend.as_ref(),
+            STATE,
+        ) {
             Ok(Some(pending)) => Ok(pending),
             Ok(None) => Ok(Vec::new()),
             Err(error) => {
@@ -52,15 +58,21 @@ impl ListStore<PendingDeletion> for FileStore {
 
     fn save(&self, all: &[PendingDeletion]) -> std::result::Result<(), StoreError> {
         if all.is_empty() {
-            return super::state_store::remove_workspace::<Vec<PendingDeletion>>(
+            return super::state_store::remove_workspace_with::<Vec<PendingDeletion>>(
                 &self.workspace_dir,
+                self.backend.as_ref(),
                 STATE,
             )
             .map_err(|error| StoreError(error.to_string()));
         }
         let all = all.to_vec();
-        super::state_store::save_workspace(&self.workspace_dir, STATE, &all)
-            .map_err(|error| StoreError(error.to_string()))
+        super::state_store::save_workspace_with(
+            &self.workspace_dir,
+            self.backend.as_ref(),
+            STATE,
+            &all,
+        )
+        .map_err(|error| StoreError(error.to_string()))
     }
 }
 
@@ -81,6 +93,7 @@ fn queue(workspace_dir: &Path) -> Arc<Queue> {
             Arc::new(DeletionQueue::new(
                 FileStore {
                     workspace_dir: workspace_dir.to_path_buf(),
+                    backend: None,
                 },
                 Backoff::default(),
             ))
@@ -108,6 +121,19 @@ pub(crate) fn open_state(
     super::state_store::open_workspace_quarantining::<Vec<PendingDeletion>>(workspace_dir, STATE)
 }
 
+/// [`open_state`] on `backend`, for a caller pinned to a backend other than
+/// the one installed for `workspace_dir`.
+pub(crate) fn open_state_on(
+    workspace_dir: &Path,
+    backend: &std::sync::Arc<dyn crate::storage::StorageBackend>,
+) -> anyhow::Result<crate::storage::state_kv::StateKv> {
+    super::state_store::open_workspace_quarantining_with::<Vec<PendingDeletion>>(
+        workspace_dir,
+        backend,
+        STATE,
+    )
+}
+
 /// Queues one deletion from an async storage callback without re-entering the
 /// synchronous storage bridge.
 pub(crate) async fn enqueue_with_state(
@@ -130,6 +156,8 @@ pub(crate) async fn enqueue_with_state(
 /// Runs queued deletions against the engine.
 struct Executor<'a> {
     config: &'a Config,
+    /// The queue an owed deletion returns to; `None` uses the shared one.
+    requeue: Option<&'a Queue>,
 }
 
 #[async_trait]
@@ -154,9 +182,14 @@ impl DeletionExecutor for Executor<'_> {
             }
             PendingDeletion::Source { .. } => MemoryOps::unconfined(),
         };
-        ops.forget_or_enqueue(Some(bound.engine.as_ref()), deletion.clone(), |deletion| {
-            enqueue(&self.config.workspace_dir, deletion);
-        })
+        ops.forget_or_enqueue(
+            Some(bound.engine.as_ref()),
+            deletion.clone(),
+            |deletion| match self.requeue {
+                Some(queue) => queue.enqueue(deletion),
+                None => enqueue(&self.config.workspace_dir, deletion),
+            },
+        )
         .await
         .map_err(|error| error.code().to_string())
     }
@@ -166,7 +199,39 @@ impl DeletionExecutor for Executor<'_> {
 /// succeeds. Returns how many settled.
 pub async fn drain(config: &Config) -> usize {
     queue(&config.workspace_dir)
-        .drain(&Executor { config }, Drain::Force, chrono::Utc::now())
+        .drain(
+            &Executor {
+                config,
+                requeue: None,
+            },
+            Drain::Force,
+            chrono::Utc::now(),
+        )
+        .await
+}
+
+/// [`drain`] for `config`'s workspace queue stored on `backend` (`None`: the
+/// backend installed for the workspace), for a workspace no longer active.
+pub(crate) async fn drain_workspace_on(
+    config: &Config,
+    backend: Option<Arc<dyn crate::storage::StorageBackend>>,
+) -> usize {
+    let queue = DeletionQueue::new(
+        FileStore {
+            workspace_dir: config.workspace_dir.clone(),
+            backend,
+        },
+        Backoff::default(),
+    );
+    queue
+        .drain(
+            &Executor {
+                config,
+                requeue: Some(&queue),
+            },
+            Drain::Force,
+            chrono::Utc::now(),
+        )
         .await
 }
 
@@ -174,7 +239,14 @@ pub async fn drain(config: &Config) -> usize {
 /// waits out its backoff.
 pub async fn drain_due(config: &Config) -> usize {
     queue(&config.workspace_dir)
-        .drain(&Executor { config }, Drain::Due, chrono::Utc::now())
+        .drain(
+            &Executor {
+                config,
+                requeue: None,
+            },
+            Drain::Due,
+            chrono::Utc::now(),
+        )
         .await
 }
 

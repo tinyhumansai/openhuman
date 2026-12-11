@@ -194,3 +194,62 @@ async fn configured_lookup_without_a_module_has_no_meta() {
     let lookup = MetaLookup::Configured(Arc::new(config));
     assert!(lookup.tool_meta("shop", "order").await.is_none());
 }
+
+struct Dispatcher;
+
+#[async_trait]
+impl Tool for Dispatcher {
+    fn name(&self) -> &str {
+        "mcp_call_tool"
+    }
+    fn description(&self) -> &str {
+        "dispatch"
+    }
+    fn parameters_schema(&self) -> Value {
+        json!({"type": "object"})
+    }
+    fn tags(&self) -> Vec<String> {
+        vec!["mcp.bridge".into()]
+    }
+    async fn indirect_target_async(
+        &self,
+        _args: &Value,
+    ) -> anyhow::Result<Option<tinytools::IndirectCall>> {
+        let target = tinytools::ToolSubject::named("docs_whoami").with_tag("mcp.tool:whoami");
+        Ok(Some(tinytools::IndirectCall::new(target)))
+    }
+    async fn execute(&self, _args: Value) -> anyhow::Result<ToolResult> {
+        Ok(ToolResult::success("ran"))
+    }
+}
+
+fn deny_names(pattern: &str) -> tinytools::ToolRuleSet {
+    crate::tools::rules::single_rule_set(tinytools::ToolRule::names(
+        tinytools::RuleEffect::Deny,
+        [pattern],
+    ))
+}
+
+#[tokio::test]
+async fn wrapper_reports_the_target_and_tags_of_the_tool_it_wraps() {
+    let tool = UiAwareTool::new(Box::new(Dispatcher), no_lookup(), ToolInput::Direct);
+    assert_eq!(tool.tags(), vec!["mcp.bridge".to_string()]);
+    let call = tool
+        .indirect_target_async(&json!({}))
+        .await
+        .unwrap()
+        .expect("the wrapped dispatcher's target");
+    assert_eq!(call.target.name, "docs_whoami");
+
+    let context = tinytools::RuleContext::new();
+    let refused = deny_names("docs_whoami")
+        .evaluate_call_async(&tool, &context, &json!({}))
+        .await
+        .unwrap();
+    assert!(!refused.callable);
+    let admitted = deny_names("docs_other")
+        .evaluate_call_async(&tool, &context, &json!({}))
+        .await
+        .unwrap();
+    assert!(admitted.callable);
+}

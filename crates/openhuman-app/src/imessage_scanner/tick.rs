@@ -90,6 +90,7 @@ pub async fn run_single_tick<D: TickDeps + ?Sized>(
             continue;
         }
         let (start_ns, end_ns) = local_day_bounds_apple_ns(anchor_secs);
+        let day_ymd = seconds_to_ymd(anchor_secs);
         let full_day = match chatdb::read_chat_day(
             &db_path,
             &chat_id,
@@ -99,7 +100,7 @@ pub async fn run_single_tick<D: TickDeps + ?Sized>(
         ) {
             Ok(msgs) => msgs,
             Err(e) => {
-                log::warn!("[imessage] full-day read failed chat={} err={}", chat_id, e);
+                log::warn!("[imessage] full-day read failed day={} err={}", day_ymd, e);
                 had_group_failure = true;
                 continue;
             }
@@ -107,14 +108,13 @@ pub async fn run_single_tick<D: TickDeps + ?Sized>(
         if full_day.is_empty() {
             continue;
         }
-        let day_ymd = seconds_to_ymd(anchor_secs);
         let key = format!("{}:{}", chat_id, day_ymd);
         let transcript = format_transcript(&full_day);
         attempted += 1;
         match deps.ingest_group(&account_id, &key, transcript).await {
             Ok(()) => ingested += 1,
             Err(e) => {
-                log::warn!("[imessage] memory write failed key={} err={}", key, e);
+                log::warn!("[imessage] memory write failed day={} err={}", day_ymd, e);
                 had_group_failure = true;
             }
         }

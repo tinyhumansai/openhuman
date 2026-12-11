@@ -22,6 +22,7 @@ RPC or agent install tool.
 | [`supervisor_events.rs`](./supervisor_events.rs) / tests | Converts module supervisor reports into OpenHuman domain events. |
 | [`tools.rs`](./tools.rs) / tests | Maps module-provided registry tool specs to OpenHuman permissions and dispatch. |
 | [`action_tool.rs`](./action_tool.rs) / tests | Builds deferred installed-server action tools and rechecks admission before execution. |
+| [`call_target.rs`](./call_target.rs) / tests | Describes the installed tool an `mcp_registry_tool_call` reaches, so tool rules apply to it. |
 | [`stub.rs`](./stub.rs) | Empty/no-op registry facade when the `mcp` feature is disabled. |
 
 ## Behavior and boundaries

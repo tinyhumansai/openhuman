@@ -141,6 +141,8 @@ mod active_user_and_dirs_tests;
 mod backup_tests;
 #[path = "load_components_migration_tests.rs"]
 mod components_migration_tests;
+#[path = "load_consent_tests.rs"]
+mod consent_tests;
 #[path = "load_corruption_recovery_tests.rs"]
 mod corruption_recovery_tests;
 #[path = "load_env_overlay_context_tests.rs"]

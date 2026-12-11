@@ -1,4 +1,4 @@
-//! Persistent ledger of native-wallet executes.
+//! Persistent ledger of wallet executes.
 //!
 //! Every `wallet_execute_prepared` writes one record **before** the module is
 //! asked to sign and broadcast (`pending`) and updates it afterwards
@@ -76,6 +76,9 @@ pub enum LedgerKind {
     /// A host-built transaction (`wallet.execute_prepared_program`), capped by
     /// its account's `[wallet_policy.accounts]` section only.
     Program,
+    /// A swap, bridge or dapp call from the `web3` module, approved by a
+    /// person and never counted against a cap.
+    Web3,
 }
 
 impl LedgerKind {

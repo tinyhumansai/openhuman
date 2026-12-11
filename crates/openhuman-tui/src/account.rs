@@ -104,8 +104,12 @@ pub fn browser(runtime: &Arc<CoreRuntime>, ui: &mut UiState, provider: LoginProv
     ui.overlay = None;
     ui.settings_status = "Starting secure browser sign-in…".into();
     let manager = super::session::session_manager(runtime);
+    let listener = ui.login_listener.clone();
+    let cancellation = LoginCancellation::new();
+    ui.login_cancel = Some(cancellation.clone());
     tokio::spawn(async move {
-        let result = match BrowserLogin::start(manager, provider).await {
+        let result = match BrowserLogin::start_with(manager, provider, listener, cancellation).await
+        {
             Ok(login) => {
                 let cancel = login.cancellation();
                 if tx
@@ -187,20 +191,23 @@ pub fn logout(runtime: &Arc<CoreRuntime>, ui: &mut UiState) {
 }
 
 pub fn cancel(ui: &mut UiState) {
-    if let Some(cancel) = &ui.login_cancel {
-        cancel.cancel();
-        ui.settings_status =
-            "Cancellation requested. An already accepted callback finishes its session update."
-                .into();
-    } else if ui.auth_pending
+    if ui.auth_pending
         && ui.auth_browser
         && ui.auth_operation == Some(Operation::Login)
         && ui.login_url.is_none()
     {
+        if let Some(cancel) = ui.login_cancel.take() {
+            cancel.cancel();
+        }
         ui.auth_generation = ui.auth_generation.wrapping_add(1);
         ui.auth_pending = false;
         ui.auth_operation = None;
         ui.settings_status = "Sign-in cancelled.".into();
+    } else if let Some(cancel) = &ui.login_cancel {
+        cancel.cancel();
+        ui.settings_status =
+            "Cancellation requested. An already accepted callback finishes its session update."
+                .into();
     } else if ui.auth_pending {
         ui.settings_status = "Session update already started; waiting for it to finish.".into();
     }

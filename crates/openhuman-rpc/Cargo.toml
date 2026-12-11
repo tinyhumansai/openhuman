@@ -123,6 +123,9 @@ tinyinference-core = { path = "../../vendor/tinyagents/vendor/tinyinference/crat
 tinyagents-session = { path = "../../vendor/tinyagents/crates/tinyagents-session", optional = true }
 tinyagents-harness = { path = "../../vendor/tinyagents/crates/tinyagents-harness", default-features = false, optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 # Property tests for the SaaS gateway's header handling; same spelling as the
 # core's dev-dependency.

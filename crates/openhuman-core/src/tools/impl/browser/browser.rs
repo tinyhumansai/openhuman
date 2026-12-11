@@ -13,6 +13,10 @@ mod pending;
 mod session_pool;
 #[path = "browser_task_actions.rs"]
 mod task_actions;
+#[path = "browser_task_calls.rs"]
+mod task_calls;
+#[path = "browser_task_owner.rs"]
+mod task_owner;
 #[path = "browser_unattended.rs"]
 mod unattended;
 #[path = "browser_view_only.rs"]
@@ -36,10 +40,8 @@ use std::{
     sync::{Arc, Mutex as StdMutex},
     time::Instant,
 };
-use task_actions::{
-    approve_task_action, direct_action, host_hint, required, task_inputs, task_outcome,
-};
-use tinycomputer_bus::agent::{ContinueTaskRequest, TaskId, TaskStatus, TaskView};
+use task_actions::{approve_task_action, direct_action, host_hint, required, task_outcome};
+use tinycomputer_bus::agent::{ContinueTaskRequest, TaskStatus, TaskView};
 use tinycomputer_bus::browser::{
     Action, DownloadState, DownloadWaitRequest, NavigateRequest, ReadRequest, SessionId,
     SessionOptions, SnapshotRequest,
@@ -124,6 +126,7 @@ pub struct BrowserTool {
     bound_origin: Mutex<Option<String>>,
     pending: Mutex<Option<Pending>>,
     thread_key: StdMutex<Option<String>>,
+    instance_key: String,
     max_steps: usize,
     /// Set once this tool typed a keychain password: from then on it takes
     /// no picture at all (`capture`), whatever the page seems to show.
@@ -149,6 +152,7 @@ impl BrowserTool {
             bound_origin: Mutex::new(None),
             pending: Mutex::new(None),
             thread_key: StdMutex::new(None),
+            instance_key: uuid::Uuid::new_v4().to_string(),
             max_steps: max_steps.clamp(1, 100),
             password_typed: std::sync::atomic::AtomicBool::new(false),
             seen_page: StdMutex::new(None),
@@ -334,86 +338,6 @@ impl BrowserTool {
         Ok(json!({"closed": true}))
     }
 
-    async fn task(&self, args: &Value) -> anyhow::Result<Value> {
-        let mut goal = required(args, "goal")?.to_owned();
-        let site = args["url"]
-            .as_str()
-            .and_then(crate::modules::site_memory_host::site_of);
-        let origins = match args["url"].as_str().filter(|url| !url.trim().is_empty()) {
-            Some(url) => {
-                self.client.check_url(url)?;
-                goal = format!("Start at {url}. {goal}");
-                self.client
-                    .explicit_origin(url)?
-                    .map_or_else(|| self.client.task_origins(), |origin| vec![origin])
-            }
-            None => self.client.task_origins(),
-        };
-        let facts = task_inputs(args)?;
-        let flow = match args.get("flow").filter(|flow| !flow.is_null()) {
-            Some(flow) => Some(
-                serde_json::from_value::<tinycomputer_bus::Flow>(flow.clone())
-                    .map_err(|error| anyhow::anyhow!("Invalid flow: {error}"))?,
-            ),
-            None => None,
-        };
-        let task = crate::modules::browser_task::BrowserTask {
-            goal,
-            facts,
-            origins,
-            max_actions: u32::try_from(self.max_steps).unwrap_or(u32::MAX),
-            flow,
-            site,
-        };
-        // The browser this conversation keeps open holds the persistent
-        // profile, which the task's own browser needs: it is let go first.
-        if self.client.config().browser.profile_mode == "persistent" {
-            if let Err(error) = self.close().await {
-                tracing::debug!(
-                    error = %error,
-                    "[tool.browser] could not close this conversation's browser before a task"
-                );
-            }
-        }
-        let view = crate::modules::browser_task::start(self.client.config(), &task)
-            .await
-            .map_err(anyhow::Error::msg)?;
-        self.report(view).await
-    }
-
-    /// Answer a paused task (inputs, a free-text answer) or keep following a
-    /// running one.
-    async fn task_continue(&self, args: &Value) -> anyhow::Result<Value> {
-        let id = TaskId::new(required(args, "task_id")?);
-        let inputs = task_inputs(args)?;
-        let answer = args["answer"].as_str().map(str::to_owned);
-        let view = if inputs.is_empty() && answer.is_none() {
-            crate::modules::browser_task::wait(self.client.config(), id).await
-        } else {
-            crate::modules::browser_task::resume(
-                self.client.config(),
-                ContinueTaskRequest {
-                    id,
-                    inputs,
-                    answer,
-                    ..ContinueTaskRequest::default()
-                },
-            )
-            .await
-        }
-        .map_err(anyhow::Error::msg)?;
-        self.report(view).await
-    }
-
-    async fn task_cancel(&self, args: &Value) -> anyhow::Result<Value> {
-        let id = TaskId::new(required(args, "task_id")?);
-        *self.pending.lock().await = None;
-        let view = crate::modules::browser_task::cancel(self.client.config(), id)
-            .await
-            .map_err(anyhow::Error::msg)?;
-        Ok(serde_json::to_value(view)?)
-    }
-
     /// Report a task view as the tool's outcome ([`task_outcome`]): a task
     /// that failed or was cancelled under the caller is an error.
     async fn report(&self, view: TaskView) -> anyhow::Result<Value> {
@@ -424,6 +348,9 @@ impl BrowserTool {
     /// Render a task view; a `needs_approval` pause is held with a one-use
     /// token that only `confirm_pending` (through the host gate) can spend.
     async fn describe(&self, view: &TaskView) -> anyhow::Result<Value> {
+        if view.status.is_final() {
+            task_owner::release(&view.id);
+        }
         let mut output = serde_json::to_value(view)?;
         if let Some(hint) = host_hint(view) {
             output["host_hint"] = json!(hint);
@@ -476,8 +403,9 @@ impl BrowserTool {
         task_outcome(&view, output)
     }
 
-    /// `origin` is the turn this call runs under; it decides only whether an
-    /// allow-listed action may skip the forced approval gate.
+    /// `origin` is the turn this call runs under; it decides whether a
+    /// browser task may run and whether an allow-listed action may skip the
+    /// forced approval gate.
     async fn run(&self, args: &Value, origin: Option<&AgentTurnOrigin>) -> anyhow::Result<Value> {
         let verb = required(args, "action")?;
         if let Some(refusal) = self
@@ -493,8 +421,8 @@ impl BrowserTool {
         }
         match verb {
             "confirm_pending" => return self.confirm_pending(args, origin).await,
-            "task" => return self.task(args).await,
-            "task_continue" => return self.task_continue(args).await,
+            "task" => return self.task(args, origin).await,
+            "task_continue" => return self.task_continue(args, origin).await,
             "task_cancel" => return self.task_cancel(args).await,
             _ => {}
         }
@@ -685,8 +613,6 @@ impl Tool for BrowserTool {
         tinytools::ToolTimeout::Millis(BROWSER_TOOL_TIMEOUT_MS)
     }
     fn external_effect_with_args(&self, args: &Value) -> bool {
-        // Gate direct mutations before perform; task steps pause for approval.
-        // An outer effect would gate twice without covering task-selected steps.
         let _ = args;
         false
     }

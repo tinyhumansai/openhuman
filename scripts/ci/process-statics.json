@@ -978,5 +978,35 @@
     "category": "A",
     "reason": "The browser.egress section TinyComputer's callback-bound load admitted. TinyComputer is one module per process with one host config, and TinyBus refuses a refresh that differs from what was loaded, so this mirrors the module's own process-wide config. It holds the operator's [browser] upstream_proxies (process configuration), never tenant data.",
     "verification": "modules/browser_egress_host_tests.rs: a_refresh_keeps_the_upstream_proxies_admitted_at_load"
+  },
+  {
+    "file": "crates/openhuman-core/src/core/analytics_consent.rs",
+    "scope": "",
+    "name": "CONSENT",
+    "type": "Mutex<Consent>",
+    "count": 1,
+    "category": "A",
+    "reason": "The analytics setting of the config the desktop app or CLI loaded or saved, read by the process-wide Sentry transport (one client per process). It holds one boolean and a save counter, never tenant data; SaaS-scoped config loads return before publishing.",
+    "verification": "core/analytics_consent_tests.rs: a_load_that_started_before_a_save_does_not_replace_it"
+  },
+  {
+    "file": "crates/openhuman-core/src/core/analytics_consent.rs",
+    "scope": "",
+    "name": "SAVE_ORDER",
+    "type": "tokio::sync::Mutex<()>",
+    "count": 1,
+    "category": "A",
+    "reason": "Serializes settings saves with their publish into the process-wide analytics setting so they publish in commit order; it guards no data and carries no tenant state.",
+    "verification": "config/ops_tests.rs: apply_analytics_settings_waits_for_an_in_flight_save"
+  },
+  {
+    "file": "crates/openhuman-core/src/tools/impl/browser/browser_task_owner.rs",
+    "scope": "",
+    "name": "OWNERS",
+    "type": "OnceLock<Mutex<Owners>>",
+    "count": 1,
+    "category": "B",
+    "reason": "Maps a browser task id to the key of the conversation that started it, and every continue, answer or cancel must present that same key, so one conversation or profile cannot act on another's task; entries are bounded and released when a task finishes.",
+    "verification": "tools/impl/browser/browser_task_owner_tests.rs: another_conversation_cannot_continue_or_cancel_a_task, threadless_tools_do_not_share_an_owner"
   }
 ]

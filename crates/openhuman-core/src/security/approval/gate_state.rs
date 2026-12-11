@@ -504,24 +504,24 @@ impl ApprovalGate {
             .collect())
     }
 
-    /// Grant "approve always for this flow" trust to `(flow_id, tool_name)`.
-    /// Called by the `approval_decide` RPC handler after an
-    /// [`ApprovalDecision::ApproveAlwaysForFlow`] decides a flow-origin row —
-    /// mirrors the RPC-owns-persistence split documented on
-    /// [`Self::decide`] for `ApproveAlwaysForTool`. The engine keeps the grant
-    /// durably and approves that exact tool in that exact flow from then on.
+    /// Grant "approve always for this flow" trust to `(flow_id, tool_name)`, after
+    /// `approval_decide` decides a flow-origin row with
+    /// [`ApprovalDecision::ApproveAlwaysForFlow`] (the RPC owns persistence, as for
+    /// `ApproveAlwaysForTool`). The engine then approves that tool in that flow.
     pub fn insert_flow_trust(&self, flow_id: &str, tool_name: &str) -> anyhow::Result<()> {
         self.insert_flow_trust_for(self.config(), flow_id, tool_name)
     }
 
-    /// [`Self::insert_flow_trust`] for `profile`, the one the request was decided
-    /// under, even if the active profile changes before the grant is saved.
+    /// [`Self::insert_flow_trust`] for `profile`, the profile it was decided under.
     pub(crate) fn insert_flow_trust_for(
         &self,
         profile: Arc<Config>,
         flow_id: &str,
         tool_name: &str,
     ) -> anyhow::Result<()> {
+        if !super::is_grantable(tool_name) {
+            anyhow::bail!("'{tool_name}' cannot be trusted for a flow");
+        }
         let tenant = current_route_tenant();
         let (flow, tool) = (flow_id.to_owned(), tool_name.to_owned());
         self.run_engine(|engine| async move {

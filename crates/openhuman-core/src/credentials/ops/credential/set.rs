@@ -216,7 +216,7 @@ pub async fn set_credential(
         }
         logs.push("process globals rebound after credential install".to_string());
         if let Some(activation) = &activation {
-            logs.extend(complete_user_scope_activation(ctx, activation));
+            logs.extend(complete_user_scope_activation(ctx, activation).await);
         }
         start_credential_gated_services(ctx, &effective_config).await;
         logs.push("credential-gated services started".to_string());

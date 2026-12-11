@@ -5954,6 +5954,7 @@ dependencies = [
  "hex",
  "hmac 0.12.1",
  "keyring",
+ "libc",
  "log",
  "once_cell",
  "openhuman-tinyhumans",

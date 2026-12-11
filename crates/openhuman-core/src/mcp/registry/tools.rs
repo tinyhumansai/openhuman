@@ -171,7 +171,7 @@ impl Tool for McpRegistryInstalledListTool {
 
     async fn execute(&self, _args: serde_json::Value) -> anyhow::Result<ToolResult> {
         emit!(
-            ops::mcp_clients_installed_list(&self.config).await,
+            ops::mcp_clients_installed_list_for_agent(&self.config).await,
             "mcp_registry_installed_list"
         )
     }
@@ -251,6 +251,19 @@ registry_tool! {
 #[async_trait]
 impl Tool for McpRegistryToolCallTool {
     spec_metadata!();
+
+    async fn indirect_target_async(
+        &self,
+        args: &Value,
+    ) -> anyhow::Result<Option<tinytools::IndirectCall>> {
+        super::call_target::installed_tool_target(
+            &self.config,
+            &req_str(args, "server_id")?,
+            &req_str(args, "tool_name")?,
+            args.get("arguments").cloned(),
+        )
+        .await
+    }
 
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
         let sid = req_str(&args, "server_id")?;

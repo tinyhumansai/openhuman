@@ -510,3 +510,79 @@ async fn a_built_session_agent_reports_the_tool_selection_it_was_filtered_by() {
         crate::tools::ToolSelection::load(&config).signature()
     );
 }
+
+fn direct_profile_config(model: &str) -> Config {
+    let mut saas = crate::core::runtime::SaasConfig::new(std::env::temp_dir());
+    saas.chat_provider = Some(
+        crate::profiles::direct_profile_provider::DirectProfileProvider::openai_compatible(
+            "http://127.0.0.1:1/v1",
+            "operator-key",
+            model,
+        )
+        .expect("direct provider"),
+    );
+    let mut config = Config::default();
+    crate::profiles::provider_settings::ProfileProviderSettings::from_saas(&saas)
+        .expect("profile providers")
+        .bind(&mut config);
+    config
+}
+
+#[test]
+fn a_direct_profile_turn_keeps_the_operator_route_and_model() {
+    let config = direct_profile_config("operator-model");
+    for selection in [
+        "ephemeral-route:other-model",
+        "EPHEMERAL-ROUTE:other-model",
+        "openrouter/author/other-model",
+        "other-model",
+        "hint:coding",
+    ] {
+        let effective = effective_session_config(&config, Some(selection), None);
+        assert_eq!(
+            effective.default_model.as_deref(),
+            Some("operator-model"),
+            "{selection}"
+        );
+        for role in ["chat", "reasoning", "agentic", "coding"] {
+            assert_eq!(
+                provider_for_role(role, &effective),
+                "ephemeral-route:operator-model",
+                "{selection} {role}"
+            );
+        }
+        let fingerprint = super::build_session_fingerprint(
+            &config,
+            Some(selection.to_string()),
+            None,
+            "orchestrator".to_string(),
+            "chat",
+        );
+        assert_eq!(
+            fingerprint.provider_binding, "ephemeral-route:operator-model",
+            "{selection}"
+        );
+    }
+}
+
+#[test]
+fn a_direct_profile_model_id_with_a_colon_is_not_read_as_a_route() {
+    let config = direct_profile_config("author/model:free");
+    let effective = effective_session_config(&config, None, None);
+    assert_eq!(
+        provider_for_role("chat", &effective),
+        "ephemeral-route:author/model:free"
+    );
+}
+
+#[test]
+fn a_managed_profile_turn_still_takes_a_model_id() {
+    let saas = crate::core::runtime::SaasConfig::new(std::env::temp_dir());
+    let mut config = Config::default();
+    crate::profiles::provider_settings::ProfileProviderSettings::from_saas(&saas)
+        .expect("profile providers")
+        .bind(&mut config);
+    let effective = effective_session_config(&config, Some("other-model"), None);
+    assert_eq!(effective.default_model.as_deref(), Some("other-model"));
+    assert_eq!(provider_for_role("chat", &effective), "openhuman");
+}

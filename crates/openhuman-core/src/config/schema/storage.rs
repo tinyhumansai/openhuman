@@ -74,6 +74,24 @@ impl std::fmt::Debug for StorageConfig {
     }
 }
 
+fn authority_start(url: &str) -> usize {
+    let scheme_len = url
+        .find(':')
+        .filter(|&at| {
+            let scheme = &url[..at];
+            scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        })
+        .map_or(0, |at| at + 1);
+    if url[scheme_len..].starts_with("//") {
+        scheme_len + 2
+    } else {
+        0
+    }
+}
+
 /// `url` with any `user:password@` userinfo replaced by `***@`, and the
 /// query string and fragment dropped (they can carry tokens, such as MongoDB's
 /// `authMechanismProperties`).
@@ -82,7 +100,7 @@ pub fn redact_url(url: &str) -> String {
     // `@`, so an unencoded `?`, `#` or `/` in the password can't end it early.
     // A `?` or `#` before that `@` could as well be a query holding an `@`:
     // everything after `//` is hidden then.
-    let (head, rest) = url.find("//").map_or(("", url), |at| url.split_at(at + 2));
+    let (head, rest) = url.split_at(authority_start(url));
     let (userinfo, host) = match rest.rsplit_once('@') {
         Some((userinfo, host)) => (Some(userinfo), host),
         None => (None, rest),

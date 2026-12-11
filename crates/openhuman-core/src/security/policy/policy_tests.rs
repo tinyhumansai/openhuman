@@ -79,6 +79,196 @@ fn turn_workspace_policy() -> (tempfile::TempDir, PathBuf, SecurityPolicy) {
 #[path = "policy_action_dir_tests.rs"]
 mod action_dir_tests;
 
+// -- account config file ------------------------------------------------------
+
+/// `<account>/config.toml` beside `<account>/workspace`, with a workspace note
+/// and a workspace symlink to the config file.
+fn account_with_config() -> (tempfile::TempDir, StdPathBuf, SecurityPolicy) {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let account = tmp.path().canonicalize().unwrap();
+    let workspace = account.join("workspace");
+    fs::create_dir_all(&workspace).unwrap();
+    fs::write(account.join("config.toml"), "[autonomy]\n").unwrap();
+    fs::write(workspace.join("notes.md"), "notes").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(account.join("config.toml"), workspace.join("link.toml")).unwrap();
+    let policy = SecurityPolicy {
+        enabled: false,
+        autonomy: AutonomyLevel::Full,
+        workspace_dir: workspace.clone(),
+        action_dir: workspace,
+        workspace_only: false,
+        forbidden_paths: Vec::new(),
+        trusted_roots: Vec::new(),
+        ..SecurityPolicy::default()
+    };
+    (tmp, account, policy)
+}
+
+#[cfg(feature = "security-module")]
+#[tokio::test]
+async fn the_account_config_file_is_refused_with_the_policy_disabled() {
+    let (_tmp, account, policy) = account_with_config();
+    let absolute = account.join("config.toml").to_string_lossy().into_owned();
+    let mut targets = vec![absolute.as_str(), "../config.toml"];
+    if cfg!(unix) {
+        targets.push("link.toml");
+    }
+    for target in targets {
+        for result in [
+            policy.validate_path(target).await,
+            policy.validate_parent_path(target).await,
+        ] {
+            let error = result.expect_err(target);
+            assert!(
+                error.contains(tinytools::status::POLICY_BLOCKED_MARKER),
+                "{target}: got {error}"
+            );
+        }
+    }
+    assert_eq!(
+        policy.validate_path("notes.md").await.unwrap(),
+        account.join("workspace/notes.md")
+    );
+    assert_eq!(
+        policy.validate_parent_path("new.md").await.unwrap(),
+        account.join("workspace/new.md")
+    );
+}
+
+#[cfg(feature = "security-module")]
+#[tokio::test]
+async fn every_path_check_route_treats_the_account_config_as_internal() {
+    use super::module_gate::PathKind;
+
+    let (_tmp, account, policy) = account_with_config();
+    let config = account.join("config.toml");
+    let notes = account.join("workspace/notes.md");
+    for kind in [
+        PathKind::StringAllowed,
+        PathKind::ResolvedRead,
+        PathKind::ResolvedWrite,
+    ] {
+        assert!(!policy.path_allowed(kind, &config).await, "{kind:?}");
+    }
+    assert!(policy.is_internal(&config).await);
+    // Only the config file changes answer: a workspace file is still readable.
+    assert!(policy.path_allowed(PathKind::ResolvedRead, &notes).await);
+    assert!(!policy.is_internal(&notes).await);
+}
+
+#[cfg(feature = "security-module")]
+#[tokio::test]
+async fn the_config_dir_the_loader_resolves_is_guarded_for_a_legacy_layout() {
+    use super::module_gate::PathKind;
+
+    // Legacy sibling layout: `<proj>/workspace` with config in `<proj>/.openhuman`.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let proj = tmp.path().canonicalize().unwrap();
+    let workspace = proj.join("workspace");
+    fs::create_dir_all(&workspace).unwrap();
+    fs::create_dir_all(proj.join(".openhuman")).unwrap();
+    let config = proj.join(".openhuman/config.toml");
+    fs::write(&config, "[autonomy]\n").unwrap();
+    let policy = SecurityPolicy {
+        enabled: false,
+        autonomy: AutonomyLevel::Full,
+        workspace_dir: workspace.clone(),
+        action_dir: workspace,
+        workspace_only: false,
+        forbidden_paths: Vec::new(),
+        trusted_roots: Vec::new(),
+        ..SecurityPolicy::default()
+    };
+    let absolute = config.to_string_lossy().into_owned();
+    for target in [absolute.as_str(), "../.openhuman/config.toml"] {
+        let error = policy.validate_path(target).await.expect_err(target);
+        assert!(
+            error.contains(tinytools::status::POLICY_BLOCKED_MARKER),
+            "{target}: got {error}"
+        );
+    }
+    assert!(!policy.path_allowed(PathKind::ResolvedRead, &config).await);
+}
+
+#[cfg(feature = "security-module")]
+#[tokio::test]
+async fn a_workspace_config_file_does_not_unguard_the_loaded_config() {
+    // Legacy sibling layout, then a `config.toml` created in the workspace,
+    // which changes which directory the loader would resolve.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let proj = tmp.path().canonicalize().unwrap();
+    let workspace = proj.join("workspace");
+    fs::create_dir_all(&workspace).unwrap();
+    fs::create_dir_all(proj.join(".openhuman")).unwrap();
+    let loaded = proj.join(".openhuman/config.toml");
+    fs::write(&loaded, "[autonomy]\n").unwrap();
+    fs::write(workspace.join("config.toml"), "").unwrap();
+    let policy = SecurityPolicy {
+        enabled: false,
+        autonomy: AutonomyLevel::Full,
+        workspace_dir: workspace.clone(),
+        action_dir: workspace,
+        workspace_only: false,
+        forbidden_paths: Vec::new(),
+        trusted_roots: Vec::new(),
+        ..SecurityPolicy::default()
+    };
+    let absolute = loaded.to_string_lossy().into_owned();
+    for target in [absolute.as_str(), "config.toml"] {
+        let error = policy.validate_path(target).await.expect_err(target);
+        assert!(
+            error.contains(tinytools::status::POLICY_BLOCKED_MARKER),
+            "{target}: got {error}"
+        );
+    }
+}
+
+#[cfg(all(unix, feature = "security-module"))]
+#[tokio::test]
+async fn a_config_reached_through_links_is_refused_on_every_route() {
+    use super::module_gate::PathKind;
+
+    let (_tmp, account, policy) = account_with_config();
+    // `config.toml` is itself a link to `real.toml`, and `alias` links to the
+    // account directory, so `alias/config.toml` resolves to `real.toml`.
+    fs::rename(account.join("config.toml"), account.join("real.toml")).unwrap();
+    std::os::unix::fs::symlink(account.join("real.toml"), account.join("config.toml")).unwrap();
+    let alias = account.join("workspace/alias");
+    std::os::unix::fs::symlink(&account, &alias).unwrap();
+    let through_alias = alias.join("config.toml").to_string_lossy().into_owned();
+    let error = policy
+        .validate_path(&through_alias)
+        .await
+        .expect_err("config through an aliased directory");
+    assert!(
+        error.contains(tinytools::status::POLICY_BLOCKED_MARKER),
+        "{error}"
+    );
+    // A relative link is resolved against `action_dir`, not the process cwd.
+    assert!(
+        !policy
+            .path_allowed(PathKind::StringAllowed, std::path::Path::new("link.toml"))
+            .await
+    );
+}
+
+#[cfg(all(unix, feature = "security-module"))]
+#[test]
+fn the_blocking_guard_names_the_same_account_config_files() {
+    let (_tmp, account, policy) = account_with_config();
+    let config = account.join("config.toml");
+    assert!(policy.names_account_config_blocking(&config));
+    // Relative paths resolve against `action_dir`; `link.toml` links to the config.
+    assert!(policy.names_account_config_blocking(std::path::Path::new("link.toml")));
+    assert!(policy.names_account_config_blocking(std::path::Path::new("../config.toml")));
+    // A candidate location is guarded whether or not a file exists there.
+    assert!(policy.names_account_config_blocking(&account.join(".openhuman/config.toml")));
+    assert!(policy.names_account_config_blocking(&account.join("workspace/config.toml")));
+    assert!(!policy.names_account_config_blocking(&account.join("workspace/notes.md")));
+    assert!(policy.is_internal_blocking(&config));
+}
+
 // -- security disabled (`crate::security::switch`) -----------------
 
 /// With security disabled every gate this policy answers allows: paths resolve
@@ -343,4 +533,22 @@ fn tool_settings_match_only_when_tier_scope_forbidden_paths_and_privacy_agree() 
         session.decides_tools_like(&rooted),
         "a session's own working-folder root is not a settings change"
     );
+}
+
+#[cfg(all(unix, feature = "security-module"))]
+#[tokio::test]
+async fn a_symlinked_account_config_is_refused_by_its_requested_path() {
+    let (_tmp, account, policy) = account_with_config();
+    let real = account.join("real.toml");
+    fs::write(&real, "[autonomy]\n").unwrap();
+    fs::remove_file(account.join("config.toml")).unwrap();
+    std::os::unix::fs::symlink(&real, account.join("config.toml")).unwrap();
+    let absolute = account.join("config.toml").to_string_lossy().into_owned();
+    for target in [absolute.as_str(), "../config.toml"] {
+        let error = policy.validate_path(target).await.expect_err(target);
+        assert!(
+            error.contains(tinytools::status::POLICY_BLOCKED_MARKER),
+            "{target}: got {error}"
+        );
+    }
 }

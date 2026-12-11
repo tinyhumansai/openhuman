@@ -73,19 +73,14 @@ impl Tool for ModuleTool {
         self.declaration.parameters.clone()
     }
 
-    /// The Web3 execute tools sign and broadcast a transaction; without this
-    /// they inherited the trait default (`ReadOnly`, no external effect) and
-    /// the approval gate treated a swap or bridge like a read.
+    /// Executes are approved by the forced card in `web3_service::execute`,
+    /// so they declare no external effect for the outer gate.
     fn permission_level(&self) -> PermissionLevel {
         if self.signs_and_broadcasts() {
             PermissionLevel::Write
         } else {
             PermissionLevel::ReadOnly
         }
-    }
-
-    fn external_effect(&self) -> bool {
-        self.signs_and_broadcasts()
     }
 
     async fn execute(&self, args: Value) -> anyhow::Result<ToolResult> {
@@ -274,6 +269,9 @@ impl ModuleTool {
                         owner,
                         params.quote_id,
                         params.confirmed,
+                        crate::web3::wallet::policy::ExecutionOrigin::for_turn(
+                            ctx.turn_origin_or_scoped().as_ref(),
+                        ),
                     )
                     .await
                     .map_err(|error| anyhow::anyhow!(error.to_string()))

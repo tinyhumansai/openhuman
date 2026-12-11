@@ -77,6 +77,18 @@ impl Tool for CeilingGuard {
     fn family(&self) -> Option<&str> {
         self.inner.family()
     }
+    fn tags(&self) -> Vec<String> {
+        self.inner.tags()
+    }
+    fn indirect_target(&self, args: &Value) -> Option<tinytools::IndirectCall> {
+        self.inner.indirect_target(args)
+    }
+    async fn indirect_target_async(
+        &self,
+        args: &Value,
+    ) -> anyhow::Result<Option<tinytools::IndirectCall>> {
+        self.inner.indirect_target_async(args).await
+    }
     fn is_concurrency_safe(&self, args: &Value) -> bool {
         self.inner.is_concurrency_safe(args)
     }
