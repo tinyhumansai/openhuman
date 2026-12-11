@@ -108,6 +108,16 @@ pub(super) async fn rebind_after_credential_change(
     config: &Config,
     _reason: &str,
 ) -> Result<Vec<String>, String> {
+    // On a task of its own and in order with every other credential change, so a
+    // dropped request still finishes it and an older change never lands last.
+    let (task_ctx, profile) = (ctx.clone(), config.clone());
+    crate::config::profile_apply::ProfileApplier::global()
+        .apply(ctx, async move { apply_profile(&task_ctx, &profile).await })
+        .await?
+        .unwrap_or_else(|| Ok(vec!["a later credential change was applied instead".to_owned()]))
+}
+
+async fn apply_profile(ctx: &DispatchCtx, config: &Config) -> Result<Vec<String>, String> {
     let mut logs = Vec::new();
     // Storage first: the default backend belongs to the workspace, and every
     // store below reaches it through the installed slot, so a different user's
