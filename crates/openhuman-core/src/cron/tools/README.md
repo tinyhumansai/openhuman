@@ -10,6 +10,14 @@ The cron-domain tools first check `config.cron.enabled` and return an error
 result when cron is disabled. The separate `schedule` tool exposes its own
 one-shot and recurring schedule actions.
 
+## Sandboxed agents
+
+A run whose agent definition is `Sandboxed` can schedule agent jobs only.
+Shell jobs run on the host, so `cron_add` (shell), `cron_update` with
+`patch.command`, `cron_run` on a shell job and `schedule` with a `command`
+return an error for it (`refuse_shell_job_from_jail` in `../tools.rs`).
+Unsandboxed agents and direct dispatch (UI, RPC, CLI) are not affected.
+
 ## Registration state
 
 `crate::tools::ops::all_tools` registers the six per-operation tools as the

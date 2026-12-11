@@ -29,7 +29,9 @@ pub use ops::*;
 pub use policy::validate_path_within_root;
 pub use policy::SecurityPolicy;
 pub use policy::ToolOperation;
-pub use policy::{ensure_openhuman_scratch_dir, openhuman_scratch_dir};
+pub use policy::{
+    ensure_openhuman_scratch_dir, openhuman_scratch_dir, openhuman_scratch_dir_is_private,
+};
 pub use policy::{AutonomyLevel, GateDecision, TrustedAccess, TrustedRoot};
 
 pub use schemas::{

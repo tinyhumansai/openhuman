@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { TOOL_CATALOG } from '../../../utils/toolDefinitions';
 import ToolsPanel from './ToolsPanel';
 
 const mocks = vi.hoisted(() => ({ setOnboardingTasks: vi.fn(), useCoreStateMock: vi.fn() }));
@@ -27,13 +28,14 @@ vi.mock('../hooks/useSettingsNavigation', () => ({
   useSettingsNavigation: () => ({ breadcrumbs: [], navigateBack: vi.fn() }),
 }));
 
-function coreState(enabledTools: string[]) {
+function coreState(enabledTools: string[], disabledTools?: string[]) {
   return {
     snapshot: {
       localState: {
         onboardingTasks: {
           accessibilityPermissionGranted: false,
           enabledTools,
+          disabledTools,
           connectedSources: [],
         },
       },
@@ -60,11 +62,89 @@ describe('<ToolsPanel />', () => {
     expect(shellToggle).toHaveAttribute('aria-checked', 'false');
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
-    await waitFor(() =>
-      expect(mocks.setOnboardingTasks).toHaveBeenCalledWith(
-        expect.objectContaining({ enabledTools: [] })
+    await waitFor(() => expect(mocks.setOnboardingTasks).toHaveBeenCalledTimes(1));
+    const saved = mocks.setOnboardingTasks.mock.calls[0][0];
+    expect(saved.enabledTools).not.toContain('shell');
+    expect(saved.disabledTools).toContain('shell');
+  });
+
+  it('saves switched-off tools so a default-on tool stays off', async () => {
+    render(<ToolsPanel />);
+
+    const shellToggle = screen.getByRole('switch', { name: /Shell Commands/ });
+    await waitFor(() => expect(shellToggle).toHaveAttribute('aria-checked', 'true'));
+    fireEvent.click(shellToggle);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(mocks.setOnboardingTasks).toHaveBeenCalledTimes(1));
+    const saved = mocks.setOnboardingTasks.mock.calls[0][0];
+    expect(saved.disabledTools).toEqual(expect.arrayContaining(['shell']));
+    // A default-on family the older saved list does not mention stays on.
+    expect(saved.enabledTools).toEqual(expect.arrayContaining(['cron_add']));
+    expect(saved.disabledTools).not.toContain('cron_add');
+    // A default-off tool left off is not written as switched off, so the
+    // Browser setting can still enable it.
+    expect(saved.disabledTools).not.toContain('browser');
+    expect(saved.disabledTools).not.toContain('browser_open');
+  });
+
+  it('saves a switch-off for a default-off tool the user turned on and off', async () => {
+    render(<ToolsPanel />);
+
+    const browser = screen.getByRole('switch', { name: /Browser Automation/ });
+    await waitFor(() => expect(browser).toHaveAttribute('aria-checked', 'false'));
+    fireEvent.click(browser);
+    fireEvent.click(browser);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(mocks.setOnboardingTasks).toHaveBeenCalledTimes(1));
+    const saved = mocks.setOnboardingTasks.mock.calls[0][0];
+    expect(saved.disabledTools).toContain('browser');
+    expect(saved.disabledTools).not.toContain('browser_open');
+  });
+
+  it('switching Web Search off switches off every web search tool', async () => {
+    render(<ToolsPanel />);
+
+    const webSearch = screen.getByRole('switch', { name: /Web Search/ });
+    await waitFor(() => expect(webSearch).toHaveAttribute('aria-checked', 'true'));
+    fireEvent.click(webSearch);
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(mocks.setOnboardingTasks).toHaveBeenCalledTimes(1));
+    const saved = mocks.setOnboardingTasks.mock.calls[0][0];
+    expect(saved.disabledTools).toEqual(
+      expect.arrayContaining(['web_search_tool', 'web_answer_tool', 'web_contents_tool'])
+    );
+  });
+
+  it('shows a saved empty selection as everything off, not as defaults', async () => {
+    mocks.useCoreStateMock.mockReturnValue(
+      coreState(
+        [],
+        TOOL_CATALOG.map(t => t.id)
       )
     );
+    render(<ToolsPanel />);
+
+    const shellToggle = screen.getByRole('switch', { name: /Shell Commands/ });
+    await waitFor(() => expect(shellToggle).toHaveAttribute('aria-checked', 'false'));
+    for (const toggle of screen.getAllByRole('switch')) {
+      expect(toggle).toHaveAttribute('aria-checked', 'false');
+    }
+  });
+
+  it('shows tools a partial saved selection does not mention at their defaults', async () => {
+    mocks.useCoreStateMock.mockReturnValue(coreState([], ['shell', 'shell_process']));
+    render(<ToolsPanel />);
+
+    const shellToggle = screen.getByRole('switch', { name: /Shell Commands/ });
+    await waitFor(() => expect(shellToggle).toHaveAttribute('aria-checked', 'false'));
+    const defaultOn = TOOL_CATALOG.filter(t => t.defaultEnabled && t.id !== 'shell');
+    expect(defaultOn.length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole('switch').some(el => el.getAttribute('aria-checked') === 'true')
+    ).toBe(true);
   });
 
   it('renders the panel header description when embedded=false (line 110)', () => {
@@ -150,6 +230,7 @@ describe('<ToolsPanel /> — saving tools preserves the onboarding flags it does
 
     // And the thing it does own still changed, so the assertions above are not
     // passing because the save never happened.
-    expect(saved.enabledTools).toEqual([]);
+    expect(saved.enabledTools).not.toContain('shell');
+    expect(saved.disabledTools).toContain('shell');
   });
 });

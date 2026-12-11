@@ -18,6 +18,11 @@
 //! `X-OpenHuman-Profile-Owner` header naming the holder: the gateway routes
 //! the user there, or retries after `retry_after_ms`.
 //!
+//! A profile runs at most [`MAX_IN_FLIGHT_PER_PROFILE`] requests at once, a
+//! request lasting until its response body ends; one past that is refused with
+//! `429` and `{"error":"profile_busy"}`, to retry later. A response whose body is known to exceed [`MAX_RESPONSE_BYTES`] is
+//! replaced by `413` and `{"error":"response_too_large"}`.
+//!
 //! # The gateway protocol
 //!
 //! The gateway authenticates users and calls the core with the service bearer
@@ -38,7 +43,9 @@
 //! (`ProfileHost::resolve_user`); the headers, the signature and the
 //! refusal statuses are this module's.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::core_host::core::runtime::{CoreContext, DispatchCtx};
@@ -230,6 +237,77 @@ pub async fn resolve_user_on(
     .map_err(|error| GatewayRefusal::from_resolve_error(error, now_ms()))
 }
 
+/// The `error` code of a refusal for a profile already running
+/// [`MAX_IN_FLIGHT_PER_PROFILE`] requests.
+pub const PROFILE_BUSY: &str = "profile_busy";
+
+/// The most requests one profile may have in flight at once.
+pub const MAX_IN_FLIGHT_PER_PROFILE: usize = 32;
+
+/// The `error` code of a refusal for a response over [`MAX_RESPONSE_BYTES`].
+pub const RESPONSE_TOO_LARGE: &str = "response_too_large";
+
+/// The most bytes one profile response may carry, so a profile's in-flight
+/// bytes stay within `MAX_IN_FLIGHT_PER_PROFILE * MAX_RESPONSE_BYTES`.
+pub const MAX_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// `response`, or the refusal that replaces it when its body is known to be
+/// larger than [`MAX_RESPONSE_BYTES`]. Streamed bodies of unknown length pass.
+pub(crate) fn bound_response(response: Response) -> Response {
+    if axum::body::HttpBody::size_hint(response.body()).lower() > MAX_RESPONSE_BYTES {
+        log::warn!("[rpc:saas] a profile response was refused: body over the byte budget");
+        return refuse(413, RESPONSE_TOO_LARGE);
+    }
+    response
+}
+
+/// One of a profile's in-flight request places, given back on drop.
+#[derive(Debug)]
+pub(crate) struct InFlight(Arc<AtomicUsize>);
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+fn in_flight() -> &'static Mutex<HashMap<String, Arc<AtomicUsize>>> {
+    static IN_FLIGHT: OnceLock<Mutex<HashMap<String, Arc<AtomicUsize>>>> = OnceLock::new();
+    IN_FLIGHT.get_or_init(Default::default)
+}
+
+/// A place for one more request of `profile`, or `None` when it already runs
+/// [`MAX_IN_FLIGHT_PER_PROFILE`].
+pub(crate) fn admit_request(profile: &str) -> Option<InFlight> {
+    let count = {
+        let mut table = in_flight().lock().unwrap_or_else(|e| e.into_inner());
+        Arc::clone(table.entry(profile.to_owned()).or_default())
+    };
+    let place = InFlight(Arc::clone(&count));
+    if count.fetch_add(1, Ordering::AcqRel) >= MAX_IN_FLIGHT_PER_PROFILE {
+        log::warn!("[rpc:saas] profile={profile} refused a request: too many in flight");
+        return None;
+    }
+    Some(place)
+}
+
+/// `response` with `place` held until its body is finished or dropped, so a
+/// streamed or slowly read body counts against the profile's in-flight cap.
+pub(crate) fn hold_until_body_ends(response: Response, place: InFlight) -> Response {
+    let (mut parts, body) = response.into_parts();
+    if let Some(len) = axum::body::HttpBody::size_hint(&body).exact() {
+        parts
+            .headers
+            .entry(header::CONTENT_LENGTH)
+            .or_insert_with(|| len.into());
+    }
+    let stream = futures::StreamExt::map(body.into_data_stream(), move |chunk| {
+        let _ = &place;
+        chunk
+    });
+    Response::from_parts(parts, axum::body::Body::from_stream(stream))
+}
+
 /// Route prefixes a SaaS core never serves.
 pub(crate) const CLOSED_IN_SAAS: &[&str] = &[
     "/v1",
@@ -350,12 +428,15 @@ pub(crate) async fn saas_gateway(operator: Arc<CoreContext>, req: Request, next:
     match resolve_scope(Some(&user), signature.as_deref(), secret, now).await {
         Err(refusal) => refusal_response(refusal),
         Ok(GatewayScope::User(profile)) => {
+            let Some(place) = admit_request(profile.id.as_str()) else {
+                return refuse(429, PROFILE_BUSY);
+            };
             let ctx = Arc::clone(profile.context());
             // Holding the state for the request keeps the profile from being
             // evicted under it.
-            let response = dispatch_in(ctx, req, next).await;
+            let response = bound_response(dispatch_in(ctx, req, next).await);
             drop(profile);
-            response
+            hold_until_body_ends(response, place)
         }
         Ok(GatewayScope::Operator) => dispatch_in(operator, req, next).await,
     }

@@ -17,6 +17,7 @@
 use crate::channels::runtime::ChannelHandle;
 use crate::channels::SendMessage;
 use crate::core::events::DomainEvent;
+use crate::core::runtime::Tenant;
 use async_trait::async_trait;
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
@@ -41,19 +42,45 @@ pub(crate) struct ProactiveMessageSubscriber {
     /// The user's preferred channel for proactive messages. Read from
     /// config at construction; can be updated at runtime.
     active_channel: Arc<RwLock<Option<String>>>,
+
+    /// Channel name -> the agent answering it (`agent.channel_agents`).
+    channel_agents: HashMap<String, String>,
 }
 
 impl ProactiveMessageSubscriber {
-    /// Construct with access to the external channels map and a
-    /// preferred channel name (from `channels_config.active_channel`).
+    /// Construct with access to the external channels map, a preferred
+    /// channel name (from `channels_config.active_channel`) and the channel
+    /// bindings (`agent.channel_agents`).
     pub(crate) fn new(
         channels_by_name: Arc<HashMap<String, Arc<ChannelHandle>>>,
         active_channel: Option<String>,
+        channel_agents: HashMap<String, String>,
     ) -> Self {
         Self {
             channels_by_name,
             active_channel: Arc::new(RwLock::new(active_channel)),
+            channel_agents,
         }
+    }
+
+    /// Whether `channel` answers for `tenant`: the agent the channel is bound
+    /// to, or the host's own orchestrator on an unbound channel. A SaaS
+    /// profile never owns a host channel.
+    fn serves(&self, tenant: Option<&Tenant>, channel: &str) -> bool {
+        let tenant = tenant.cloned().unwrap_or_default();
+        if tenant.profile.is_some() {
+            return false;
+        }
+        let bound = self
+            .channel_agents
+            .get(channel)
+            .or_else(|| {
+                self.channel_agents
+                    .get(tinychannels_bus::provider_id(channel))
+            })
+            .map(|agent| agent.trim())
+            .filter(|agent| !agent.is_empty());
+        tenant.agent.as_deref() == bound
     }
 
     /// Update the active channel at runtime (e.g. from an RPC call).
@@ -138,7 +165,7 @@ impl EventHandler<DomainEvent> for ProactiveMessageSubscriber {
             source,
             message,
             job_name,
-            ..
+            tenant,
         } = event
         else {
             return;
@@ -170,6 +197,17 @@ impl EventHandler<DomainEvent> for ProactiveMessageSubscriber {
 
             let key = channel_name.to_ascii_lowercase();
             if let Some(ch) = self.channels_by_name.get(&key) {
+                if !self.serves(tenant.as_ref(), &key) {
+                    tracing::debug!(
+                        source = %source,
+                        channel = %key,
+                        profile = ?tenant.as_ref().and_then(|t| t.profile.as_deref()),
+                        agent = ?tenant.as_ref().and_then(|t| t.agent.as_deref()),
+                        "[proactive] channel does not serve the producing tenant; \
+                         skipping external delivery"
+                    );
+                    return;
+                }
                 // Resolve a delivery target before doing any work. Proactive
                 // sends carry no inbound recipient, so the channel must supply
                 // its configured default (e.g. Discord's `channel_id`). Channels

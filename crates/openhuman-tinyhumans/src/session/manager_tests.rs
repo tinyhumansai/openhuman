@@ -2,8 +2,8 @@ use super::*;
 use crate::session::client::ClientHeaders;
 use crate::session::test_support::ENV_LOCK;
 use crate::session::test_support::{
-    me_user, Backend, FakeCore, MeAnswer, StoredCredential, EXPIRED_JWT, LIVE_JWT, LIVE_JWT_NO_SUB,
-    LOCAL_TOKEN, OPAQUE_TOKEN,
+    me_user, unsigned_jwt, Backend, FakeCore, MeAnswer, StoredCredential, EXPIRED_JWT, LIVE_JWT,
+    LIVE_JWT_NO_SUB, LOCAL_TOKEN, OPAQUE_TOKEN,
 };
 use std::sync::Arc;
 
@@ -214,6 +214,25 @@ async fn unreachable_backend_stores_a_pending_session_when_the_jwt_can_be_truste
     // The current user is served from the stored payload, flagged stale.
     assert!(state.current_user_stale);
     m.cancel_revalidation();
+}
+
+#[tokio::test]
+async fn a_token_that_cannot_be_sent_is_rejected_and_never_stored() {
+    let core = FakeCore::new("http://127.0.0.1:9");
+    let m = manager(&core);
+    let token = unsigned_jwt(
+        json!({ "sub": "user-123", "exp": 4102444800u64 }),
+        "sig\u{1}",
+    );
+    assert!(matches!(
+        m.store_session_token(&token, None).await,
+        Err(SessionError::Rejected(_))
+    ));
+    assert_eq!(core.session(), None);
+    assert!(!core
+        .methods()
+        .iter()
+        .any(|m| m == link::AUTH_SET_CREDENTIAL));
 }
 
 #[tokio::test]

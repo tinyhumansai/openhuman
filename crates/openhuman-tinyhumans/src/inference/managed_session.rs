@@ -25,7 +25,7 @@ pub(super) async fn resolve_session_bearer(
     operation: &str,
 ) -> anyhow::Result<String> {
     use openhuman_embed::__host::credentials::session_state::{
-        classify_session_token, session_token_from_profile,
+        check_session_endpoint, classify_session_token, session_token_from_profile,
     };
     use openhuman_embed::__host::credentials::{AuthService, APP_SESSION_PROVIDER};
 
@@ -37,6 +37,7 @@ pub(super) async fn resolve_session_bearer(
     let profile = auth
         .get_profile(APP_SESSION_PROVIDER, profile_override)
         .await?;
+    check_session_endpoint(profile.as_ref(), endpoint).map_err(anyhow::Error::msg)?;
     let selected_token = session_token_from_profile(profile.as_ref());
     // Precheck recorded JWT expiry before constructing any inference request.
     let check = classify_session_token(profile.as_ref(), chrono::Utc::now());
@@ -49,7 +50,7 @@ pub(super) async fn managed_bearer_for_inspection(
     config: &openhuman_embed::__host::config::Config,
 ) -> anyhow::Result<String> {
     use openhuman_embed::__host::credentials::session_state::{
-        check_session_backend, classify_session_token, is_local_session_token,
+        check_session_endpoint, classify_session_token, is_local_session_token,
         load_app_session_profile_read_only, SessionTokenCheck,
     };
 
@@ -72,7 +73,7 @@ pub(super) async fn managed_bearer_for_inspection(
     let profile = load_app_session_profile_read_only(config)
         .await
         .map_err(|_| anyhow::anyhow!("managed session profile is unavailable or invalid"))?;
-    check_session_backend(config, profile.as_ref())
+    check_session_endpoint(profile.as_ref(), &endpoint)
         .map_err(|_| anyhow::anyhow!("managed session belongs to a different backend"))?;
     match classify_session_token(profile.as_ref(), chrono::Utc::now()) {
         SessionTokenCheck::Live(token) if !is_local_session_token(&token) => Ok(token),

@@ -511,3 +511,45 @@ async fn an_update_whose_record_cannot_be_read_fails_instead_of_reading_the_host
     );
     assert!(fixture.driver.calls().is_empty(), "no box was touched");
 }
+
+#[tokio::test]
+async fn a_padded_kind_is_read_from_the_callers_box() {
+    let _floor = path_floor();
+    let fixture = Fixture::new();
+    std::fs::write(fixture.action.join("report.pdf"), b"host bytes").unwrap();
+    fixture.the_box_holds(b"box bytes");
+    let tool = fixture.tool(true, user("u1"));
+
+    let id = created_id(
+        &tool,
+        json!({"kind": " File ", "title": "Report", "path": "report.pdf"}),
+    )
+    .await;
+
+    let stored = read_artifact_bytes(&fixture.workspace, FileRoots::new(&fixture.files), &id)
+        .await
+        .unwrap();
+    assert_eq!(stored, b"box bytes");
+}
+
+#[tokio::test]
+async fn an_update_naming_a_padded_id_reads_from_the_callers_box() {
+    let _floor = path_floor();
+    let fixture = Fixture::new();
+    fixture.the_box_holds(b"first");
+    let id = created_id(&fixture.tool(true, user("u1")), file_args("a.pdf")).await;
+    std::fs::write(fixture.action.join("a.pdf"), b"host bytes").unwrap();
+    fixture.the_box_holds(b"second");
+    let update = fixture.update_tool(true, user("u1"));
+
+    let result = update
+        .execute(json!({"artifact_id": format!("  {id} "), "path": "a.pdf"}))
+        .await
+        .unwrap();
+
+    assert!(!result.is_error, "{}", result.output());
+    let stored = read_artifact_bytes(&fixture.workspace, FileRoots::new(&fixture.files), &id)
+        .await
+        .unwrap();
+    assert_eq!(stored, b"second");
+}

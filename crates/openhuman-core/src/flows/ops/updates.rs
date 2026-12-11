@@ -4,7 +4,7 @@ use super::*;
 /// error string. A concurrency conflict is encoded as a JSON object the UI can
 /// parse (`{ code: "version_conflict", message, current }`) so it can offer a
 /// reload/diff instead of silently clobbering; other variants are plain text.
-fn map_flow_update_error(e: tinyflows_bus::catalog::FlowUpdateError) -> String {
+pub(super) fn map_flow_update_error(e: tinyflows_bus::catalog::FlowUpdateError) -> String {
     match e {
         tinyflows_bus::catalog::FlowUpdateError::NotFound { .. } => "flow not found".to_string(),
         tinyflows_bus::catalog::FlowUpdateError::VersionConflict { message, current } => {

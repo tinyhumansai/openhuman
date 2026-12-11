@@ -658,3 +658,5 @@ mod managed_ledger_tests;
 mod model_gate_tests;
 #[path = "factory_route_resolution_tests.rs"]
 mod route_resolution_tests;
+#[path = "factory_subprocess_ceiling_tests.rs"]
+mod subprocess_ceiling_tests;

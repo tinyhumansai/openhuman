@@ -8,6 +8,7 @@ use std::path::Path;
 use serde_json::json;
 
 use super::paths::{active_workspace_marker_path, config_openhuman_dir, default_openhuman_dir};
+use crate::config::is_plain_user_id;
 use crate::core::Outcome;
 
 pub(crate) fn is_windows_file_lock_error(error: &std::io::Error) -> bool {
@@ -304,12 +305,4 @@ pub async fn get_data_paths_for_user(user_id: &str) -> Result<Outcome<serde_json
         }),
         vec!["data paths resolved (explicit_user_id=true)".to_string()],
     ))
-}
-
-/// True when `user_id` is a single plain path segment safe to join onto the
-/// `users/` root: non-empty, not `.`/`..`, and free of path separators or NUL.
-/// Rejecting everything else keeps [`get_data_paths_for_user`] (and the
-/// `remove_dir_all` it feeds) from escaping `<root>/users/<id>`.
-fn is_plain_user_id(user_id: &str) -> bool {
-    !user_id.is_empty() && user_id != "." && user_id != ".." && !user_id.contains(['/', '\\', '\0'])
 }

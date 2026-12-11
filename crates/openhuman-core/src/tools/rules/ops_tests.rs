@@ -8,6 +8,13 @@ use tinytools::ToolRuleSet;
 
 use tinytools::{PermissionLevel, Surface, ToolSubject};
 
+use crate::agent::tinyagents::host::run_context::{
+    sandbox_mode_for_tool, shell_sandbox_mode_for_tool,
+};
+use crate::agent::tinyagents::host::OpenHumanRunContext;
+use crate::agent_registry::types::{AgentRegistryEntry, AgentRegistrySource, AgentSubagentPolicy};
+use tinyagents_definition::SandboxMode;
+
 fn definition(id: &str) -> AgentDefinition {
     crate::agent_registry::agents::load_builtins()
         .expect("built-ins load")
@@ -235,4 +242,168 @@ fn a_child_keeps_the_parents_ceiling_when_no_rules_restrict_it() {
         .expect("the parent's ceiling still restricts the child");
     assert_eq!(child.permission_ceiling, Some(PermissionLevel::ReadOnly));
     assert_eq!(child.context.get("agent"), Some("worker"));
+}
+
+// ── A sub-agent's shell under a sandboxed run ──────────────────────────
+
+/// A run whose own definition has `mode`.
+fn root_run(mode: SandboxMode) -> OpenHumanRunContext {
+    let mut run = OpenHumanRunContext::new();
+    run.set_definition_sandbox_mode(mode);
+    run
+}
+
+/// What tools read from `run`: the mode the shell runs a command under, and
+/// the run's own mode (Composio's read-only check reads that one).
+fn modes_seen_by_tools(run: OpenHumanRunContext) -> (Option<SandboxMode>, Option<SandboxMode>) {
+    let run = run.into_tinyagents(tinyagents_harness::context::RunConfig::new(
+        "sandbox-inheritance",
+    ));
+    let context = tinyagents_harness::tool::ToolExecutionContext::from_run_context(
+        &run,
+        tinyagents_harness::ids::CallId::new("shell"),
+    );
+    (
+        shell_sandbox_mode_for_tool(Some(&context)),
+        sandbox_mode_for_tool(Some(&context)),
+    )
+}
+
+/// A user-authored agent with every tool, as the custom registry builds it.
+fn custom_agent(id: &str) -> AgentDefinition {
+    crate::agent_registry::definition_from_registry_entry(&AgentRegistryEntry {
+        id: id.to_string(),
+        name: id.to_string(),
+        description: format!("Use {id} for testing."),
+        source: AgentRegistrySource::Custom,
+        enabled: true,
+        model: None,
+        system_prompt: None,
+        tool_allowlist: vec!["*".to_string()],
+        tool_denylist: Vec::new(),
+        tool_rules: None,
+        subagents: AgentSubagentPolicy::default(),
+        tags: Vec::new(),
+        metadata: serde_json::Value::Null,
+    })
+}
+
+/// A skill's agent: the agent fields of a `skill.toml` that names no sandbox
+/// mode, read as the skill registry reads them (flattened into the definition).
+fn skill_agent(id: &str) -> AgentDefinition {
+    let toml = format!("id = \"{id}\"\nwhen_to_use = \"Use {id} for testing.\"\n");
+    toml::from_str::<AgentDefinition>(&toml).expect("skill.toml agent fields parse")
+}
+
+#[tokio::test]
+async fn a_custom_agent_under_a_sandboxed_run_keeps_the_jailed_shell() {
+    let def = custom_agent("custom_helper");
+    assert_eq!(
+        def.sandbox_mode,
+        SandboxMode::None,
+        "a custom agent has no mode"
+    );
+
+    let child = root_run(SandboxMode::Sandboxed)
+        .child()
+        .for_subagent(&def, None);
+    assert_eq!(
+        child.sandbox_mode,
+        Some(SandboxMode::None),
+        "its own mode stays"
+    );
+    assert!(
+        child.shell_jailed(),
+        "the child's shell is jailed like its parent's"
+    );
+
+    // And every level below it.
+    let grandchild = child
+        .child()
+        .for_subagent(&custom_agent("custom_helper_2"), None);
+    assert!(grandchild.shell_jailed());
+    assert_eq!(
+        modes_seen_by_tools(grandchild),
+        (Some(SandboxMode::Sandboxed), Some(SandboxMode::None))
+    );
+}
+
+#[tokio::test]
+async fn a_skill_agent_under_a_sandboxed_run_keeps_the_jailed_shell() {
+    let def = skill_agent("skill_helper");
+    assert_eq!(def.sandbox_mode, SandboxMode::None, "a skill names no mode");
+
+    let child = root_run(SandboxMode::Sandboxed)
+        .child()
+        .for_subagent(&def, None);
+    assert!(child.shell_jailed());
+    assert_eq!(
+        modes_seen_by_tools(child),
+        (Some(SandboxMode::Sandboxed), Some(SandboxMode::None))
+    );
+}
+
+#[tokio::test]
+async fn a_read_only_child_of_a_sandboxed_run_is_both_read_only_and_jailed() {
+    let mut def = custom_agent("read_only_helper");
+    def.sandbox_mode = SandboxMode::ReadOnly;
+
+    let child = root_run(SandboxMode::Sandboxed)
+        .child()
+        .for_subagent(&def, None);
+    assert!(child.shell_jailed());
+    assert_eq!(
+        modes_seen_by_tools(child),
+        (Some(SandboxMode::Sandboxed), Some(SandboxMode::ReadOnly)),
+        "the shell is jailed and the run's own read-only mode still reaches tools"
+    );
+}
+
+#[tokio::test]
+async fn a_child_of_an_unsandboxed_run_takes_only_its_own_mode() {
+    for (own, jailed) in [
+        (SandboxMode::None, false),
+        (SandboxMode::ReadOnly, false),
+        (SandboxMode::Sandboxed, true),
+    ] {
+        let mut def = custom_agent("helper");
+        def.sandbox_mode = own;
+        let child = root_run(SandboxMode::None).child().for_subagent(&def, None);
+        assert_eq!(child.shell_jailed(), jailed, "own mode {own:?}");
+        let expected = if jailed {
+            Some(SandboxMode::Sandboxed)
+        } else {
+            Some(own)
+        };
+        assert_eq!(
+            modes_seen_by_tools(child),
+            (expected, Some(own)),
+            "own mode {own:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn the_shell_plans_a_childs_command_for_the_jail_under_a_sandboxed_run() {
+    // A trusted local turn on the default sandbox backend, so the sandbox mode
+    // the shell reads for the call is what decides whether it plans for the jail.
+    let core = crate::core::runtime::CoreContext::for_test_with_config(
+        crate::core::runtime::DomainSet::full(),
+        Config::default(),
+    );
+    let ctx = crate::core::runtime::DispatchCtx::new(core)
+        .with_turn_origin(crate::core::runtime::turn_origin::AgentTurnOrigin::Cli);
+    for (parent, planned) in [(SandboxMode::Sandboxed, true), (SandboxMode::None, false)] {
+        let child = root_run(parent)
+            .child()
+            .for_subagent(&custom_agent("custom_helper"), None);
+        let (shell_mode, _) = modes_seen_by_tools(child);
+        assert_eq!(
+            crate::sandbox::policy::should_plan_command(&ctx, shell_mode)
+                .await
+                .expect("the test config loads"),
+            planned,
+            "parent {parent:?}"
+        );
+    }
 }

@@ -100,6 +100,20 @@ async fn a_failed_cleanup_can_be_retried_without_aborting_pending_work() {
         .unwrap();
 }
 
+#[tokio::test]
+async fn a_budget_permit_outlives_clones_until_released() {
+    let capacity = Arc::new(tokio::sync::Semaphore::new(1));
+    let permit = Arc::clone(&capacity).acquire_owned().await.unwrap();
+    let budget = Budget::new(Some(permit));
+    let cleanup_copy = budget.clone();
+    drop(budget);
+    assert_eq!(capacity.available_permits(), 0);
+    cleanup_copy.release();
+    assert_eq!(capacity.available_permits(), 1);
+    cleanup_copy.release();
+    assert_eq!(capacity.available_permits(), 1);
+}
+
 #[derive(Clone)]
 struct TransportFixture {
     sends: Arc<std::sync::atomic::AtomicUsize>,

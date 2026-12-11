@@ -7,6 +7,7 @@ import {
   type NotificationCategory,
   type NotificationItem,
   notificationReceived,
+  retireActionsOutsideWorkspace,
 } from '../../store/notificationSlice';
 import { truncateText } from '../../utils/truncateText';
 import { ensureNotificationPermission, showNativeNotification } from './tauriBridge';
@@ -43,6 +44,12 @@ let activeWorkspace: string | null = null;
  * workspace.
  */
 let activeWorkspaceRevision = 0;
+
+function adoptWorkspace(workspace: string, revision: number): void {
+  activeWorkspace = workspace;
+  activeWorkspaceRevision = revision;
+  store.dispatch(retireActionsOutsideWorkspace({ workspace }));
+}
 
 interface ChatDonePayload {
   thread_id?: string;
@@ -123,8 +130,7 @@ function isForActiveWorkspace(payload: CoreNotificationPayload): boolean {
       activeWorkspaceRevision,
       payload.workspace
     );
-    activeWorkspace = payload.workspace;
-    activeWorkspaceRevision = revision;
+    adoptWorkspace(payload.workspace, revision);
     return true;
   }
   return false;
@@ -167,6 +173,29 @@ function dispatchAndMaybeBanner(
 
 function truncate(input: string, max: number): string {
   return truncateText(input, max);
+}
+
+function handleWorkspaceChanged(p: WorkspaceChangedPayload): void {
+  if (typeof p.workspace !== 'string' || !p.workspace) {
+    log('[socket] workspace_changed without a handle ignored');
+    return;
+  }
+  // A payload without a revision is treated as revision 0 and therefore
+  // only accepted before anything else has been seen — an old core cannot
+  // overwrite a newer switch from a current one.
+  const revision = typeof p.revision === 'number' ? p.revision : 0;
+  if (activeWorkspace !== null && revision < activeWorkspaceRevision) {
+    log(
+      '[socket] workspace_changed rev=%d discarded, already at rev=%d',
+      revision,
+      activeWorkspaceRevision
+    );
+    return;
+  }
+  activeWorkspaceRevision = revision;
+  if (activeWorkspace === p.workspace) return;
+  log('[socket] workspace_changed %s -> %s (rev=%d)', activeWorkspace, p.workspace, revision);
+  adoptWorkspace(p.workspace, revision);
 }
 
 /**
@@ -235,6 +264,7 @@ export function startNativeNotificationsService(): void {
         body: truncate(p.body ?? '', 160),
         deepLink: p.deep_link ?? undefined,
         actions: p.actions,
+        workspace: p.workspace ?? undefined,
       },
       serverTs
     );
@@ -244,27 +274,7 @@ export function startNativeNotificationsService(): void {
   // workspace switch, so `activeWorkspace` is current without polling and
   // without this module having to resolve anything itself (#5966).
   workspaceChangedListener = (...args: unknown[]) => {
-    const p = (args[0] ?? {}) as WorkspaceChangedPayload;
-    if (typeof p.workspace !== 'string' || !p.workspace) {
-      log('[socket] workspace_changed without a handle ignored');
-      return;
-    }
-    // A payload without a revision is treated as revision 0 and therefore
-    // only accepted before anything else has been seen — an old core cannot
-    // overwrite a newer switch from a current one.
-    const revision = typeof p.revision === 'number' ? p.revision : 0;
-    if (activeWorkspace !== null && revision < activeWorkspaceRevision) {
-      log(
-        '[socket] workspace_changed rev=%d discarded, already at rev=%d',
-        revision,
-        activeWorkspaceRevision
-      );
-      return;
-    }
-    activeWorkspaceRevision = revision;
-    if (activeWorkspace === p.workspace) return;
-    log('[socket] workspace_changed %s -> %s (rev=%d)', activeWorkspace, p.workspace, revision);
-    activeWorkspace = p.workspace;
+    handleWorkspaceChanged((args[0] ?? {}) as WorkspaceChangedPayload);
   };
 
   disconnectListener = (...args: unknown[]) => {
@@ -347,6 +357,7 @@ export function __handleCoreNotificationForTests(payload: CoreNotificationPayloa
       body: truncate(payload.body ?? '', 160),
       deepLink: payload.deep_link ?? undefined,
       actions: payload.actions,
+      workspace: payload.workspace ?? undefined,
     },
     serverTs
   );
@@ -359,6 +370,11 @@ export function __handleCoreNotificationForTests(payload: CoreNotificationPayloa
 export function __setActiveWorkspaceForTests(workspace: string | null, revision = 0): void {
   activeWorkspace = workspace;
   activeWorkspaceRevision = revision;
+}
+
+/** Exposed for tests — handle a `workspace_changed` event. */
+export function __handleWorkspaceChangedForTests(payload: WorkspaceChangedPayload): void {
+  handleWorkspaceChanged(payload);
 }
 
 /** Exposed for tests — resets module singletons between runs. */

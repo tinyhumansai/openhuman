@@ -176,7 +176,7 @@ config.update_model_settings (JSON-RPC / CLI)
 | `load_config_with_timeout` | [`ops/loader/load.rs`](./ops/loader/load.rs) | What domain code should call: timeout, embedder override, registry pricing. |
 | `load_config_for_workspace_with_timeout` | `ops/loader/load.rs` | Load the config that belongs to a given workspace. |
 | `active_workspace_snapshot`, `active_workspace_dir_cached` | `schema/load/dirs.rs`, `schema/load/active_workspace.rs` | Which workspace is active now, async with revision or cached and synchronous. |
-| `user_openhuman_dir`, `pre_login_user_dir`, `write_active_user_id`, `clear_active_user` | [`schema/load_user_state.rs`](./schema/load_user_state.rs) | Per-user directory layout and the `active_user.toml` marker. |
+| `user_openhuman_dir`, `checked_user_openhuman_dir`, `is_plain_user_id`, `pre_login_user_dir`, `write_active_user_id`, `clear_active_user` | [`schema/load_user_state.rs`](./schema/load_user_state.rs) | Per-user directory layout and the `active_user.toml` marker. |
 | `build_runtime_proxy_client`, `apply_runtime_proxy_to_builder` | [`schema/proxy.rs`](./schema/proxy.rs) | `reqwest` clients that honor the configured proxy for a named service key. |
 | `migrations::run_pending`, `CURRENT_SCHEMA_VERSION` | [`migrations/mod.rs`](./migrations/mod.rs) | The startup migration runner. |
 | `WORKLOAD_ROLES` | [`schema/types/model_ids.rs`](./schema/types/model_ids.rs) | Provider-neutral workload roles shared by inference and settings. Hosted model ids and aliases are registered by the host. |

@@ -490,13 +490,26 @@ export async function listFlows(): Promise<Flow[]> {
 /**
  * Enable or disable a saved flow via `openhuman.flows_set_enabled`. Returns
  * the updated `Flow` row directly (same no-wrapper shape as `flows_list`'s
- * elements).
+ * elements). With `expectedVersion` the core refuses with a version conflict
+ * (see {@link parseFlowVersionConflict}) when the flow changed since then.
  */
-export async function setFlowEnabled(id: string, enabled: boolean): Promise<Flow> {
-  log('setFlowEnabled: request id=%s enabled=%s', id, enabled);
+export async function setFlowEnabled(
+  id: string,
+  enabled: boolean,
+  expectedVersion?: string
+): Promise<Flow> {
+  log(
+    'setFlowEnabled: request id=%s enabled=%s versioned=%s',
+    id,
+    enabled,
+    expectedVersion !== undefined
+  );
   const response = await callCoreRpc<unknown>({
     method: 'openhuman.flows_set_enabled',
-    params: { id, enabled },
+    params:
+      expectedVersion === undefined
+        ? { id, enabled }
+        : { id, enabled, expected_version: expectedVersion },
   });
   const flow = unwrapCliEnvelope<Flow>(response);
   log('setFlowEnabled: response id=%s enabled=%s', flow.id, flow.enabled);
@@ -852,6 +865,8 @@ export interface ApprovalManifest {
   already_trusted: string[];
   /** False when the approval gate is disabled — nothing ever prompts. */
   gate_installed: boolean;
+  /** The saved flow's `updated_at` this manifest was computed from; null for a candidate graph. */
+  version: string | null;
 }
 
 /**
@@ -874,6 +889,7 @@ export async function getApprovalManifest(
     missing: result.missing ?? [],
     already_trusted: result.already_trusted ?? [],
     gate_installed: result.gate_installed ?? true,
+    version: result.version ?? null,
   };
 }
 

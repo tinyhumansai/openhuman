@@ -228,19 +228,7 @@ pub(crate) async fn bootstrap_core_runtime(
     // injects the default projects root, so this matches what `start_channels`
     // installs; idempotent — a later `start_channels` re-installs an equivalent
     // policy.
-    let action_dir = cfg.action_dir.clone();
-    crate::security::live_policy::install(
-        std::sync::Arc::new(
-            crate::security::SecurityPolicy::from_config(
-                &cfg.autonomy,
-                &workspace_dir,
-                &action_dir,
-            )
-            .with_privacy_mode(cfg.privacy.mode),
-        ),
-        workspace_dir.clone(),
-        action_dir,
-    );
+    crate::security::live_policy::install_from_config(&cfg);
 
     // --- Triggered-workflow subscriber ---
     // Install on the always-run serve boot, not only inside `start_channels`

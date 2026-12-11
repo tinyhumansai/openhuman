@@ -45,6 +45,7 @@ impl OpenHumanRunContext {
             command_environment: None,
             autonomous_iter_cap: None,
             sandbox_mode: None,
+            inherited_sandbox: InheritedSandbox::default(),
             sandbox_filesystem_only: false,
             browser_view_only: false,
             spawn_depth: 0,
@@ -225,6 +226,31 @@ impl OpenHumanRunContext {
         self
     }
 
+    /// Sets the sandbox mode of the definition now executing this run. What
+    /// the mode being replaced required is kept in `inherited_sandbox`, so a
+    /// sub-agent never runs looser than its parent, whatever its own mode.
+    pub(crate) fn set_definition_sandbox_mode(&mut self, mode: SandboxMode) {
+        let previous = self.sandbox_mode;
+        if matches!(self.sandbox_mode, Some(SandboxMode::Sandboxed)) {
+            self.inherited_sandbox.shell_jail = true;
+        }
+        self.sandbox_mode = Some(mode);
+        tracing::debug!(
+            ?previous,
+            ?mode,
+            inherited_shell_jail = self.inherited_sandbox.shell_jail,
+            spawn_depth = self.spawn_depth,
+            "[run_context] set_definition_sandbox_mode"
+        );
+    }
+
+    /// Whether this run's shell commands are jailed: by its own mode or by a
+    /// run above it.
+    pub(crate) fn shell_jailed(&self) -> bool {
+        self.inherited_sandbox.shell_jail
+            || matches!(self.sandbox_mode, Some(SandboxMode::Sandboxed))
+    }
+
     /// Makes this run's browser view-only when `definition` asks for it
     /// (`AgentExt::browser_view_only`). Never clears it: a run already
     /// view-only, such as the child of a view-only parent, stays so.
@@ -318,6 +344,7 @@ impl OpenHumanRunContext {
             origin: self.origin.clone(),
             approval: self.approval.clone(),
             sandbox_mode: self.sandbox_mode,
+            inherited_sandbox: self.inherited_sandbox,
             sandbox_filesystem_only: self.sandbox_filesystem_only,
             browser_view_only: self.browser_view_only,
             parent_agent_id: self

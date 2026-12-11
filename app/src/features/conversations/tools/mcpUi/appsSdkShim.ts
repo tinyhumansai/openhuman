@@ -117,18 +117,46 @@ export const APPS_SDK_SHIM_SOURCE = `(function () {
   }, function () {});
 })();`;
 
-/** `html` with `script` run first: placed right after `<head>`, or at the top. */
+/** `html` with `markup` placed at its very start, after a leading doctype (past any leading whitespace, comments or XML prolog) if there is one. */
+export function prependToDocument(html: string, markup: string): string {
+  const at = doctypeEnd(html);
+  return html.slice(0, at) + markup + html.slice(at);
+}
+
+function doctypeEnd(html: string): number {
+  let i = 0;
+  for (;;) {
+    while (i < html.length && /\s/.test(html[i])) i++;
+    let close = -1;
+    if (html.startsWith('<!--', i)) {
+      close = html.indexOf('-->', i + 4);
+      if (close < 0) return 0;
+      i = close + 3;
+    } else if (html.startsWith('<?', i)) {
+      close = html.indexOf('>', i + 2);
+      if (close < 0) return 0;
+      i = close + 1;
+    } else {
+      break;
+    }
+  }
+  if (html.slice(i, i + 9).toLowerCase() !== '<!doctype') return 0;
+  i += 9;
+  while (i < html.length) {
+    const c = html[i];
+    if (c === '>') return i + 1;
+    if (c === '"' || c === "'") {
+      const end = html.indexOf(c, i + 1);
+      if (end < 0) return 0;
+      i = end + 1;
+    } else {
+      i++;
+    }
+  }
+  return 0;
+}
+
+/** `html` with `script` run before any of its own content. */
 export function injectScript(html: string, script: string): string {
-  const tag = `<script>${script.replace(/<\/script/gi, '<\\/script')}</script>`;
-  const head = /<head(\s[^>]*)?>/i.exec(html);
-  if (head) {
-    const at = head.index + head[0].length;
-    return html.slice(0, at) + tag + html.slice(at);
-  }
-  const doctype = /^\s*<!doctype[^>]*>/i.exec(html);
-  if (doctype) {
-    const at = doctype[0].length;
-    return html.slice(0, at) + tag + html.slice(at);
-  }
-  return tag + html;
+  return prependToDocument(html, `<script>${script.replace(/<\/script/gi, '<\\/script')}</script>`);
 }

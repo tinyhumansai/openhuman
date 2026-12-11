@@ -73,7 +73,7 @@ pub async fn ensure_local_http() -> anyhow::Result<LocalMcpEndpoint> {
     let (tx, rx) = tokio::sync::oneshot::channel();
     let config = HttpServerConfig {
         bind_addr: "127.0.0.1:0".parse().expect("valid loopback addr"),
-        auth_token: Some(token.clone()),
+        auth_token: token.clone(),
     };
     let handle = tokio::spawn(async move {
         if let Err(e) = run_http_reporting(config, Some(tx)).await {
