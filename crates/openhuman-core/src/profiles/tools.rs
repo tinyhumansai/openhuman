@@ -248,18 +248,39 @@ pub fn gate_verdict_with(tool: &str, groups: &[SaasToolGroup]) -> Result<(), Str
 
 /// [`gate_verdict_with`] for the running deployment.
 pub fn gate_verdict(ctx: &crate::core::runtime::DispatchCtx, tool: &str) -> Result<(), String> {
-    let verdict = if super::capabilities::ProfileCapabilities::in_ctx(ctx)
-        .is_some_and(|caps| caps.authorizes_approval(ctx, tool))
-    {
-        super::host::ensure_hosted(ctx)
-    } else {
-        gate_verdict_with(tool, &allowlisted())
-    };
+    let caps = super::capabilities::ProfileCapabilities::in_ctx(ctx);
+    let verdict = verdict_for(
+        tool,
+        |name| {
+            caps.as_ref()
+                .is_some_and(|caps| caps.authorizes_approval(ctx, name))
+        },
+        || super::host::ensure_hosted(ctx),
+        &allowlisted(),
+    );
     log::debug!(
         "[profiles][tools] approval gate tool={tool} allowed={}",
         verdict.is_ok()
     );
     verdict
+}
+
+/// The approval verdict for `tool`. An approval name can carry a target
+/// qualifier (`composio_execute:<action>`, `mcp_registry_tool_call:<server>:<tool>`);
+/// profile scope and the deployment allowlist name the registered tool, so
+/// both are asked about the name before the first `:`.
+pub(crate) fn verdict_for(
+    tool: &str,
+    profile_authorizes: impl Fn(&str) -> bool,
+    hosted: impl FnOnce() -> Result<(), String>,
+    groups: &[SaasToolGroup],
+) -> Result<(), String> {
+    let registered = tool.split_once(':').map_or(tool, |(name, _)| name);
+    if profile_authorizes(registered) {
+        hosted()
+    } else {
+        gate_verdict_with(registered, groups)
+    }
 }
 
 /// Whether a Docker network name is the host network (Docker matches it
