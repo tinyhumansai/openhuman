@@ -33,7 +33,14 @@ pub(super) async fn load_typed_prompt_source(
 /// task; a reused session receives it in the follow-up message appended to its
 /// history; a checkpoint resume replays saved history that does not carry it.
 pub(super) fn hook_task_text(options: &super::SubagentRunOptions, task_prompt: &str) -> String {
-    let Some(context) = options.context.as_deref() else {
+    // Trimmed the same way the spawn prompt and the reused-session follow-up
+    // are built, so a padded context is still found in the follow-up.
+    let Some(context) = options
+        .context
+        .as_deref()
+        .map(str::trim)
+        .filter(|context| !context.is_empty())
+    else {
         return task_prompt.to_owned();
     };
     let delivered = options.initial_history.as_ref().is_none_or(|history| {
