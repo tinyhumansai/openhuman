@@ -280,6 +280,7 @@ async fn dispatch_target_agent(
     // Synchronous child runs strip nested delegation tools regardless of the
     // target definition's allowlist. Keep that same authority boundary.
     let mut direct_definition = definition.clone();
+    crate::agent_registry::apply_saved_override(&config, &mut direct_definition);
     direct_definition
         .disallowed_tools
         .extend(["spawn_subagent".to_string(), "delegate_*".to_string()]);

@@ -254,15 +254,6 @@ pub(crate) fn instantiate(runtime: &Runtime, spec: AgentSpec) -> Result<AgentInn
         config.agent.max_tool_iterations_override = Some(definition.max_iterations);
     }
 
-    // Every declared server's tools are registered as their own
-    // `mcp_<server>_<tool>`, deferred by default. A wildcard belt reaches them
-    // through `tool_search` already; a named belt reaches deferred tools only
-    // when it lists `tool_search`, so declaring a server implies it.
-    #[cfg(feature = "mcp")]
-    if !parts.mcp_servers.is_empty() {
-        opt_named_belt_into_discovery(&mut definition.tools);
-    }
-
     // `cron` is hidden behind its per-operation tools; a named belt that lists
     // it means the scheduler, so it names those too.
     if let tinyagents_definition::ToolScope::Named(names) = &mut definition.tools {
@@ -284,6 +275,15 @@ pub(crate) fn instantiate(runtime: &Runtime, spec: AgentSpec) -> Result<AgentInn
     }
     if !host_only && declares_subagents {
         opt_named_belt_into_spawn(&mut definition.tools);
+    }
+
+    // Every declared server's tools are registered as their own
+    // `mcp_<server>_<tool>`, deferred by default. A wildcard belt reaches them
+    // through `tool_search` already; a named belt reaches deferred tools only
+    // when it lists `tool_search`, so declaring a server implies it.
+    #[cfg(feature = "mcp")]
+    if !parts.mcp_servers.is_empty() {
+        opt_named_belt_into_declared_servers(&mut definition, &parts.mcp_servers);
     }
     let definitions = own_catalogue(&catalogue, &id, &mut definition, parts.subagents)?;
 
@@ -456,18 +456,62 @@ fn own_catalogue(
     Ok(Some(std::sync::Arc::new(catalogue.with_definitions(own))))
 }
 
-/// Adds `tool_search` to a named belt that lacks it. A wildcard belt already
-/// has discovery.
+/// Adds `tool_search` to a named belt that lacks it, admitting through it only
+/// the declared servers' tools: any other deferred tool the belt does not name
+/// stays refused on every surface. A wildcard belt, or a named belt that
+/// already lists `tool_search`, keeps its own discovery.
 #[cfg(feature = "mcp")]
-fn opt_named_belt_into_discovery(scope: &mut tinyagents_definition::ToolScope) {
+fn opt_named_belt_into_declared_servers(
+    definition: &mut AgentDefinition,
+    servers: &[crate::harness::McpServer],
+) {
     use tinyagents_definition::ToolScope;
+    use tinytools::{Patterns, RuleEffect, ToolExposure, ToolMatcher, ToolRule};
     const TOOL_SEARCH: &str = "tool_search";
-    if let ToolScope::Named(names) = scope {
-        if !names.iter().any(|name| name == TOOL_SEARCH) {
-            names.push(TOOL_SEARCH.to_string());
-            log::debug!("[embed][agent] declared MCP servers opt the named belt into tool_search");
-        }
+    const MCP_TOOLS: &str = "mcp_*";
+    let ToolScope::Named(names) = &mut definition.tools else {
+        return;
+    };
+    if names.iter().any(|name| name == TOOL_SEARCH) {
+        return;
     }
+    names.push(TOOL_SEARCH.to_string());
+    let mut named = names.clone();
+    named.push(MCP_TOOLS.to_string());
+
+    let deferred = |name: Option<Patterns>| ToolMatcher {
+        name,
+        exposure: Some(vec![ToolExposure::Deferred]),
+        ..ToolMatcher::default()
+    };
+    let rules = definition.tool_rules.get_or_insert_with(Default::default);
+    rules.rules.push(
+        ToolRule::new(RuleEffect::Deny)
+            .matching(deferred(Some(Patterns::one(MCP_TOOLS))))
+            .except(ToolMatcher {
+                family: Some(Patterns(
+                    servers
+                        .iter()
+                        .map(|server| server.name().to_string())
+                        .collect(),
+                )),
+                ..ToolMatcher::default()
+            })
+            .with_id("declared_mcp_servers"),
+    );
+    rules.rules.push(
+        ToolRule::new(RuleEffect::Deny)
+            .matching(deferred(None))
+            .except(ToolMatcher {
+                name: Some(Patterns(named)),
+                ..ToolMatcher::default()
+            })
+            .with_id("named_scope"),
+    );
+    log::debug!(
+        "[embed][agent] declared MCP servers opt the named belt into tool_search for {} server(s)",
+        servers.len()
+    );
 }
 
 /// Lets a named-scope agent reach only the child agents it explicitly owns.
