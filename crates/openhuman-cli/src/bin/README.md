@@ -55,7 +55,8 @@ process-per-user, not in-process multi-tenancy:
                                                  |  checks EdgeToken
                                                  |  swaps in CoreBearer
                                                  v
-                    openhuman-core run --headless-api --port base+N
+                    openhuman-core run --headless-api
+                    OPENHUMAN_CORE_LISTEN_FD=<socket bound to port base+N>
                     OPENHUMAN_WORKSPACE=<workspaces_root>/<user>
                     OPENHUMAN_CORE_TOKEN=<core bearer>
 ```
@@ -68,6 +69,10 @@ process-per-user, not in-process multi-tenancy:
   the only holder of the tenants' core bearers. `EdgeToken` and `CoreBearer`
   are separate newtypes so they cannot be confused. Minted edge tokens are
   written to the file named by `--edge-token-output`.
+- The supervisor binds each tenant's loopback port itself, keeps it bound
+  for the tenant's life and hands that socket to the tenant's core, so a
+  tenant core never serves on any other port. This needs a Unix host; the
+  fleet refuses to start elsewhere.
 - The proxy forwards `POST /{user_id}/rpc` verbatim to
   `http://127.0.0.1:<port>/rpc`, so the JSON-RPC wire contract is unchanged
   end to end.
@@ -78,9 +83,7 @@ Flags: `--listen` (default `127.0.0.1:8899`), `--workspaces-root` (default
 (comma-separated ids to provision at boot) and `--edge-token-output`
 (required). Ports are assigned sequentially, and each tenant must pass an
 authenticated JSON-RPC readiness probe before it is registered. A production
-supervisor would read each core's bound port from a ready file
-(`EmbeddedReadySignal`) and reconcile membership against
-`tinyhumansai/backend`.
+supervisor would reconcile membership against `tinyhumansai/backend`.
 
 ```bash
 cargo build -p openhuman-cli --features bin-tools --bin openhuman-fleet

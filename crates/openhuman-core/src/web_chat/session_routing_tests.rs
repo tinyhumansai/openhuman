@@ -489,3 +489,24 @@ async fn a_non_ascii_thread_id_builds_a_session_agent_without_panicking() {
         panic!("session agent must build: {error:#}");
     }
 }
+
+#[tokio::test]
+async fn a_built_session_agent_reports_the_tool_selection_it_was_filtered_by() {
+    let tmp = tempfile::tempdir().unwrap();
+    let config = super::session_checkout_tests::test_config(&tmp).await;
+    let built = super::build_session_agent(
+        &crate::core::runtime::DispatchCtx::ambient(),
+        &config,
+        "client-1",
+        "thread-1",
+        "orchestrator",
+        None,
+        None,
+    )
+    .await
+    .expect("session agent builds");
+    assert_eq!(
+        built.tool_scope_signature(),
+        crate::tools::ToolSelection::load(&config).signature()
+    );
+}

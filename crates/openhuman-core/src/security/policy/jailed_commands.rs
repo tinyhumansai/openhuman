@@ -17,7 +17,8 @@
 //! [`SecurityPolicy::check_jailed_command`] asks again with the path words
 //! replaced by a neutral word and the original class declared, so every other
 //! refusal still applies and the class can only go up. A command whose
-//! protected words cannot be neutralized stays refused.
+//! protected words cannot be neutralized stays refused, and so does one with a
+//! heredoc or here-string, whose text is never rewritten.
 //!
 //! The waiver holds only while the command really runs in the jail: a caller
 //! that ends up on the host after all must refuse it ([`JailedVerdict`]).
@@ -93,7 +94,8 @@ impl SecurityPolicy {
 /// module still sees any hidden execution. The words that decide the verdict
 /// are kept too: a command word keeps its name (`/bin/rm` becomes `rm`,
 /// `mkfs.ext4` stays), so the high-risk and allowlist checks still see what
-/// runs, and a leading `NAME=value` assignment keeps its name (`NAME=x`). The
+/// runs, and a leading `NAME=value` assignment keeps its name (`NAME=x`). A
+/// command holding `<<` (a heredoc or here-string) is returned as written. The
 /// result is only ever classified, never run.
 pub(crate) fn neutral_command_text(command: &str) -> String {
     fn word_char(c: char) -> bool {
@@ -149,6 +151,9 @@ pub(crate) fn neutral_command_text(command: &str) -> String {
         }
         word.clear();
         next
+    }
+    if command.replace("\\\n", "").contains("<<") {
+        return command.to_owned();
     }
     let mut out = String::with_capacity(command.len());
     let mut word = String::new();

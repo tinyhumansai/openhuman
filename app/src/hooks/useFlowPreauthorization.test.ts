@@ -7,19 +7,25 @@ import {
   getApprovalManifest,
   setFlowEnabled,
 } from '../services/api/flowsApi';
-import { useFlowPreauthorization } from './useFlowPreauthorization';
+import { FlowChangedError, useFlowPreauthorization } from './useFlowPreauthorization';
 
 vi.mock('../services/api/approvalApi', () => ({ preauthorizeFlow: vi.fn() }));
-vi.mock('../services/api/flowsApi', () => ({
+vi.mock('../services/api/flowsApi', async importOriginal => ({
+  ...(await importOriginal<typeof import('../services/api/flowsApi')>()),
   getApprovalManifest: vi.fn(),
   setFlowEnabled: vi.fn(),
 }));
+
+const VERSION_CONFLICT = new Error(
+  JSON.stringify({ code: 'version_conflict', message: 'changed', current: { id: 'flow-1' } })
+);
 
 const mockManifest = (overrides: Partial<ApprovalManifest>): ApprovalManifest => ({
   entries: [],
   missing: [],
   already_trusted: [],
   gate_installed: true,
+  version: 'v1',
   ...overrides,
 });
 
@@ -58,7 +64,7 @@ describe('useFlowPreauthorization', () => {
     });
 
     expect(enabledNow).toBe(true);
-    expect(setFlowEnabled).toHaveBeenCalledWith('flow-1', true);
+    expect(setFlowEnabled).toHaveBeenCalledWith('flow-1', true, 'v1');
     expect(result.current.pending).toBeNull();
     expect(onSettled).toHaveBeenCalledWith('no-card', 'flow-1');
   });
@@ -75,7 +81,7 @@ describe('useFlowPreauthorization', () => {
     });
 
     expect(enabledNow).toBe(true);
-    expect(setFlowEnabled).toHaveBeenCalledWith('flow-1', true);
+    expect(setFlowEnabled).toHaveBeenCalledWith('flow-1', true, 'v1');
   });
 
   it('beginEnable fails open when the manifest RPC errors', async () => {
@@ -89,7 +95,7 @@ describe('useFlowPreauthorization', () => {
 
     // A broken manifest RPC must never make a flow impossible to enable.
     expect(enabledNow).toBe(true);
-    expect(setFlowEnabled).toHaveBeenCalledWith('flow-1', true);
+    expect(setFlowEnabled).toHaveBeenCalledWith('flow-1', true, undefined);
   });
 
   it('beginEnable surfaces the card instead of enabling when grants are missing', async () => {
@@ -118,11 +124,12 @@ describe('useFlowPreauthorization', () => {
       await result.current.approveAll();
     });
 
-    expect(preauthorizeFlow).toHaveBeenCalledWith('flow-1', [
-      'flows_http_request',
-      'GMAIL_SEND_EMAIL',
-    ]);
-    expect(setFlowEnabled).toHaveBeenCalledWith('flow-1', true);
+    expect(preauthorizeFlow).toHaveBeenCalledWith(
+      'flow-1',
+      ['flows_http_request', 'GMAIL_SEND_EMAIL'],
+      'v1'
+    );
+    expect(setFlowEnabled).toHaveBeenCalledWith('flow-1', true, 'v1');
     // Grant-then-enable ordering: trust must exist before the flow is live.
     expect(vi.mocked(preauthorizeFlow).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(setFlowEnabled).mock.invocationCallOrder[0]
@@ -195,7 +202,7 @@ describe('useFlowPreauthorization', () => {
     });
     // Nothing to grant on a blocked-only card ("Enable anyway").
     expect(preauthorizeFlow).not.toHaveBeenCalled();
-    expect(setFlowEnabled).toHaveBeenCalledWith('flow-1', true);
+    expect(setFlowEnabled).toHaveBeenCalledWith('flow-1', true, 'v1');
     expect(onSettled).toHaveBeenCalledWith('approved', 'flow-1');
   });
 
@@ -261,5 +268,67 @@ describe('useFlowPreauthorization', () => {
       await result.current.approveAll();
     });
     expect(setFlowEnabled).not.toHaveBeenCalled();
+  });
+
+  it('approveAll reports a flow changed after the card was shown and enables nothing', async () => {
+    vi.mocked(getApprovalManifest).mockResolvedValue(MISSING_TWO);
+    vi.mocked(preauthorizeFlow).mockRejectedValue(VERSION_CONFLICT);
+    const onSettled = vi.fn();
+    const { result } = renderHook(() => useFlowPreauthorization({ onSettled }));
+
+    await act(async () => {
+      await result.current.beginEnable('flow-1');
+    });
+    await act(async () => {
+      await result.current.approveAll();
+    });
+
+    expect(preauthorizeFlow).toHaveBeenCalledWith('flow-1', MISSING_TWO.missing, 'v1');
+    expect(setFlowEnabled).not.toHaveBeenCalled();
+    expect(result.current.errorKey).toBe('flows.enableApproval.changed');
+    expect(onSettled).not.toHaveBeenCalled();
+  });
+
+  it('approveAll tells the user the approvals were saved when only the enable conflicts', async () => {
+    vi.mocked(getApprovalManifest).mockResolvedValue(MISSING_TWO);
+    vi.mocked(preauthorizeFlow).mockResolvedValue({
+      flow_id: 'flow-1',
+      granted: MISSING_TWO.missing,
+      already_trusted: [],
+      gate_installed: true,
+    });
+    vi.mocked(setFlowEnabled).mockRejectedValue(VERSION_CONFLICT);
+    const onSettled = vi.fn();
+    const { result } = renderHook(() => useFlowPreauthorization({ onSettled }));
+
+    await act(async () => {
+      await result.current.beginEnable('flow-1');
+    });
+    await act(async () => {
+      await result.current.approveAll();
+    });
+
+    expect(result.current.errorKey).toBe('flows.enableApproval.changedAfterApproval');
+    expect(onSettled).not.toHaveBeenCalled();
+  });
+
+  it('beginEnable refuses a manifest for a revision other than the reviewed one', async () => {
+    vi.mocked(getApprovalManifest).mockResolvedValue(mockManifest({ version: 'v2' }));
+    const { result } = renderHook(() => useFlowPreauthorization());
+
+    await expect(result.current.beginEnable('flow-1', 'v1')).rejects.toBeInstanceOf(
+      FlowChangedError
+    );
+    expect(setFlowEnabled).not.toHaveBeenCalled();
+  });
+
+  it('checkAfterSave refuses a manifest for a revision other than the reviewed one', async () => {
+    vi.mocked(getApprovalManifest).mockResolvedValue({ ...MISSING_TWO, version: 'v2' });
+    const { result } = renderHook(() => useFlowPreauthorization());
+
+    await expect(result.current.checkAfterSave('flow-1', true, 'v1')).rejects.toBeInstanceOf(
+      FlowChangedError
+    );
+    expect(result.current.pending).toBeNull();
   });
 });

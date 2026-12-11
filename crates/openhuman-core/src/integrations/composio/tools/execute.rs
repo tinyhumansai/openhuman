@@ -101,6 +101,28 @@ impl Tool for ComposioExecuteTool {
     fn category(&self) -> ToolCategory {
         ToolCategory::Workflow
     }
+    /// The action this call runs, described as its per-action tool is, so
+    /// tool rules written for an action slug apply when it runs through
+    /// `composio_execute` too.
+    fn indirect_target(&self, args: &Value) -> Option<tinytools::IndirectCall> {
+        let slug = args
+            .get("tool")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|slug| !slug.is_empty())?;
+        let mut target =
+            tinytools::ToolSubject::named(slug).with_permission(PermissionLevel::Write);
+        target.family = toolkit_from_slug(slug);
+        target.category = Some(ToolCategory::Workflow);
+        // Every per-action tool is registered as `Deferred`.
+        target.exposure = Some(tinytools::ToolExposure::Deferred);
+        target.side_effects = Some(tinytools::ToolSideEffects {
+            external_service: !listed_read_only(slug),
+            ..tinytools::ToolSideEffects::default()
+        });
+        let arguments = args.get("arguments").cloned().unwrap_or_else(|| json!({}));
+        Some(tinytools::IndirectCall::new(target).with_arguments(arguments))
+    }
     async fn execute(&self, args: Value) -> anyhow::Result<ToolResult> {
         let ctx = dispatch_ctx_for_tool(None);
         let (config, outcome) =
@@ -427,3 +449,15 @@ impl ComposioExecuteTool {
 // Two surfaces name this policy; keep them in sync:
 //   - `GatedIntegrationTool.unlock_paths` populated in `composio::ops`
 //   - `scope_error_message` returned from `composio_execute` blocks
+
+/// Whether the curated catalogue lists `slug` as a read-only action. An action
+/// it does not list counts as one with an outside effect.
+fn listed_read_only(slug: &str) -> bool {
+    toolkit_from_slug(slug)
+        .and_then(|toolkit| super::super::contract::catalog_for_toolkit(&toolkit))
+        .and_then(|catalog| {
+            super::super::contract::find_curated(&catalog, slug)
+                .map(|entry| matches!(entry.scope, ToolScope::Read))
+        })
+        .unwrap_or(false)
+}

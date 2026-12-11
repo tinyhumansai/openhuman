@@ -167,7 +167,7 @@ async function main() {
     if (fs.existsSync(extractedCore)) fs.renameSync(extractedCore, coreDest);
     if (fs.existsSync(extractedTui)) fs.renameSync(extractedTui, tuiDest);
   } else {
-    execFileSync("tar", ["-xzf", tmpTarball, "-C", binDir], {
+    execFileSync("tar", ["--no-same-owner", "-xzf", tmpTarball, "-C", binDir], {
       stdio: "inherit",
     });
     const extractedCore = path.join(binDir, "openhuman-core");

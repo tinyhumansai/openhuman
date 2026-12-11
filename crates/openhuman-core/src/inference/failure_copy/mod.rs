@@ -12,6 +12,7 @@ mod chat_error_catalog;
 mod localized;
 mod table;
 
+pub(crate) use chat_error_catalog::translation as chat_error_translation;
 pub(crate) use localized::{render_channel_failure, supported_channel_locale};
 pub(crate) use table::{failure_copy, FailureClass};
 

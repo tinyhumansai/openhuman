@@ -209,6 +209,26 @@ fn user_image_marker_becomes_an_image_content_block() {
 }
 
 #[test]
+fn tool_result_rows_replay_as_one_text_block() {
+    let attachment = crate::attachments::Attachment {
+        path: "uploads/thread/id/report.pdf".into(),
+        name: "report.pdf".into(),
+        mime: "application/pdf".into(),
+        size_bytes: 4,
+    };
+    let content = format!(
+        "{}<tool_result name=\"shell\" status=\"ok\">\n[IMAGE:data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==] {}\n</tool_result>\n",
+        tinytools_agent::render::TOOL_RESULTS_PREFIX,
+        attachment.marker()
+    );
+    let Message::User(user) = chat_message_to_message(&TranscriptMessage::user(content.clone()))
+    else {
+        panic!("user role must map to a user message");
+    };
+    assert_eq!(user.content, vec![ContentBlock::Text(content)]);
+}
+
+#[test]
 fn native_image_round_trip_preserves_adjacent_text_for_claude_code() {
     let png = "data:image/png;base64,QUJD";
     let source = Message::User(UserMessage {

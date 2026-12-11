@@ -146,6 +146,7 @@ async fn grounded_close_uses_the_selected_model_and_keeps_verifier_out_of_contex
         "host-selected-model",
         0.37,
         None,
+        None,
         &tinytools_agent::dialect::NativeDialect,
         &history,
         "Summarize the workspace.",
@@ -193,6 +194,7 @@ async fn terminal_failed_close_requests_are_counted_without_usage() {
         "test-model",
         0.0,
         None,
+        None,
         &tinytools_agent::dialect::NativeDialect,
         &[],
         "Summarize the workspace.",
@@ -239,6 +241,7 @@ async fn close_state_machine_calls_emit_correlated_native_model_events() {
             &source,
             "host-selected-model",
             0.25,
+            None,
             None,
             &tinytools_agent::dialect::NativeDialect,
             &[],
@@ -384,6 +387,7 @@ async fn close_stream_eof_and_timeout_emit_terminal_traces_without_timeout_usage
             "host-selected-model",
             0.0,
             None,
+            None,
             &tinytools_agent::dialect::NativeDialect,
             &[],
             "Summarize the workspace.",
@@ -444,6 +448,7 @@ async fn required_output_repair_preserves_all_host_output_placements() {
             &source,
             "test-model",
             0.0,
+            None,
             None,
             &tinytools_agent::dialect::NativeDialect,
             &contract,
@@ -571,6 +576,7 @@ async fn timed_out_repair_keeps_the_usage_of_its_answered_call() {
             "test-model",
             0.0,
             None,
+            None,
             &tinytools_agent::dialect::NativeDialect,
             &contract,
             &[],
@@ -692,3 +698,6 @@ mod typed_stop;
 
 #[path = "grounded_close_replay_tests.rs"]
 mod replay;
+
+#[path = "grounded_close_budget_tests.rs"]
+mod budget;

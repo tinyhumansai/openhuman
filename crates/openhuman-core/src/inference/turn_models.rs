@@ -646,19 +646,39 @@ impl TurnModelSource {
         temperature: f64,
         thread_id: Option<&str>,
     ) -> anyhow::Result<Arc<dyn tinyinference_llm::model::ChatModel<()>>> {
+        self.build_summarizer_controlled(model, temperature, thread_id, None)
+            .await
+    }
+
+    /// [`build_summarizer`](Self::build_summarizer) whose calls are admitted
+    /// and charged under `controls`, beneath attachment rendering.
+    pub(crate) async fn build_summarizer_controlled(
+        &self,
+        model: &str,
+        temperature: f64,
+        thread_id: Option<&str>,
+        controls: Option<crate::inference::host_controls::HostControls>,
+    ) -> anyhow::Result<Arc<dyn tinyinference_llm::model::ChatModel<()>>> {
+        let slot = controls.map(|controls| {
+            let slot = crate::inference::host_controls::HostControlSlot::default();
+            slot.install(controls);
+            slot
+        });
         if let Some(direct) = &self.direct_model {
             let summarizer: Arc<dyn tinyinference_llm::model::ChatModel<()>> = Arc::new(
                 ProfileOverrideModel::new_preserving_profile(direct.clone())
                     .with_request_model(model)
                     .with_request_temperature(temperature),
             );
-            return Ok(match &self.attachment_config {
-                Some(config) => crate::attachments::provider::wrap_injected(
+            return Ok(match (&self.attachment_config, &slot) {
+                (Some(config), _) => crate::attachments::provider::wrap_injected_controlled(
                     &self.dispatch_ctx(),
                     summarizer,
                     config.clone(),
+                    slot.as_ref(),
                 ),
-                None => summarizer,
+                (None, Some(slot)) => slot.wrap(summarizer),
+                (None, None) => summarizer,
             });
         }
         if let Some(cn) = &self.crate_native {
@@ -667,10 +687,11 @@ impl TurnModelSource {
                     .model_for("summarization")
                     .or_else(|| local.model_for(&cn.role))
             }) {
-                return Ok(crate::attachments::provider::wrap_injected(
+                return Ok(crate::attachments::provider::wrap_injected_controlled(
                     &cn.ctx(),
                     custom,
                     cn.config.clone(),
+                    slot.as_ref(),
                 ));
             }
             let ctx = cn.ctx();
@@ -687,7 +708,7 @@ impl TurnModelSource {
                         &cn.config,
                     )
                     .await,
-                host_controls: None,
+                host_controls: slot.as_ref(),
                 summarizer_model: None,
             };
             let opts = tinyagents_harness::host::BuildOpts {

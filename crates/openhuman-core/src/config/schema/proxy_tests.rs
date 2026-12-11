@@ -175,6 +175,18 @@ fn validate_proxy_url_accepts_supported_schemes_with_host() {
 }
 
 #[test]
+fn validate_proxy_url_error_quotes_the_url_without_userinfo() {
+    let err = validate_proxy_url(
+        "http_proxy",
+        "http://proxy-user:proxy-pass@proxy.example.test:port",
+    )
+    .unwrap_err();
+    let err = format!("{err:#}");
+    assert!(!err.contains("proxy-pass"), "{err}");
+    assert!(err.contains("proxy.example.test"), "{err}");
+}
+
+#[test]
 fn validate_proxy_url_rejects_unsupported_schemes() {
     let err = validate_proxy_url("x", "ftp://proxy:21").unwrap_err();
     assert!(err.to_string().contains("Invalid"));

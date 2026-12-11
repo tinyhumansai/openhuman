@@ -139,6 +139,15 @@ fn box_path<'a>(path: &'a str, work_folder: &str) -> &'a str {
         .unwrap_or(path)
 }
 
+/// A non-empty string argument with its surrounding whitespace removed, read
+/// the way the crate's tools read their arguments.
+fn trimmed_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+    args.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+}
+
 /// The kind of an existing artifact, from its stored record.
 #[async_trait]
 pub(crate) trait RecordKinds: Send + Sync {
@@ -201,13 +210,10 @@ impl BoxSourced {
     /// fall back to the host's disk.
     async fn kind(&self, args: &Value) -> Result<Option<ArtifactKind>, BoxError> {
         match &self.kinds {
-            KindSource::Args => Ok(args
-                .get("kind")
-                .and_then(Value::as_str)
-                .and_then(ArtifactKind::parse)),
+            KindSource::Args => Ok(trimmed_str(args, "kind").and_then(ArtifactKind::parse)),
             KindSource::Record(records) => {
                 // A missing argument or an unknown id is the crate's tool to report.
-                let Some(id) = args.get("artifact_id").and_then(Value::as_str) else {
+                let Some(id) = trimmed_str(args, "artifact_id") else {
                     return Ok(None);
                 };
                 records
@@ -233,12 +239,7 @@ impl BoxSourced {
             return Ok(None);
         }
         // The crate takes `body` as the path too, for callers that predate `path`.
-        let path = ["path", "body"]
-            .iter()
-            .filter_map(|key| args.get(key).and_then(Value::as_str))
-            .map(str::trim)
-            .find(|path| !path.is_empty());
-        let Some(path) = path else {
+        let Some(path) = trimmed_str(args, "path").or_else(|| trimmed_str(args, "body")) else {
             return Ok(None);
         };
         Ok(self

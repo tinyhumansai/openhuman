@@ -16,6 +16,11 @@ fn engine_config() -> (TempDir, Config) {
     (tmp, config)
 }
 
+/// The context of a flow that belongs to no agent.
+fn operator() -> crate::core::runtime::DispatchCtx {
+    crate::core::runtime::DispatchCtx::ambient()
+}
+
 /// A config with no engine bound (memory off).
 fn off_config() -> (TempDir, Config) {
     let tmp = TempDir::new().unwrap();
@@ -101,12 +106,19 @@ fn learning_kind_maps_categories() {
 #[tokio::test]
 async fn remember_keyed_replaces_the_previous_value() {
     let (_tmp, config) = engine_config();
-    remember_keyed(&config, "f1", "k", "first", LearningKind::Fact)
+    remember_keyed(&operator(), &config, "f1", "k", "first", LearningKind::Fact)
         .await
         .unwrap();
-    remember_keyed(&config, "f1", "k", "second", LearningKind::Fact)
-        .await
-        .unwrap();
+    remember_keyed(
+        &operator(),
+        &config,
+        "f1",
+        "k",
+        "second",
+        LearningKind::Fact,
+    )
+    .await
+    .unwrap();
     let items = list(&config, flow_filter("f1")).await;
     assert_eq!(items.len(), 1);
     assert!(items[0].text.contains("second"));
@@ -125,14 +137,21 @@ async fn failed_replacement_keeps_the_previous_value() {
     config.workspace_dir = tmp.path().to_path_buf();
     let engine = Arc::new(RecordingEngine::new());
     RecordingEngine::bind(&engine, &config);
-    let old_id = remember_keyed(&config, "f1", "k", "first", LearningKind::Fact)
+    let old_id = remember_keyed(&operator(), &config, "f1", "k", "first", LearningKind::Fact)
         .await
         .unwrap();
 
     engine.fail_next_store();
-    let error = remember_keyed(&config, "f1", "k", "second", LearningKind::Fact)
-        .await
-        .unwrap_err();
+    let error = remember_keyed(
+        &operator(),
+        &config,
+        "f1",
+        "k",
+        "second",
+        LearningKind::Fact,
+    )
+    .await
+    .unwrap_err();
 
     assert!(error.to_string().contains("injected store failure"));
     let items = list(&config, flow_filter("f1")).await;
@@ -144,10 +163,10 @@ async fn failed_replacement_keeps_the_previous_value() {
 #[tokio::test]
 async fn remembering_identical_content_keeps_the_replayed_item() {
     let (_tmp, config) = engine_config();
-    let first = remember_keyed(&config, "f1", "k", "same", LearningKind::Fact)
+    let first = remember_keyed(&operator(), &config, "f1", "k", "same", LearningKind::Fact)
         .await
         .unwrap();
-    let replay = remember_keyed(&config, "f1", "k", "same", LearningKind::Fact)
+    let replay = remember_keyed(&operator(), &config, "f1", "k", "same", LearningKind::Fact)
         .await
         .unwrap();
 
@@ -164,9 +183,16 @@ async fn remember_keyed_cleans_up_legacy_values_across_pages() {
         seed_keyed(&config, "k", &format!("legacy value {index}")).await;
     }
 
-    let replacement = remember_keyed(&config, "f1", "k", "current", LearningKind::Fact)
-        .await
-        .unwrap();
+    let replacement = remember_keyed(
+        &operator(),
+        &config,
+        "f1",
+        "k",
+        "current",
+        LearningKind::Fact,
+    )
+    .await
+    .unwrap();
     let items = list(&config, flow_filter("f1")).await;
 
     assert_eq!(items.len(), 1);
@@ -181,7 +207,7 @@ async fn remember_keyed_preserves_a_write_after_its_snapshot() {
     config.workspace_dir = tmp.path().to_path_buf();
     let engine = Arc::new(RecordingEngine::new());
     RecordingEngine::bind(&engine, &config);
-    let old_id = remember_keyed(&config, "f1", "k", "old", LearningKind::Fact)
+    let old_id = remember_keyed(&operator(), &config, "f1", "k", "old", LearningKind::Fact)
         .await
         .unwrap();
     engine.pause_next_store();
@@ -189,6 +215,7 @@ async fn remember_keyed_preserves_a_write_after_its_snapshot() {
     let replacement_config = config.clone();
     let replacement = tokio::spawn(async move {
         remember_keyed(
+            &operator(),
             &replacement_config,
             "f1",
             "k",
@@ -217,12 +244,12 @@ async fn cleanup_failure_keeps_the_new_value() {
     config.workspace_dir = tmp.path().to_path_buf();
     let engine = Arc::new(RecordingEngine::new());
     RecordingEngine::bind(&engine, &config);
-    remember_keyed(&config, "f1", "k", "old", LearningKind::Fact)
+    remember_keyed(&operator(), &config, "f1", "k", "old", LearningKind::Fact)
         .await
         .unwrap();
     engine.fail_next_forget();
 
-    let error = remember_keyed(&config, "f1", "k", "new", LearningKind::Fact)
+    let error = remember_keyed(&operator(), &config, "f1", "k", "new", LearningKind::Fact)
         .await
         .unwrap_err();
 
@@ -236,16 +263,18 @@ async fn cleanup_failure_keeps_the_new_value() {
 #[tokio::test]
 async fn flow_filters_isolate_flows_and_cross_flow_sees_all() {
     let (_tmp, config) = engine_config();
-    remember_keyed(&config, "f1", "k", "one", LearningKind::Fact)
+    remember_keyed(&operator(), &config, "f1", "k", "one", LearningKind::Fact)
         .await
         .unwrap();
-    remember_keyed(&config, "f2", "k", "two", LearningKind::Fact)
+    remember_keyed(&operator(), &config, "f2", "k", "two", LearningKind::Fact)
         .await
         .unwrap();
     assert_eq!(list(&config, flow_filter("f1")).await.len(), 1);
     assert_eq!(list(&config, cross_flow_filter()).await.len(), 2);
     assert_eq!(
-        forget_matching(&config, flow_filter("f1")).await.unwrap(),
+        forget_matching(&operator(), &config, flow_filter("f1"))
+            .await
+            .unwrap(),
         1
     );
     assert_eq!(list(&config, cross_flow_filter()).await.len(), 1);
@@ -254,7 +283,7 @@ async fn flow_filters_isolate_flows_and_cross_flow_sees_all() {
 #[tokio::test]
 async fn forget_matching_refuses_an_empty_filter() {
     let (_tmp, config) = engine_config();
-    let err = forget_matching(&config, MetaFilter::default())
+    let err = forget_matching(&operator(), &config, MetaFilter::default())
         .await
         .unwrap_err();
     assert_eq!(err.code(), "INVALID_REQUEST");
@@ -264,10 +293,12 @@ async fn forget_matching_refuses_an_empty_filter() {
 async fn memory_off_forgets_nothing_and_refuses_writes() {
     let (_tmp, config) = off_config();
     assert_eq!(
-        forget_matching(&config, flow_filter("f1")).await.unwrap(),
+        forget_matching(&operator(), &config, flow_filter("f1"))
+            .await
+            .unwrap(),
         0
     );
-    let err = remember_keyed(&config, "f1", "k", "v", LearningKind::Fact)
+    let err = remember_keyed(&operator(), &config, "f1", "k", "v", LearningKind::Fact)
         .await
         .unwrap_err();
     assert_eq!(err.code(), "MEMORY_OFF");
@@ -324,4 +355,66 @@ async fn remember_outside_a_workflow_run_is_refused() {
         .await
         .unwrap();
     assert!(result.is_error);
+}
+
+// ── memory root of the flow's agent ─────────────────────────────
+
+fn alpha_ctx() -> crate::core::runtime::DispatchCtx {
+    let root =
+        crate::core::runtime::CoreContext::for_test(crate::core::runtime::DomainSet::full(), None);
+    crate::core::runtime::DispatchCtx::new(crate::core::runtime::agent_scope::test_agent_context(
+        &root, "alpha",
+    ))
+}
+
+fn alpha_pinned(config: &mut Config) {
+    config.memory.agents.insert(
+        "alpha".to_string(),
+        crate::config::schema::MemoryAgentConfig {
+            root: Some("user:alpha".to_string()),
+            ..Default::default()
+        },
+    );
+}
+
+#[tokio::test]
+async fn keyed_writes_of_an_agents_flow_land_under_its_memory_root() {
+    let (_tmp, mut config) = engine_config();
+    alpha_pinned(&mut config);
+    remember_keyed(&alpha_ctx(), &config, "f1", "k", "mine", LearningKind::Fact)
+        .await
+        .unwrap();
+    let items = list(&config, flow_filter("f1")).await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].meta.namespace.to_string(), "user:alpha");
+}
+
+#[tokio::test]
+async fn forgetting_an_agents_flow_memory_leaves_the_operators_items() {
+    let (_tmp, mut config) = engine_config();
+    alpha_pinned(&mut config);
+    remember_keyed(
+        &operator(),
+        &config,
+        "f1",
+        "k",
+        "operator",
+        LearningKind::Fact,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        forget_matching(&alpha_ctx(), &config, flow_filter("f1"))
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(list(&config, flow_filter("f1")).await.len(), 1);
+}
+
+#[test]
+fn an_unbound_flow_reaches_the_root_identitys_memory() {
+    let (_tmp, config) = engine_config();
+    let confinement = flow_confinement(&operator(), &config);
+    assert!(confinement.allowed.at.is_root());
 }

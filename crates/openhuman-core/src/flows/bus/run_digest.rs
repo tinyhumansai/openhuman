@@ -6,12 +6,14 @@
 use crate::config::Config;
 use crate::core::events::DomainEvent;
 use crate::flows::catalog_storage;
+use crate::flows::memory_tools::{confined_meta, flow_confinement};
 use crate::memory::types::{ForgetParams, ItemsListParams, MAX_LIMIT};
 use async_trait::async_trait;
 use std::sync::Arc;
 use tinybus::EventHandler;
 use tinymemory_api::{Error, Result};
 use tinymemory_api::{ItemKind, MetaFilter, StoreItem};
+use tinymemory_tools::confine::Confinement;
 use {crate::flows::flow_meta, crate::flows::flow_tag, tinyflows_bus::catalog::FlowRun};
 
 /// Bounds a post-run memory digest to a compact, LLM-cheap size — a single
@@ -141,7 +143,14 @@ impl FlowRunDigestSubscriber {
         // A machine-written run summary: searchable, but no facts or
         // beliefs about the user are derived from it.
         meta.derive = Some(false);
-        match crate::memory::ops::store_item(&config, StoreItem::document(digest, meta)).await {
+        let confinement = flow_confinement(&ctx, &config);
+        let stored = match confined_meta(&confinement, meta) {
+            Ok(meta) => {
+                crate::memory::ops::store_item(&config, StoreItem::document(digest, meta)).await
+            }
+            Err(error) => Err(error),
+        };
+        match stored {
             Ok(receipt) => {
                 tracing::debug!(target: "flows", %flow_id, %run_id, replayed = receipt.replayed, "[flows] digest: run digest stored");
             }
@@ -155,7 +164,7 @@ impl FlowRunDigestSubscriber {
             }
         }
 
-        match enforce_retention_cap(&config, flow_id, DIGEST_RETENTION_CAP).await {
+        match enforce_retention_cap(&confinement, &config, flow_id, DIGEST_RETENTION_CAP).await {
             Ok(0) => {}
             Ok(forgotten) => {
                 tracing::debug!(target: "flows", %flow_id, forgotten, "[flows] digest: retention sweep forgot stale digests");
@@ -167,9 +176,11 @@ impl FlowRunDigestSubscriber {
     }
 }
 
-/// Keeps at most `cap` run digests for `flow_id`, forgetting the oldest (by
-/// `observed_at`) first. Returns how many were forgotten.
+/// Keeps at most `cap` run digests for `flow_id` within `confinement`,
+/// forgetting the oldest (by `observed_at`) first. Returns how many were
+/// forgotten.
 pub(super) async fn enforce_retention_cap(
+    confinement: &Confinement,
     config: &Config,
     flow_id: &str,
     cap: usize,
@@ -180,7 +191,7 @@ pub(super) async fn enforce_retention_cap(
         let page = crate::memory::ops::items_list(
             config,
             ItemsListParams {
-                filter: Some(digest_filter(flow_id)),
+                filter: Some(confinement.filter(Some(digest_filter(flow_id)))?),
                 limit: Some(MAX_LIMIT),
                 cursor,
                 path: Vec::new(),

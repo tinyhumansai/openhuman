@@ -16,6 +16,8 @@ const log = debug('mcp-ui:frame');
 
 const DEFAULT_HEIGHT = 360;
 
+const CONFIRM_ARM_MS = 500;
+
 interface PendingCall {
   key: string;
   name: string;
@@ -195,23 +197,49 @@ export function McpAppFrame({ presentation }: { presentation: McpUiPresentation 
         </div>
       ) : null}
       {pending ? (
-        <ConfirmDialog
-          titleId="mcp-ui-confirm-title"
-          title={t('conversations.mcpUi.confirmTitle')}
-          body={t('conversations.mcpUi.confirmBody').replace('{tool}', pending.name)}
-          confirmLabel={t('conversations.mcpUi.confirmAllow')}
-          cancelLabel={t('conversations.mcpUi.confirmDeny')}
-          testId="mcp-ui-confirm"
-          onConfirm={() => {
-            pending.resolve();
-            updateQueue(current => current.slice(1));
-          }}
-          onCancel={() => {
-            pending.reject(new Error('The user declined this action'));
-            updateQueue(current => current.slice(1));
-          }}
+        <CallConfirm
+          key={pending.key}
+          call={pending}
+          onSettled={call => updateQueue(current => current.filter(item => item !== call))}
         />
       ) : null}
     </div>
+  );
+}
+
+function CallConfirm({
+  call,
+  onSettled,
+}: {
+  call: PendingCall;
+  onSettled: (call: PendingCall) => void;
+}) {
+  const { t } = useT();
+  const [armed, setArmed] = useState(false);
+
+  useEffect(() => {
+    log('confirmation shown for %s', call.name);
+    const timer = setTimeout(() => setArmed(true), CONFIRM_ARM_MS);
+    return () => clearTimeout(timer);
+  }, [call]);
+
+  return (
+    <ConfirmDialog
+      titleId="mcp-ui-confirm-title"
+      title={t('conversations.mcpUi.confirmTitle')}
+      body={t('conversations.mcpUi.confirmBody').replace('{tool}', call.name)}
+      confirmLabel={t('conversations.mcpUi.confirmAllow')}
+      cancelLabel={t('conversations.mcpUi.confirmDeny')}
+      confirmDisabled={!armed}
+      testId="mcp-ui-confirm"
+      onConfirm={() => {
+        call.resolve();
+        onSettled(call);
+      }}
+      onCancel={() => {
+        call.reject(new Error('The user declined this action'));
+        onSettled(call);
+      }}
+    />
   );
 }

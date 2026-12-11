@@ -258,7 +258,7 @@ async fn canceling_native_media_resolution_cleans_the_first_staged_part() {
             &source,
             "first-native.png",
             "image/png",
-            b"cancellation lifecycle fixture",
+            b"\x89PNG\r\n\x1a\ncancellation lifecycle fixture",
             &lease,
         )
         .await

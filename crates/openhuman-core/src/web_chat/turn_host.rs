@@ -118,7 +118,9 @@ impl WebHost {
         // Every runner acquires locks in this order: durable session first,
         // then the profile-wide chat/cron gate. This keeps native, relay and
         // web runner instances from forming an inverse-lock cycle.
-        let profile_turn = crate::profiles::turn_gate::acquire(&ctx).await;
+        let profile_turn = crate::profiles::turn_gate::acquire(&ctx)
+            .await
+            .map_err(|busy| busy.to_string())?;
         self.shared.with(id, |slot| {
             slot.session_lease = Some(lease);
             slot.profile_turn = profile_turn;

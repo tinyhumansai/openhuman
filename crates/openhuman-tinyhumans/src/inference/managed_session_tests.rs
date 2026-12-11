@@ -93,6 +93,95 @@ async fn inspection_refuses_the_session_token_on_a_plaintext_remote_endpoint() {
     );
 }
 
+fn seed_session_profile(dir: &std::path::Path, issuing_backend: Option<&str>) {
+    let metadata = issuing_backend
+        .map(|backend| format!(r#","metadata":{{"session_issuing_backend":"{backend}"}}"#))
+        .unwrap_or_default();
+    std::fs::write(
+        dir.join("auth-profiles.json"),
+        format!(
+            r#"{{"schema_version":1,"active_profiles":{{"app-session":"app-session:default"}},"profiles":{{"app-session:default":{{"provider":"app-session","profile_name":"default","kind":"token","token":"header.payload.signature"{metadata}}}}}}}"#
+        ),
+    )
+    .expect("seed app-session profile");
+}
+
+#[tokio::test]
+async fn a_bound_session_is_the_bearer_only_for_its_issuing_backend() {
+    let temp = tempfile::tempdir().expect("temporary credential workspace");
+    seed_session_profile(temp.path(), Some("https://issuer.example"));
+
+    for endpoint in [
+        "https://other.example/openai/v1",
+        "https://other.example/v1",
+    ] {
+        let error = resolve_session_bearer(endpoint, temp.path(), false, None, None, "test")
+            .await
+            .expect_err("another backend must not receive the session");
+        assert!(
+            error.to_string().starts_with("SESSION_BACKEND_MISMATCH"),
+            "{error}"
+        );
+        assert!(!error.to_string().contains("header.payload.signature"));
+    }
+
+    assert_eq!(
+        resolve_session_bearer(
+            "https://issuer.example/openai/v1",
+            temp.path(),
+            false,
+            None,
+            None,
+            "test",
+        )
+        .await
+        .expect("the issuing backend receives the session"),
+        "header.payload.signature"
+    );
+}
+
+#[tokio::test]
+async fn an_unbound_session_stays_the_bearer_for_the_configured_endpoint() {
+    let temp = tempfile::tempdir().expect("temporary credential workspace");
+    seed_session_profile(temp.path(), None);
+
+    assert_eq!(
+        resolve_session_bearer(
+            "https://other.example/openai/v1",
+            temp.path(),
+            false,
+            None,
+            None,
+            "test",
+        )
+        .await
+        .expect("a session without a recorded issuer is not restricted"),
+        "header.payload.signature"
+    );
+}
+
+#[tokio::test]
+async fn inspection_refuses_a_bound_session_for_another_inference_endpoint() {
+    use openhuman_embed::__host::config::Config;
+
+    let temp = tempfile::tempdir().expect("temporary credential workspace");
+    seed_session_profile(temp.path(), Some("https://issuer.example"));
+    let mut config = Config {
+        workspace_dir: temp.path().to_owned(),
+        action_dir: temp.path().to_owned(),
+        config_path: temp.path().join("config.toml"),
+        api_url: Some("https://other.example/v1".to_owned()),
+        ..Config::default()
+    };
+    config.secrets.encrypt = false;
+    config.resolved_endpoints.control_plane_url = Some("https://issuer.example".to_owned());
+
+    let error = managed_bearer_for_inspection(&config)
+        .await
+        .expect_err("another inference endpoint must not receive the session");
+    assert!(error.to_string().contains("different backend"), "{error}");
+}
+
 static SESSION_EXPIRY_EVENT_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[tokio::test]

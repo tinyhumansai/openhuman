@@ -4,12 +4,9 @@ use std::collections::HashSet;
 /// tool `name()` values, plus whether that family ships enabled by default.
 ///
 /// `default_enabled` mirrors the frontend tool catalog
-/// (`app/src/utils/toolDefinitions.ts` `defaultEnabled`). It is the key to the
-/// additive-safe behaviour in [`filter_tools_by_user_preference`]: a default-ON
-/// family that is *absent* from a persisted snapshot is treated as a baseline
-/// capability and retained (so a stale snapshot written before the family
-/// existed cannot silently disable it — issue #3096), whereas a default-OFF
-/// family stays opt-in and is stripped unless explicitly enabled.
+/// (`app/src/utils/toolDefinitions.ts` `defaultEnabled`) and decides a family
+/// the saved selection does not mention (see
+/// [`filter_tools_by_user_preference`]).
 struct ToolFamily {
     /// UI toggle ID stored in app state.
     id: &'static str,
@@ -245,79 +242,87 @@ fn expand_enabled_tool_names(enabled_tool_names: &[String]) -> HashSet<String> {
     expanded
 }
 
-/// Given the list of enabled tools from app state, retain only tools that are
-/// either infrastructure (not filterable), explicitly enabled, or a default-ON
-/// capability the snapshot never explicitly opted out of.
+/// The user's saved tool choices: the switches turned on and the switches
+/// turned off in Settings → Tools (or seeded by onboarding).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct ToolSelection {
+    pub(crate) enabled: Vec<String>,
+    pub(crate) disabled: Vec<String>,
+}
+
+impl ToolSelection {
+    /// Reads the saved selection from app state. `config.browser.enabled`
+    /// counts as turning the browser family on, unless the user turned it off.
+    pub(crate) fn load(config: &crate::config::Config) -> Self {
+        let tasks = match crate::desktop::app_state::load_stored_app_state(config) {
+            Ok(stored) => stored.onboarding_tasks.unwrap_or_default(),
+            Err(e) => {
+                log::warn!("[tool-filter] failed to load app state for tool filtering: {e}");
+                Default::default()
+            }
+        };
+        let mut selection = Self {
+            enabled: tasks.enabled_tools,
+            disabled: tasks.disabled_tools,
+        };
+        if config.browser.enabled && selection.is_configured() {
+            selection
+                .enabled
+                .extend(["browser".to_string(), "browser_open".to_string()]);
+        }
+        selection
+    }
+
+    /// `false` until the user (or onboarding) has saved a selection.
+    pub(crate) fn is_configured(&self) -> bool {
+        !self.enabled.is_empty() || !self.disabled.is_empty()
+    }
+
+    /// Stable text form for comparing two selections.
+    pub(crate) fn signature(&self) -> String {
+        let mut enabled = self.enabled.clone();
+        let mut disabled = self.disabled.clone();
+        enabled.sort();
+        enabled.dedup();
+        disabled.sort();
+        disabled.dedup();
+        format!("on={};off={}", enabled.join(","), disabled.join(","))
+    }
+}
+
+/// Retain only the tools the saved selection allows.
 ///
-/// An empty `enabled_tool_names` list means "all enabled" (default / not yet
-/// configured) — the filter is a no-op in that case.
-///
-/// ## Additive-safe (issue #3096)
-///
-/// The persisted `enabled_tool_names` is a *frozen snapshot* of the user's tool
-/// choices, written once by the frontend (onboarding / Settings → Tools) from
-/// the catalog that existed at that moment. Treating it as a strict exhaustive
-/// allowlist silently disables any **default-ON** family that was added to the
-/// catalog *after* the snapshot was written — the #3096 symptom, where the
-/// agent reported it lacked `cron_add` because an older snapshot predated the
-/// cron family.
-///
-/// Fix: an absent filterable tool is stripped **only when its family is
-/// default-OFF** (an opt-in capability the user never enabled). Default-ON
-/// families are baseline capabilities and are retained even when absent, so a
-/// stale snapshot can never silently remove a tool the user never saw. The
-/// trade-off is that a default-ON family cannot be turned off purely by its
-/// absence from the snapshot — a deliberate decision: silently breaking a
-/// baseline capability (scheduled tasks) is far worse than keeping it
-/// available. Default-OFF opt-in gating (the ~160 overextending tools from
-/// #3050) is unchanged.
+/// With no saved selection the filter is a no-op. Otherwise, for each
+/// filterable tool: a switched-off family is removed, a switched-on family is
+/// kept, and a family the selection does not mention falls back to its
+/// default, so a default-ON family added after the selection was saved stays
+/// available while a default-OFF family stays opt-in. Tools outside every
+/// family are always kept.
 pub(crate) fn filter_tools_by_user_preference(
     tools: &mut Vec<Box<dyn tinytools::Tool>>,
-    enabled_tool_names: &[String],
+    selection: &ToolSelection,
 ) {
-    if enabled_tool_names.is_empty() {
-        // Empty list means all tools are enabled (user has not configured preferences yet).
+    if !selection.is_configured() {
         return;
     }
 
     let filterable = all_filterable_tool_names();
-
-    let allowed = expand_enabled_tool_names(enabled_tool_names);
-    if allowed.is_empty() {
-        log::warn!(
-            "[tool-filter] enabled_tools was non-empty but none matched known UI IDs or tool names; leaving tools unfiltered for safety"
-        );
-        return;
-    }
+    let allowed = expand_enabled_tool_names(&selection.enabled);
+    let denied = expand_enabled_tool_names(&selection.disabled);
 
     let before = tools.len();
     tools.retain(|tool| {
         let name = tool.name();
-        // Infrastructure tools not covered by any mapping entry are always retained.
         if !filterable.contains(name) {
             return true;
         }
-        // Explicitly enabled by the snapshot.
+        if denied.contains(name) {
+            return false;
+        }
         if allowed.contains(name) {
             return true;
         }
-        // Filterable + not explicitly enabled. Default-ON families are baseline
-        // capabilities: retain them so a stale/partial snapshot can never
-        // silently disable a tool (#3096). Default-OFF families stay opt-in and
-        // are stripped.
-        match family_for_rust_name(name) {
-            Some(fam) if fam.default_enabled => {
-                log::debug!(
-                    "[tool-filter] retaining default-ON '{}' (family '{}' absent from persisted allowlist; baseline capability)",
-                    name,
-                    fam.id
-                );
-                true
-            }
-            Some(_) => false,
-            // Defensive: filterable name with no resolvable family — retain.
-            None => true,
-        }
+        family_for_rust_name(name).is_some_and(|fam| fam.default_enabled)
     });
     let after = tools.len();
 

@@ -22,6 +22,7 @@ import { store } from '../../../store';
 import { setPreference } from '../../../store/notificationSlice';
 import {
   __handleCoreNotificationForTests,
+  __handleWorkspaceChangedForTests,
   __resetForTests,
   __setActiveWorkspaceForTests,
 } from '../service';
@@ -181,5 +182,26 @@ describe('core notification routing when the client is behind', () => {
     __setActiveWorkspaceForTests(WS_A, 4);
     notify({ id: 'mcp:unstamped', workspace: WS_B });
     expect(items()).toHaveLength(0);
+  });
+
+  it('retires the actions of a notification bound to a workspace the user left', () => {
+    __setActiveWorkspaceForTests(WS_A, 1);
+    __handleCoreNotificationForTests({
+      id: 'flow-gate-approval:req-1',
+      category: 'system',
+      title: 'Workflow needs approval',
+      body: 'shell',
+      timestamp_ms: 1,
+      workspace: WS_A,
+      workspace_revision: 1,
+      actions: [{ actionId: 'approve_once', label: 'Approve once' }],
+    });
+    notify({ id: 'unbound' });
+    expect(items().find(i => i.id === 'flow-gate-approval:req-1')?.actions).toHaveLength(1);
+
+    __handleWorkspaceChangedForTests({ workspace: WS_B, revision: 2 });
+
+    expect(items().find(i => i.id === 'flow-gate-approval:req-1')?.actions).toBeUndefined();
+    expect(items().find(i => i.id === 'unbound')).toBeDefined();
   });
 });

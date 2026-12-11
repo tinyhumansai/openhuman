@@ -52,6 +52,7 @@ describe('flow canvas status rings', () => {
       'flow-node-error',
       'flow-node-added',
       'flow-node-removed',
+      'flow-node-changed',
     ]) {
       const rule = new RegExp(`\\.${cls}\\s*\\{[^}]*outline\\s*:`);
       expect(rule.test(css), `${cls} must declare an outline-solid`).toBe(true);

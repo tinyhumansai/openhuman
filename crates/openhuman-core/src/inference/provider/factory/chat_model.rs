@@ -4,12 +4,12 @@
 #[cfg(any(test, feature = "e2e-test-support", feature = "rss-bench"))]
 use super::test_provider_override;
 use super::{
-    access_gates::{emit_inference_egress, enforce_local_only_inference},
+    access_gates::{emit_inference_egress, enforce_local_only_inference, turn_is_read_only},
     cloud_slug::resolve_cloud_slug_with_access,
     credentials::CredentialAccess,
     local_runtime::try_create_local_runtime_chat_model_from_string,
     provider_for_role,
-    routing::route_with_model,
+    routing::{is_subprocess_agent_kind, route_with_model},
     subprocess_providers::OpenHumanMcpEndpoint,
     BYOK_INCOMPLETE_SENTINEL, CLAUDE_AGENT_SDK_PREFIX, CLAUDE_AGENT_SDK_PROVIDER,
     PROVIDER_OPENHUMAN,
@@ -177,21 +177,14 @@ impl OpenHumanModelFactory<'_> {
             });
         }
         if let Some(route) = parsed_route.as_mut() {
-            if !pin.is_empty()
-                && matches!(
-                    route.kind(),
-                    RouteKind::ClaudeCode | RouteKind::ClaudeAgentSdk
-                )
-            {
+            if !pin.is_empty() && is_subprocess_agent_kind(&route.kind()) {
                 route.model = pin.to_owned();
             }
         }
-        if let Some(route) = parsed_route.as_ref().filter(|route| {
-            matches!(
-                route.kind(),
-                RouteKind::ClaudeCode | RouteKind::ClaudeAgentSdk
-            )
-        }) {
+        if let Some(route) = parsed_route
+            .as_ref()
+            .filter(|route| is_subprocess_agent_kind(&route.kind()))
+        {
             if route.temperature.is_some() && matches!(route.kind(), RouteKind::ClaudeCode) {
                 log::warn!(
                     "[providers][chat-factory] claude-code provider: per-model temperature override \
@@ -202,6 +195,13 @@ impl OpenHumanModelFactory<'_> {
             anyhow::ensure!(
                 !effective_model.is_empty(),
                 "subprocess model route for role '{role}' has an empty model"
+            );
+            anyhow::ensure!(
+                !turn_is_read_only(
+                    self.ctx.turn_origin_or_scoped().as_ref(),
+                    &self.config.agent.channel_permissions,
+                ),
+                "this provider cannot serve a read-only turn"
             );
             let route_kind = route.kind();
             let egress_name = match route_kind {

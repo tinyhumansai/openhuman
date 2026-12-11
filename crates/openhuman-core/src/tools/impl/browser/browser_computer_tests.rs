@@ -1,5 +1,22 @@
+use super::task_actions::task_inputs;
 use super::*;
+use tinycomputer_bus::agent::TaskId;
 use tinycomputer_bus::browser::{LocateBy, Locator, Target};
+
+fn web_chat() -> AgentTurnOrigin {
+    AgentTurnOrigin::WebChat {
+        thread_id: "thread-1".into(),
+        client_id: "client-1".into(),
+        request_id: None,
+    }
+}
+
+fn offline_client() -> Arc<BrowserClient> {
+    let mut config = crate::config::Config::default();
+    config.modules.enabled = false;
+    config.modules.allow_download = false;
+    Arc::new(BrowserClient::new(Arc::new(config)))
+}
 
 fn session_entry(client: Arc<BrowserClient>, id: SessionId, last_used: Instant) -> ThreadSession {
     let config_fingerprint = browser_session_fingerprint(&client);
@@ -217,7 +234,10 @@ async fn task_without_allowed_websites_is_refused_before_the_module() {
     if client.task_origins().is_empty() {
         let tool = BrowserTool::new(client, 3);
         let error = tool
-            .run(&json!({"action":"task","goal":"Read the news"}), None)
+            .run(
+                &json!({"action":"task","goal":"Read the news"}),
+                Some(&web_chat()),
+            )
             .await
             .unwrap_err();
         assert!(error.to_string().contains("allowed origin"), "{error}");
@@ -416,7 +436,7 @@ async fn task_rejects_a_malformed_flow_before_the_module() {
     let error = tool
         .run(
             &json!({"action":"task","goal":"Read the news","flow":{"steps":"not a list"}}),
-            None,
+            Some(&web_chat()),
         )
         .await
         .unwrap_err();
@@ -530,4 +550,21 @@ async fn a_session_that_typed_a_password_stays_unpictured_for_the_next_tool() {
         .password_typed
         .load(std::sync::atomic::Ordering::SeqCst));
     thread_sessions().lock().await.remove(&key);
+}
+
+#[tokio::test]
+async fn an_unknown_task_id_is_refused_before_the_module() {
+    let tool = BrowserTool::new(offline_client(), 3);
+    let id = format!("t-unknown-{}", uuid::Uuid::new_v4());
+    for args in [
+        json!({"action": "task_continue", "task_id": id}),
+        json!({"action": "task_continue", "task_id": id, "inputs": {"name": "Asha"}}),
+        json!({"action": "task_cancel", "task_id": id}),
+    ] {
+        let error = tool.run(&args, Some(&web_chat())).await.unwrap_err();
+        assert!(
+            error.to_string().contains("No browser task"),
+            "{args}: {error}"
+        );
+    }
 }

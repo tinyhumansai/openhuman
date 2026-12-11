@@ -15,11 +15,10 @@
  * turn cites twenty-plus pages and a flat wrap of that many badges buried the
  * answer under half a screen of chips. Opening the toggle shows the full row.
  *
- * The favicon comes from the source's real site, not its URL host: grounded
- * answers (Gemini) cite through `vertexaisearch.cloud.google.com` redirect
- * URLs titled with the target domain, so keying the icon on the URL drew the
- * same Google "G" on every badge. `sourceDomain` prefers a hostname-shaped
- * title for that reason.
+ * The favicon comes from the link's host. Grounded answers (Gemini) cite
+ * through `vertexaisearch.cloud.google.com` redirect URLs titled with the
+ * target domain, so for those redirects only a hostname-shaped title names
+ * the site.
  */
 import { ChevronRightIcon } from 'lucide-react';
 import { useId, useState } from 'react';
@@ -43,18 +42,24 @@ const SUMMARY_ICONS = 4;
 
 const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/i;
 
+const GROUNDING_REDIRECT_HOST = 'vertexaisearch.cloud.google.com';
+
 /**
- * The site a `url` source belongs to: a hostname-shaped title (a grounding
- * redirect's target domain) wins over the URL's own host.
+ * The site a `url` source belongs to: the link's host, or for a grounding
+ * redirect the hostname-shaped title naming its target.
  */
 export function sourceDomain(source: SourceUrlPart): string {
-  const title = source.title?.trim().replace(/^www\./i, '');
-  if (title && HOSTNAME.test(title)) return title.toLowerCase();
+  let host: string;
   try {
-    return new URL(source.url).hostname.replace(/^www\./, '');
+    host = new URL(source.url).hostname.toLowerCase();
   } catch {
     return source.url;
   }
+  if (host === GROUNDING_REDIRECT_HOST) {
+    const title = source.title?.trim().replace(/^www\./i, '');
+    if (title && HOSTNAME.test(title)) return title.toLowerCase();
+  }
+  return host.replace(/^www\./, '');
 }
 
 /** Distinct sites across the url sources, in first-seen order. */
@@ -70,7 +75,7 @@ function SourceBadge({ source }: { source: SourceItemPart }) {
   const { t } = useT();
   if (source.sourceType === 'url') {
     return (
-      <Source href={source.url} data-testid="agent-source-row">
+      <Source href={source.url} title={source.url} data-testid="agent-source-row">
         <SourceIcon url={`https://${sourceDomain(source)}`} />
         <SourceTitle>{source.title || source.url}</SourceTitle>
       </Source>

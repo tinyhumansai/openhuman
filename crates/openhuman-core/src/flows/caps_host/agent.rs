@@ -15,7 +15,8 @@ use serde_json::{json, Value};
 use super::*;
 use crate::config::Config;
 use crate::flows::agent_route::{
-    harness_model_default_override, route_custom_entry_lookup, route_for_agent_ref, AgentRoute,
+    check_agent_ref_owner, harness_model_default_override, route_custom_entry_lookup,
+    route_for_agent_ref, AgentRoute,
 };
 use crate::modules::tinyflows as module;
 
@@ -188,6 +189,14 @@ impl OpenHumanAgentRunner {
     ) -> Result<Value> {
         // Entry point of a flow agent node: the run's own context.
         let dispatch = self.ctx.clone();
+        if let Err(reason) = check_agent_ref_owner(&dispatch, agent_ref) {
+            tracing::warn!(
+                target: "flows",
+                agent_ref,
+                "[flows] agent_runner: refused an agent_ref outside the flow's own agent"
+            );
+            return Err(EngineError::Capability(reason));
+        }
         // The harness definition registry must be initialised before we can
         // build a named agent. Idempotent: a booted core already did this at
         // startup; a bare flow run (tests, standalone) has not. A failure here
@@ -300,3 +309,7 @@ impl OpenHumanAgentRunner {}
 #[cfg(test)]
 #[path = "agent_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_owner_tests.rs"]
+mod owner_tests;
