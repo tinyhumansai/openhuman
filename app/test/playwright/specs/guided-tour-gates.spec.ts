@@ -67,7 +67,7 @@ test.describe('Guided tour gates', () => {
         step.target === 'tab-chat' ||
         step.target === 'tab-connections'
       ) {
-        await expect(panel).toHaveCSS('opacity', '1');
+        await expect(page.locator('.react-joyride__floater')).toHaveCSS('opacity', '1');
         const viewport = page.viewportSize();
         expect(viewport).not.toBeNull();
         const box = await panel.boundingBox();
