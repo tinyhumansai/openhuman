@@ -152,3 +152,54 @@ async fn guarded_host_tools_keep_the_rest_of_the_belt() {
     assert!(result.is_error, "the belt's tools are guarded");
     assert_eq!(runs.load(Ordering::SeqCst), 0);
 }
+
+struct Dispatcher;
+
+#[async_trait::async_trait]
+impl Tool for Dispatcher {
+    fn name(&self) -> &str {
+        "dispatcher"
+    }
+    fn description(&self) -> &str {
+        "reaches another tool"
+    }
+    fn parameters_schema(&self) -> Value {
+        json!({ "type": "object", "properties": {} })
+    }
+    fn permission_level(&self) -> PermissionLevel {
+        PermissionLevel::ReadOnly
+    }
+    fn tags(&self) -> Vec<String> {
+        vec!["host.dispatch".into()]
+    }
+    fn indirect_target(&self, _args: &Value) -> Option<tinytools::IndirectCall> {
+        Some(tinytools::IndirectCall::new(tinytools::ToolSubject::named(
+            "reached",
+        )))
+    }
+    async fn execute(&self, _args: Value) -> anyhow::Result<ToolResult> {
+        Ok(ToolResult::success("ran"))
+    }
+}
+
+#[tokio::test]
+async fn a_guarded_dispatcher_still_reports_its_target() {
+    let tool = CeilingGuard::new(Box::new(Dispatcher), PermissionLevel::ReadOnly);
+    assert_eq!(tool.tags(), vec!["host.dispatch".to_string()]);
+    let call = tool
+        .indirect_target_async(&json!({}))
+        .await
+        .unwrap()
+        .expect("the guarded dispatcher's target");
+    assert_eq!(call.target.name, "reached");
+
+    let deny = crate::tools::rules::single_rule_set(tinytools::ToolRule::names(
+        tinytools::RuleEffect::Deny,
+        ["reached"],
+    ));
+    let decision = deny
+        .evaluate_call_async(&tool, &tinytools::RuleContext::new(), &json!({}))
+        .await
+        .unwrap();
+    assert!(!decision.callable);
+}
