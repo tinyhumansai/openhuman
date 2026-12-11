@@ -414,6 +414,12 @@ fn explicit_storage_keeps_pre_login_threads_out_of_the_account() {
 
     assert_eq!(thread_ids(&ctx, &active_workspace), vec!["account-thread"]);
     assert!(thread_ids(&ctx, &prelogin_workspace).is_empty());
+
+    deactivate_user_scope().unwrap();
+    let activation = activate_user_scope(&ctx, "new-user").unwrap();
+    complete(&ctx, &activation);
+
+    assert_eq!(thread_ids(&ctx, &active_workspace), vec!["account-thread"]);
 }
 
 #[test]
@@ -470,5 +476,42 @@ fn explicit_purge_drains_pre_login_deletions() {
 
     assert_eq!(remembered(&engine), 0);
     assert!(pending(&prelogin_workspace).is_empty());
+    crate::memory::engine::remove_test_engine(&prelogin_workspace);
+}
+
+#[test]
+fn an_owed_pre_login_deletion_stays_on_the_pre_login_store() {
+    use crate::memory::deletion::{pending, PendingDeletion};
+    use crate::threads::store::ensure_thread;
+
+    let tmp = tempfile::tempdir().unwrap();
+    let env = crate::config::test_env::EnvVarGuard::locked().with("HOME", tmp.path());
+    let root = crate::config::default_root_openhuman_dir().unwrap();
+    let _env = env.with("OPENHUMAN_WORKSPACE", &root);
+    let prelogin_workspace = crate::config::pre_login_user_dir(&root).join("workspace");
+    crate::storage::local::use_persistent_default_for_test(&prelogin_workspace);
+    let ctx = crate::core::runtime::DispatchCtx::unbound();
+    ensure_thread(&ctx, prelogin_workspace.clone(), test_thread("prelogin")).unwrap();
+    crate::memory::test_fixtures::RefusingEngine::out_of_credits().bind(&Config {
+        workspace_dir: prelogin_workspace.clone(),
+        ..Config::default()
+    });
+
+    let account = crate::storage::test_support::sqlite_backend().unwrap();
+    let installed = crate::storage::test_support::install_for_test(
+        &account.url,
+        std::sync::Arc::clone(&account.backend),
+    );
+    let activation = activate_user_scope(&ctx, "new-user").unwrap();
+    complete(&ctx, &activation);
+
+    assert!(pending(&prelogin_workspace).is_empty());
+    drop(installed);
+    assert_eq!(
+        pending(&prelogin_workspace),
+        vec![PendingDeletion::Thread {
+            thread_id: "prelogin".to_string(),
+        }]
+    );
     crate::memory::engine::remove_test_engine(&prelogin_workspace);
 }

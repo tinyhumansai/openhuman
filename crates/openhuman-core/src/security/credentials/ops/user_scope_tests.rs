@@ -1,5 +1,14 @@
 use super::*;
 
+fn activate(ctx: &DispatchCtx, user_id: &str) {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(activate_user_scope(ctx, user_id))
+        .unwrap();
+}
+
 #[test]
 fn explicit_scratch_workspace_cannot_activate_operator_user() {
     let _guard = crate::config::TEST_ENV_LOCK.blocking_lock();
@@ -54,12 +63,7 @@ fn first_user_activation_queues_prelogin_purge_in_the_removed_workspace() {
         vec!["prelogin-channel-thread"]
     );
 
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-        .block_on(activate_user_scope(&ctx, "new-user"))
-        .unwrap();
+    activate(&ctx, "new-user");
 
     assert!(list_threads(&ctx, prelogin_workspace.clone())
         .unwrap()
@@ -103,12 +107,7 @@ fn first_user_activation_clears_the_prelogin_store_and_keeps_the_installed_backe
     );
     ensure_thread(&ctx, active_workspace.clone(), thread("account-thread")).unwrap();
 
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap()
-        .block_on(activate_user_scope(&ctx, "new-user"))
-        .unwrap();
+    activate(&ctx, "new-user");
 
     assert_eq!(
         list_threads(&ctx, active_workspace)
