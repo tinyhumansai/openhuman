@@ -27,7 +27,18 @@ describe('startLoopbackOauthListener', () => {
 
     expect(handle).toBeNull();
     expect(mockInvoke).toHaveBeenCalledWith('start_loopback_oauth_listener', {
-      port: 53824,
+      port: null,
+      timeoutSecs: 300,
+    });
+  });
+
+  test('passes an explicit port through to the shell', async () => {
+    mockInvoke.mockResolvedValueOnce({ redirectUri: 'http://127.0.0.1:3000/auth', state: 's' });
+
+    await startLoopbackOauthListener({ port: 3000 });
+
+    expect(mockInvoke).toHaveBeenCalledWith('start_loopback_oauth_listener', {
+      port: 3000,
       timeoutSecs: 300,
     });
   });
@@ -65,6 +76,77 @@ describe('startLoopbackOauthListener', () => {
 
     await expect(callbackPromise).resolves.toBe(
       'http://127.0.0.1:53824/auth?token=jwt&state=state-1'
+    );
+  });
+
+  test('awaitCallback ignores a callback for another attempt state', async () => {
+    mockInvoke.mockResolvedValueOnce({
+      redirectUri: 'http://127.0.0.1:53824/auth',
+      state: 'state-2',
+    });
+    let registered: ((event: { payload: { url: string } }) => void) | null = null;
+    mockListen.mockImplementation((_event, handler) => {
+      registered = handler;
+      return Promise.resolve(() => {});
+    });
+
+    const handle = await startLoopbackOauthListener();
+    const callbackPromise = handle!.awaitCallback();
+    let settled = false;
+    void callbackPromise.then(
+      () => (settled = true),
+      () => (settled = true)
+    );
+    await Promise.resolve();
+    registered!({ payload: { url: 'http://127.0.0.1:53824/auth?token=old&state=state-1' } });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    registered!({ payload: { url: 'http://127.0.0.1:53824/auth?token=new&state=state-2' } });
+    await expect(callbackPromise).resolves.toBe(
+      'http://127.0.0.1:53824/auth?token=new&state=state-2'
+    );
+  });
+
+  test('accepts a callback whose query carries a literal question mark', async () => {
+    mockInvoke.mockResolvedValueOnce({
+      redirectUri: 'http://127.0.0.1:53824/auth',
+      state: 'state-2',
+    });
+    let registered: ((event: { payload: { url: string } }) => void) | null = null;
+    mockListen.mockImplementation((_event, handler) => {
+      registered = handler;
+      return Promise.resolve(() => {});
+    });
+
+    const handle = await startLoopbackOauthListener();
+    const callbackPromise = handle!.awaitCallback();
+    await Promise.resolve();
+    registered!({ payload: { url: 'http://127.0.0.1:53824/auth?code=a?b&state=state-2' } });
+
+    await expect(callbackPromise).resolves.toBe(
+      'http://127.0.0.1:53824/auth?code=a?b&state=state-2'
+    );
+  });
+
+  test('accepts a callback that carries a valueless state key before the real one', async () => {
+    mockInvoke.mockResolvedValueOnce({
+      redirectUri: 'http://127.0.0.1:53824/auth',
+      state: 'state-2',
+    });
+    let registered: ((event: { payload: { url: string } }) => void) | null = null;
+    mockListen.mockImplementation((_event, handler) => {
+      registered = handler;
+      return Promise.resolve(() => {});
+    });
+
+    const handle = await startLoopbackOauthListener();
+    const callbackPromise = handle!.awaitCallback();
+    await Promise.resolve();
+    registered!({ payload: { url: 'http://127.0.0.1:53824/auth?state&state=state-2&token=x' } });
+
+    await expect(callbackPromise).resolves.toBe(
+      'http://127.0.0.1:53824/auth?state&state=state-2&token=x'
     );
   });
 

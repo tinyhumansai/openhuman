@@ -186,11 +186,14 @@ fn token_classification_and_url_encoding_match_backend_contract() {
 async fn browser_login_exchanges_one_time_token_and_stores_verified_account() {
     let backend = Backend::start(false).await;
     let manager = backend.manager();
-    let flow = BrowserLogin::start(manager.clone(), LoginProvider::Github)
-        .await
-        .unwrap();
-    let port = flow.listener.local_addr().unwrap().port();
-    assert_eq!(flow.callback_port(), port);
+    let flow = BrowserLogin::start(
+        manager.clone(),
+        LoginProvider::Github,
+        CallbackListener::default(),
+    )
+    .await
+    .unwrap();
+    let port = flow.callback_port();
     assert_eq!(
         flow.login_url(),
         format!(
@@ -220,10 +223,14 @@ async fn browser_login_exchanges_one_time_token_and_stores_verified_account() {
 async fn jwt_callback_validates_without_exchange_and_restores_in_new_manager() {
     let backend = Backend::start(false).await;
     let manager = backend.manager();
-    let flow = BrowserLogin::start(manager.clone(), LoginProvider::Google)
-        .await
-        .unwrap();
-    let port = flow.listener.local_addr().unwrap().port();
+    let flow = BrowserLogin::start(
+        manager.clone(),
+        LoginProvider::Google,
+        CallbackListener::default(),
+    )
+    .await
+    .unwrap();
+    let port = flow.callback_port();
     let target = format!(
         "/auth?state={}&token={}",
         flow.state,
@@ -246,10 +253,14 @@ async fn rejected_callback_and_rejected_backend_never_store_credentials() {
     let backend = Backend::start(true).await;
     let manager = backend.manager();
     for token in [Some(jwt()), None] {
-        let flow = BrowserLogin::start(manager.clone(), LoginProvider::Google)
-            .await
-            .unwrap();
-        let port = flow.listener.local_addr().unwrap().port();
+        let flow = BrowserLogin::start(
+            manager.clone(),
+            LoginProvider::Google,
+            CallbackListener::default(),
+        )
+        .await
+        .unwrap();
+        let port = flow.callback_port();
         let target = match token {
             Some(token) => format!("/auth?state={}&token={token}", flow.state),
             None => format!(
@@ -286,23 +297,89 @@ async fn rejected_persisted_session_is_cleared_on_restore() {
 async fn cancellation_and_timeout_close_listener_without_storing() {
     let backend = Backend::start(false).await;
     let manager = backend.manager();
-    let flow = BrowserLogin::start(manager.clone(), LoginProvider::Google)
-        .await
-        .unwrap();
-    let port = flow.listener.local_addr().unwrap().port();
+    let flow = BrowserLogin::start(
+        manager.clone(),
+        LoginProvider::Google,
+        CallbackListener::default(),
+    )
+    .await
+    .unwrap();
+    let port = flow.callback_port();
     let cancel = flow.cancellation();
     let wait = tokio::spawn(flow.wait(Duration::from_secs(30)));
     cancel.cancel();
     assert_eq!(wait.await.unwrap().unwrap_err(), "Login cancelled.");
     assert!(TcpStream::connect(("127.0.0.1", port)).await.is_err());
-    let flow = BrowserLogin::start(manager.clone(), LoginProvider::Google)
-        .await
-        .unwrap();
+    let flow = BrowserLogin::start(
+        manager.clone(),
+        LoginProvider::Google,
+        CallbackListener::default(),
+    )
+    .await
+    .unwrap();
     assert_eq!(
         flow.wait(Duration::ZERO).await.unwrap_err(),
         "Timed out waiting for browser login."
     );
     assert!(manager.link().token.lock().unwrap().is_none());
+}
+
+#[tokio::test]
+async fn second_attempt_reuses_the_callback_port() {
+    let backend = Backend::start(false).await;
+    let manager = backend.manager();
+    let listener = CallbackListener::default();
+    let first = BrowserLogin::start(manager.clone(), LoginProvider::Google, listener.clone())
+        .await
+        .unwrap();
+    let port = first.callback_port();
+    let stale = format!("/auth?state={}&token={}", first.state, "a".repeat(64));
+    first.cancellation().cancel();
+    assert_eq!(
+        first.wait(Duration::from_secs(5)).await.unwrap_err(),
+        "Login cancelled."
+    );
+    assert!(TcpStream::connect(("127.0.0.1", port)).await.is_ok());
+
+    let second = BrowserLogin::start(manager.clone(), LoginProvider::Google, listener)
+        .await
+        .unwrap();
+    assert_eq!(second.callback_port(), port);
+    let target = format!("/auth?state={}&token={}", second.state, "a".repeat(64));
+    let wait = tokio::spawn(second.wait(Duration::from_secs(5)));
+    assert!(callback(port, &stale).await.starts_with("HTTP/1.1 400"));
+    assert!(callback(port, &target).await.starts_with("HTTP/1.1 200"));
+    assert!(wait.await.unwrap().unwrap().core.is_authenticated);
+    assert_eq!(backend.exchanges.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn callback_from_another_users_process_is_ignored() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let target = "/auth?state=expected&token=test-token";
+
+    let refused = tokio::spawn(async move {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        let _ = stream.write_all(request(port, target).as_bytes()).await;
+        let mut response = String::new();
+        let _ = stream.read_to_string(&mut response).await;
+        response
+    });
+    let waited = tokio::time::timeout(
+        Duration::from_millis(500),
+        accept_callback(&listener, "expected", |_, _| false),
+    )
+    .await;
+    assert!(waited.is_err());
+    assert_eq!(refused.await.unwrap(), "");
+
+    let allowed = tokio::spawn(callback(port, target));
+    let token = accept_callback(&listener, "expected", |_, _| true)
+        .await
+        .unwrap();
+    assert_eq!(token.as_str(), "test-token");
+    assert!(allowed.await.unwrap().starts_with("HTTP/1.1 200"));
 }
 
 #[tokio::test]
@@ -312,9 +389,13 @@ async fn browser_callback_cannot_send_credentials_to_a_changed_backend() {
     let manager = issuer.manager();
     for token in [jwt(), "a".repeat(64)] {
         *manager.link().base.lock().unwrap() = issuer.base.clone();
-        let flow = BrowserLogin::start(manager.clone(), LoginProvider::Google)
-            .await
-            .unwrap();
+        let flow = BrowserLogin::start(
+            manager.clone(),
+            LoginProvider::Google,
+            CallbackListener::default(),
+        )
+        .await
+        .unwrap();
         let target = format!(
             "/auth?state={}&token={}",
             flow.state,
@@ -353,4 +434,33 @@ async fn persisted_restore_preserves_safe_actionable_backend_mismatch() {
     assert!(error.contains("Restore that backend or start sign-in again"));
     assert!(!error.contains(&jwt()));
     assert_eq!(changed.profiles.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_login_cancelled_while_starting_never_waits_on_the_callback_listener() {
+    let backend = Backend::start(false).await;
+    let manager = backend.manager();
+    let listener = CallbackListener::default();
+    let cancellation = LoginCancellation::new();
+    cancellation.cancel();
+    let first = BrowserLogin::start_with(
+        manager.clone(),
+        LoginProvider::Google,
+        listener.clone(),
+        cancellation,
+    )
+    .await
+    .unwrap();
+    let port = first.callback_port();
+    let wait = tokio::spawn(first.wait(Duration::from_secs(5)));
+
+    let second = BrowserLogin::start(manager.clone(), LoginProvider::Google, listener)
+        .await
+        .unwrap();
+    let target = format!("/auth?state={}&token={}", second.state, "a".repeat(64));
+    let second_wait = tokio::spawn(second.wait(Duration::from_secs(5)));
+    assert!(callback(port, &target).await.starts_with("HTTP/1.1 200"));
+
+    assert_eq!(wait.await.unwrap().unwrap_err(), "Login cancelled.");
+    assert!(second_wait.await.unwrap().unwrap().core.is_authenticated);
 }

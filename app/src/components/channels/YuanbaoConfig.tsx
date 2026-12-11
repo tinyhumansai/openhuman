@@ -56,10 +56,18 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
   }, []);
 
   const spec = definition.auth_modes[0];
-  const keepSavedAccess =
-    !accessEdited &&
-    !!spec &&
-    channelConnections.connections.yuanbao?.[spec.mode]?.status === 'connected';
+  const savedStatus = spec
+    ? channelConnections.connections.yuanbao?.[spec.mode]?.status
+    : undefined;
+  // Once connected, the core holds an access setting until a disconnect
+  // succeeds; a failed reconnect (status `error`) does not remove it.
+  const [hadSavedAccess, setHadSavedAccess] = useState(savedStatus === 'connected');
+  const [seenStatus, setSeenStatus] = useState(savedStatus);
+  if (savedStatus !== seenStatus) {
+    setSeenStatus(savedStatus);
+    if (savedStatus === 'connected') setHadSavedAccess(true);
+  }
+  const keepSavedAccess = !accessEdited && hadSavedAccess;
 
   const accessFields: FieldRequirement[] = [
     {
@@ -237,6 +245,8 @@ const YuanbaoConfig = ({ definition }: YuanbaoConfigProps) => {
         log('disconnecting yuanbao');
         await channelConnectionsApi.disconnectChannel('yuanbao', spec.mode);
         dispatch(disconnectChannelConnection({ channel: 'yuanbao', authMode: spec.mode }));
+        setHadSavedAccess(false);
+        setAccessEdited(false);
       } catch (e) {
         const msg = e instanceof Error ? e.message : String(e);
         dispatch(

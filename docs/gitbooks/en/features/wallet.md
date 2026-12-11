@@ -127,6 +127,8 @@ The caps of one asset are counted separately from the other's. `OPENHUMAN_WALLET
 
 Every execute is written to a ledger before it is signed and updated afterwards. A failed execute is marked *in doubt*: it still counts against the caps and is never retried, so check its status before preparing a new transfer. Scheduled (cron) agent turns are read-only and cannot pay. x402 payments from automation are limited by the x402 budget instead.
 
+Agent swaps, bridges and dapp calls from the `web3` module are not covered by this policy. Each one asks you in the desktop chat, whatever the autonomy setting, and shows the amount, tokens and recipient, marking a recipient that is not your own wallet. Only the desktop chat can run them: background jobs, scheduled actions, workflows, messaging channels, the CLI and direct chats are refused. They are written to the same ledger with kind `web3` but never count against the caps.
+
 ### Secondary accounts and program transactions
 
 Besides the one account per chain, the same recovery phrase gives a second Solana account at `m/44'/501'/1'/0'` (index 1, labelled `giveaway`). New and imported wallets derive it at setup; a wallet set up earlier derives it the first time `wallet.account` asks for it. It is listed under `additionalAccounts` in `wallet.status`, never moves funds through transfers, and is not covered by `[wallet_policy.assets]`.
