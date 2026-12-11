@@ -66,11 +66,16 @@ function makeLinuxdeployAppDir() {
       "#! /usr/bin/env bash",
       "set -e",
       'this_dir="$(readlink -f "$(dirname "$0")")"',
+      'source "$this_dir"/apprun-hooks/"openhuman-preflight.sh"',
       'source "$this_dir"/apprun-hooks/"openhuman-system-webkit.sh"',
       'source "$this_dir"/apprun-hooks/linuxdeploy-plugin-gtk.sh',
       'exec "$this_dir"/AppRun.wrapped "$@"',
       "",
     ].join("\n"),
+  );
+  script(
+    join(app, "apprun-hooks/openhuman-preflight.sh"),
+    "#!/bin/sh\nopenhuman_sandbox_blocked() { return 1; }\nif openhuman_sandbox_blocked; then\n  exit 1\nfi\n",
   );
   script(
     join(app, "apprun-hooks/openhuman-system-webkit.sh"),
@@ -218,6 +223,43 @@ const MUTATIONS = [
   [
     "an apprun hook is not sourced by AppRun",
     (a) => script(join(a, "apprun-hooks/orphan.sh"), "#!/bin/sh\n"),
+  ],
+  [
+    "the pre-flight hook is missing",
+    (a) => fs.rmSync(join(a, "apprun-hooks/openhuman-preflight.sh")),
+  ],
+  [
+    "the pre-flight hook is not sourced first",
+    (a) => {
+      const p = join(a, "AppRun");
+      fs.writeFileSync(
+        p,
+        fs.readFileSync(p, "utf8").replace(
+          'source "$this_dir"/apprun-hooks/"openhuman-preflight.sh"\n',
+          "",
+        ),
+      );
+      fs.appendFileSync(
+        p,
+        'source "$this_dir"/apprun-hooks/"openhuman-preflight.sh"\n',
+      );
+    },
+  ],
+  [
+    "the pre-flight hook never runs its sandbox probe",
+    (a) =>
+      script(
+        join(a, "apprun-hooks/openhuman-preflight.sh"),
+        "#!/bin/sh\nopenhuman_sandbox_blocked() { return 1; }\n",
+      ),
+  ],
+  [
+    "the pre-flight hook has no sandbox probe",
+    (a) =>
+      script(
+        join(a, "apprun-hooks/openhuman-preflight.sh"),
+        "#!/bin/sh\n# truncated copy\n",
+      ),
   ],
   [
     "the system WebKit hook has no versioned bundled library stamp",

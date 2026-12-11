@@ -29,6 +29,8 @@ On Debian and Ubuntu the install script picks the `.deb`. Elsewhere it picks the
 
 If that happens on Debian or Ubuntu, use the `.deb`. On Fedora, openSUSE and other distributions, include the distro version, kernel version, GPU and driver stack, and the exact AppImage filename when you report the problem. That helps maintainers tell host restrictions from a bad AppImage runtime.
 
+The AppImage now checks that WebKitGTK's sandbox can start before OpenHuman runs: on a host that denies it, launch stops with a single `[openhuman] Cannot start:` message that names the cause and points here, instead of the raw errors above. It also names the `.deb` as the alternative on Debian and Ubuntu. WebKitGTK does not use bubblewrap inside Flatpak or Snap, or in a container where bubblewrap cannot run, and the check stays out of the way there. Set `OPENHUMAN_APPIMAGE_PREFLIGHT=off` to skip the check.
+
 The AppImage uses your system's graphics drivers. If your system has `webkit2gtk-4.1` installed and it is at least as new as the bundled copy, the AppImage also uses the system WebKitGTK, so the WebKit build matches your drivers. It prints `using host WebKitGTK from ...` when it does this. To force the bundled copy, launch it with `OPENHUMAN_APPIMAGE_WEBKIT=bundled`.
 
 ## Why native matters
