@@ -467,16 +467,24 @@ fn a_plain_cron_turn_is_refused_by_the_spend_policy() {
 }
 
 #[test]
-fn program_records_never_count_against_the_primary_accounts_caps() {
+fn program_and_web3_records_never_count_against_the_primary_accounts_caps() {
     // A program execute of the same mint and amount, from either account,
     // leaves the index-0 transfer caps exactly as they were.
     let mut program = spent(100_000_000, RECIPIENT, NOW - 1_000, LedgerStatus::Broadcast);
     program.kind = LedgerKind::Program;
     let mut secondary = program.clone();
     secondary.account_index = 1;
+    let mut web3 = program.clone();
+    web3.kind = LedgerKind::Web3;
     let q = quote("q", "USDC", 50_000_000, RECIPIENT);
     assert_eq!(
-        evaluate(&policy(), &automation(), &q, &[program, secondary], NOW),
+        evaluate(
+            &policy(),
+            &automation(),
+            &q,
+            &[program, secondary, web3],
+            NOW
+        ),
         Ok(true)
     );
     // The same record as a transfer is counted, as before.
@@ -498,5 +506,67 @@ fn an_account_section_does_not_change_the_primary_asset_policy() {
     assert_eq!(
         evaluate(&with_section, &automation(), &q, &[], NOW),
         evaluate(&policy(), &automation(), &q, &[], NOW)
+    );
+}
+
+fn evm_usdc_policy() -> WalletPolicyConfig {
+    WalletPolicyConfig {
+        assets: vec![WalletAssetCap {
+            chain: "evm".into(),
+            ..usdc_cap()
+        }],
+        ..policy()
+    }
+}
+
+fn evm_quote(quote_id: &str, amount: u64, to: &str) -> PreparedTransaction {
+    PreparedTransaction {
+        chain: WalletChain::Evm,
+        ..quote(quote_id, "USDC", amount, to)
+    }
+}
+
+#[test]
+fn an_evm_recipient_spelled_differently_counts_against_the_same_weekly_cap() {
+    let mut earlier = spent(
+        30_000_000,
+        "0xAbCdEf0000000000000000000000000000001234",
+        NOW - DAY_MS,
+        LedgerStatus::Broadcast,
+    );
+    earlier.chain = "evm".into();
+    let records = [earlier];
+    for respelled in [
+        "0xabcdef0000000000000000000000000000001234",
+        "0XABCDEF0000000000000000000000000000001234",
+        "abcdef0000000000000000000000000000001234",
+    ] {
+        let q = evm_quote("q", 30_000_000, respelled);
+        assert_eq!(
+            kind(evaluate(
+                &evm_usdc_policy(),
+                &automation(),
+                &q,
+                &records,
+                NOW
+            )),
+            RefusalKind::RecipientWeekly,
+            "{respelled}"
+        );
+    }
+}
+
+#[test]
+fn solana_recipients_that_differ_only_in_case_are_different_recipients() {
+    let records = [spent(
+        30_000_000,
+        "RecipientAbc",
+        NOW - DAY_MS,
+        LedgerStatus::Broadcast,
+    )];
+    let q = quote("q", "USDC", 30_000_000, "recipientabc");
+    assert_eq!(
+        evaluate(&policy(), &automation(), &q, &records, NOW),
+        Ok(true)
     );
 }

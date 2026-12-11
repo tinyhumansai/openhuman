@@ -25,6 +25,8 @@
 //!   no storage layout of its own, but falls back to workspace files when a
 //!   host installs no provider; this is not a guarantee that the core is
 //!   persistence-free.
+//! - [`loopback_peer`]: the same-user check for an accepted loopback TCP
+//!   connection that the desktop and TUI sign-in listeners share.
 //! - [`host`]: the shared host boot, one entry per host shape
 //!   ([`host::cli`], [`host::desktop`], [`host::tui`]).
 //! - [`tinyhumans`] and [`embed`]: curated lists of the TinyHumans-layer and
@@ -73,6 +75,7 @@ pub mod host;
 pub mod http_host;
 #[cfg(feature = "os-keyring")]
 pub mod keyring;
+pub mod loopback_peer;
 mod origin;
 #[cfg(feature = "server")]
 pub mod server;

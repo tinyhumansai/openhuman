@@ -1,3 +1,4 @@
+use crate::config::schema::storage::redact_url;
 use crate::config::{
     runtime_proxy_config, set_runtime_proxy_config, Config, ProxyConfig, ProxyScope,
 };
@@ -100,10 +101,11 @@ impl ProxyConfigTool {
     }
 
     fn env_snapshot() -> Value {
+        let url = |name| std::env::var(name).ok().map(|url| redact_url(&url));
         json!({
-            "HTTP_PROXY": std::env::var("HTTP_PROXY").ok(),
-            "HTTPS_PROXY": std::env::var("HTTPS_PROXY").ok(),
-            "ALL_PROXY": std::env::var("ALL_PROXY").ok(),
+            "HTTP_PROXY": url("HTTP_PROXY"),
+            "HTTPS_PROXY": url("HTTPS_PROXY"),
+            "ALL_PROXY": url("ALL_PROXY"),
             "NO_PROXY": std::env::var("NO_PROXY").ok(),
         })
     }
@@ -112,9 +114,9 @@ impl ProxyConfigTool {
         json!({
             "enabled": proxy.enabled,
             "scope": proxy.scope,
-            "http_proxy": proxy.http_proxy,
-            "https_proxy": proxy.https_proxy,
-            "all_proxy": proxy.all_proxy,
+            "http_proxy": proxy.http_proxy.as_deref().map(redact_url),
+            "https_proxy": proxy.https_proxy.as_deref().map(redact_url),
+            "all_proxy": proxy.all_proxy.as_deref().map(redact_url),
             "no_proxy": proxy.normalized_no_proxy(),
             "services": proxy.normalized_services(),
         })

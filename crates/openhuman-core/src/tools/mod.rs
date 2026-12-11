@@ -18,4 +18,4 @@ pub(crate) mod user_filter;
 pub(crate) mod implementations;
 
 pub use implementations::*;
-pub(crate) use user_filter::filter_tools_by_user_preference;
+pub(crate) use user_filter::{filter_tools_by_user_preference, ToolSelection};

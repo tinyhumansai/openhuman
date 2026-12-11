@@ -18,7 +18,7 @@ fn remote_pages_are_cancelled_and_handed_to_the_os_browser() {
         "https://tauri.localhost/",
     ] {
         assert_eq!(
-            navigation_handoff("main", &url(href), "http", None),
+            navigation_handoff("main", &url(href), Some("http"), None),
             Some(url(href)),
             "{href} must not load in the main webview"
         );
@@ -35,7 +35,7 @@ fn app_origins_stay_in_the_main_webview() {
         "blob:tauri://localhost/5e1c",
     ] {
         assert_eq!(
-            navigation_handoff("main", &url(href), "http", None),
+            navigation_handoff("main", &url(href), Some("http"), None),
             None,
             "{href}"
         );
@@ -48,14 +48,18 @@ fn windows_app_origin_follows_the_configured_scheme() {
         navigation_handoff(
             "main",
             &url("https://tauri.localhost/#/chat"),
-            "https",
+            Some("https"),
             None
         ),
         None
     );
-    assert!(
-        navigation_handoff("main", &url("http://tauri.localhost/#/chat"), "https", None).is_some()
-    );
+    assert!(navigation_handoff(
+        "main",
+        &url("http://tauri.localhost/#/chat"),
+        Some("https"),
+        None
+    )
+    .is_some());
 }
 
 #[test]
@@ -65,20 +69,24 @@ fn dev_server_is_an_app_origin_only_when_it_is_the_dev_url() {
         navigation_handoff(
             "main",
             &url("http://localhost:1420/#/chat"),
-            "http",
+            Some("http"),
             Some(&dev)
         ),
         None
     );
-    assert!(
-        navigation_handoff("main", &url("http://localhost:1420/#/chat"), "http", None).is_some()
-    );
+    assert!(navigation_handoff(
+        "main",
+        &url("http://localhost:1420/#/chat"),
+        Some("http"),
+        None
+    )
+    .is_some());
 }
 
 #[test]
 fn non_main_webviews_are_left_to_their_own_handlers() {
     assert_eq!(
-        navigation_handoff("mascot", &url("https://github.com/"), "http", None),
+        navigation_handoff("mascot", &url("https://github.com/"), Some("http"), None),
         None
     );
 }
@@ -89,18 +97,42 @@ fn widget_sandbox_origin_stays_in_the_main_webview() {
         navigation_handoff(
             "main",
             &url("http://ohwidget.localhost/proxy"),
-            "http",
+            Some("http"),
             None
         ),
         None
     );
     assert_eq!(
-        navigation_handoff("main", &url("ohwidget://localhost/proxy"), "http", None),
+        navigation_handoff(
+            "main",
+            &url("ohwidget://localhost/proxy"),
+            Some("http"),
+            None
+        ),
         None
     );
     let other_port = url("http://ohwidget.localhost:8080/proxy");
     assert_eq!(
-        navigation_handoff("main", &other_port, "http", None),
+        navigation_handoff("main", &other_port, Some("http"), None),
         Some(other_port)
+    );
+}
+
+#[test]
+fn windows_origins_are_remote_pages_where_no_windows_scheme_applies() {
+    for href in [
+        "http://tauri.localhost/#/chat",
+        "https://tauri.localhost/#/chat",
+        "http://ohwidget.localhost/proxy",
+    ] {
+        assert_eq!(
+            navigation_handoff("main", &url(href), None, None),
+            Some(url(href)),
+            "{href} must not load in the main webview"
+        );
+    }
+    assert_eq!(
+        navigation_handoff("main", &url("tauri://localhost/#/chat"), None, None),
+        None
     );
 }

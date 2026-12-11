@@ -78,3 +78,78 @@ pub(crate) fn seed_plain_profile_configs(home: &std::path::Path, users: &[&str])
         std::fs::write(&config.config_path, text).expect("seed only the profile bootstrap file");
     }
 }
+
+/// Rewrite `user`'s seeded profile config (see [`seed_plain_profile_configs`])
+/// with Local-only privacy and the autonomy policy on, so a test can tell that
+/// profile's security policy apart from the pre-login one.
+pub(crate) fn restrict_profile_config(home: &std::path::Path, user: &str) {
+    let root = home.join(".openhuman");
+    let directory = crate::config::user_openhuman_dir(&root, user);
+    let layout = crate::config::schema::ProfileLayout::resolve_at(directory.clone());
+    let mut config = plaintext_fixture_config(&directory);
+    config.config_path = layout.config_path;
+    config.workspace_dir = layout.workspace_dir;
+    config.action_dir = layout.files_dir;
+    config.privacy.mode = crate::config::PrivacyMode::LocalOnly;
+    config.autonomy.enabled = true;
+    let text = toml::to_string_pretty(&config).expect("restricted profile config");
+    std::fs::write(&config.config_path, text).expect("write the restricted profile config");
+}
+
+/// Puts the process policy that was in force when it was made back on drop
+/// (Standard, autonomy off when there was none), so a test that signs in to a
+/// restricted profile never leaves Local-only installed for tests sharing the
+/// process (`cargo test` shares one; nextest runs one test per process).
+pub(crate) struct ProcessPolicyReset(Option<std::sync::Arc<crate::security::SecurityPolicy>>);
+
+impl ProcessPolicyReset {
+    pub(crate) fn new() -> Self {
+        Self(crate::security::live_policy::current())
+    }
+}
+
+impl Drop for ProcessPolicyReset {
+    fn drop(&mut self) {
+        let policy = self.0.take().unwrap_or_else(|| {
+            std::sync::Arc::new(crate::security::SecurityPolicy::from_config(
+                &crate::config::AutonomyConfig::default(),
+                std::path::Path::new(""),
+                std::path::Path::new(""),
+            ))
+        });
+        let workspace = policy.workspace_dir.clone();
+        let action = policy.action_dir.clone();
+        crate::security::live_policy::install(policy, workspace, action);
+    }
+}
+
+/// Install the process policy from `config` exactly as the core does at boot.
+pub(crate) fn install_policy_as_at_boot(config: &crate::config::Config) {
+    crate::security::live_policy::install(
+        std::sync::Arc::new(
+            crate::security::SecurityPolicy::from_config(
+                &config.autonomy,
+                &config.workspace_dir,
+                &config.action_dir,
+            )
+            .with_privacy_mode(config.privacy.mode),
+        ),
+        config.workspace_dir.clone(),
+        config.action_dir.clone(),
+    );
+}
+
+/// The process policy carries `config`'s Privacy Mode, autonomy switch and
+/// workspace.
+pub(crate) fn assert_process_policy_is(config: &crate::config::Config, what: &str) {
+    let policy = crate::security::live_policy::current().expect("a process policy is installed");
+    assert_eq!(
+        policy.privacy_mode, config.privacy.mode,
+        "{what}: privacy mode"
+    );
+    assert_eq!(policy.enabled, config.autonomy.enabled, "{what}: autonomy");
+    assert_eq!(
+        policy.workspace_dir, config.workspace_dir,
+        "{what}: workspace"
+    );
+}

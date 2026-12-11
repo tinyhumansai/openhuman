@@ -295,3 +295,70 @@ async fn a_job_for_a_registry_agent_never_asks_the_host_to_open_it() {
     );
     assert!(built.expect("the orchestrator builds").context.is_none());
 }
+
+/// The dispatch context an embedded agent's scheduler runs its jobs under.
+fn scheduled_under(config: &Config, agent_id: &str) -> crate::core::runtime::DispatchCtx {
+    let parent = CoreContext::for_test(DomainSet::full(), Some(config.workspace_dir.clone()));
+    crate::core::runtime::DispatchCtx::new(crate::core::runtime::agent_scope::test_agent_context(
+        &parent, agent_id,
+    ))
+}
+
+#[tokio::test]
+async fn a_job_naming_no_agent_runs_as_the_agent_whose_scheduler_runs_it() {
+    let _slot = crate::agent::host_agents::tests::lock();
+    let tmp = TempDir::new().unwrap();
+    let config = config(&tmp).await;
+    let installed: Arc<dyn HostAgentResolver> = Arc::new(Host {
+        config: config.clone(),
+        belt_builds: Arc::new(AtomicUsize::new(0)),
+    });
+    host_agents::install(Arc::clone(&installed));
+    let mut job = agent_job("cron-host-agent");
+    job.agent_id = None;
+
+    let built =
+        build_agent_for_cron_job(&scheduled_under(&config, "cron-host-agent"), &config, &job).await;
+    host_agents::clear_if(&installed);
+    let built = built.expect("the job builds as its scheduling agent");
+
+    assert!(
+        built.context.is_some(),
+        "the turn runs in the scheduling agent's context"
+    );
+    assert!(built
+        .agent
+        .visible_tool_specs_arc()
+        .iter()
+        .any(|spec| spec.name == "cron_host_marker"));
+}
+
+#[tokio::test]
+async fn a_job_naming_another_agent_does_not_run_under_this_agents_scheduler() {
+    let _slot = crate::agent::host_agents::tests::lock();
+    let tmp = TempDir::new().unwrap();
+    let config = config(&tmp).await;
+    crate::agent::session_host::test_support::install_model_fixture();
+    let installed: Arc<dyn HostAgentResolver> = Arc::new(Host {
+        config: config.clone(),
+        belt_builds: Arc::new(AtomicUsize::new(0)),
+    });
+    host_agents::install(Arc::clone(&installed));
+
+    let built = build_agent_for_cron_job(
+        &scheduled_under(&config, "cron-host-agent"),
+        &config,
+        &agent_job("orchestrator"),
+    )
+    .await;
+    host_agents::clear_if(&installed);
+
+    let error = match built {
+        Ok(_) => panic!("a job for another agent must not build under this agent's scheduler"),
+        Err(error) => format!("{error:#}"),
+    };
+    assert!(
+        error.contains("scheduled under agent `cron-host-agent`"),
+        "{error}"
+    );
+}

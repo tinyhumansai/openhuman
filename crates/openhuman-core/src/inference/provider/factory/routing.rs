@@ -96,6 +96,20 @@ impl RouteSource for ConfigRouteSource<'_> {
     }
 }
 
+/// Whether `kind` is served by a subprocess that runs its own tools.
+pub(super) fn is_subprocess_agent_kind(kind: &tinyinference_providers::route::RouteKind) -> bool {
+    use tinyinference_providers::route::RouteKind;
+    matches!(kind, RouteKind::ClaudeCode | RouteKind::ClaudeAgentSdk)
+}
+
+/// Whether `provider` names a route served by a subprocess that runs its own tools.
+pub(crate) fn is_subprocess_agent_route(provider: &str) -> bool {
+    let provider = provider.trim();
+    provider.eq_ignore_ascii_case(CLAUDE_AGENT_SDK_PROVIDER)
+        || tinyinference_providers::route::ProviderRoute::parse(provider)
+            .is_some_and(|route| is_subprocess_agent_kind(&route.kind()))
+}
+
 /// Explicit route configured for a workload role, before fallback resolution.
 pub(super) fn configured_route_for_role<'a>(role: &str, config: &'a Config) -> Option<&'a str> {
     match role {

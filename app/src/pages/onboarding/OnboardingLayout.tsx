@@ -65,24 +65,20 @@ const OnboardingLayout = () => {
     });
 
     try {
-      // Preserve a tool preference the user already customized (e.g. via
-      // Settings → Tools or an earlier onboarding run) rather than resetting
-      // to catalog defaults on every completion. Re-applying defaults here
-      // could silently narrow an existing selection. Only seed defaults when
-      // no preference has been persisted yet. The Rust-side filter
-      // (`filter_tools_by_user_preference`) is the authoritative guard against
-      // stale snapshots stripping newer tools (issue #3096); this is
-      // defense-in-depth on the write path.
-      const existingEnabledTools = snapshot.localState.onboardingTasks?.enabledTools;
-      const enabledTools =
-        existingEnabledTools && existingEnabledTools.length > 0
-          ? existingEnabledTools
-          : getEnabledRustToolNames(getDefaultEnabledTools());
+      // Keep a tool selection the user already saved; seed defaults otherwise.
+      const existing = snapshot.localState.onboardingTasks;
+      const configured =
+        (existing?.enabledTools?.length ?? 0) > 0 || (existing?.disabledTools?.length ?? 0) > 0;
+      const enabledTools = configured
+        ? (existing?.enabledTools ?? [])
+        : getEnabledRustToolNames(getDefaultEnabledTools());
+      const disabledTools = configured ? (existing?.disabledTools ?? []) : [];
 
       await setOnboardingTasks({
         accessibilityPermissionGranted:
           snapshot.localState.onboardingTasks?.accessibilityPermissionGranted ?? false,
         enabledTools,
+        disabledTools,
         connectedSources: draft.connectedSources,
         updatedAtMs: Date.now(),
       });

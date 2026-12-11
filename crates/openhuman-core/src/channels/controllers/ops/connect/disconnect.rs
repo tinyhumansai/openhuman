@@ -107,6 +107,20 @@ pub async fn disconnect_channel(
         }
     }
 
+    let listeners_restarted =
+        crate::channels::session::restart_channel_service_acknowledged().await;
+    if listeners_restarted {
+        tracing::info!(
+            target: "openhuman::channels",
+            "[{channel_id}] disconnect_channel: restarted channel listeners"
+        );
+    } else {
+        tracing::warn!(
+            target: "openhuman::channels",
+            "[{channel_id}] disconnect_channel: channel listeners did not restart"
+        );
+    }
+
     let memory_chunks_deleted = if clear_memory {
         clear_channel_memory(config, channel_id)
             .await
@@ -122,7 +136,7 @@ pub async fn disconnect_channel(
             "channel": channel_id,
             "auth_mode": auth_mode,
             "disconnected": true,
-            "restart_required": true,
+            "restart_required": !listeners_restarted,
             "memory_chunks_deleted": memory_chunks_deleted,
         }),
         format!("removed credentials for {}", provider_key),

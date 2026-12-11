@@ -444,7 +444,7 @@ fn encrypted_store_beside_host_keyring(
     workspace: &std::path::Path,
 ) -> tinysecurity_bus::KeyringBackend2 {
     tinysecurity_bus::KeyringBackend2::EncryptedFile {
-        directory: workspace
+        directory: crate::config::ops::canonical_prefix(workspace)
             .join("keyring")
             .join("tinysecurity")
             .display()
@@ -465,6 +465,44 @@ fn file_keyring_selections_use_an_encrypted_store_beside_the_host_keyring() {
             "{selection:?}"
         );
     }
+}
+
+/// The module opens each folder of its store path without following
+/// symlinks, so it must be given the workspace's real path.
+#[cfg(unix)]
+#[test]
+fn file_keyring_directory_resolves_a_symlinked_workspace_to_its_real_path() {
+    let root = tempfile::tempdir().unwrap();
+    let real = root.path().canonicalize().unwrap().join("real");
+    std::fs::create_dir(&real).unwrap();
+    let linked = root.path().join("linked");
+    std::os::unix::fs::symlink(&real, &linked).unwrap();
+
+    assert_eq!(
+        module_keyring_backend(Some("file"), &linked.join("workspace")),
+        Some(tinysecurity_bus::KeyringBackend2::EncryptedFile {
+            directory: real
+                .join("workspace")
+                .join("keyring")
+                .join("tinysecurity")
+                .display()
+                .to_string(),
+        })
+    );
+}
+
+/// The module takes its store directory as a string, so a real path that is
+/// not valid UTF-8 gets no keyring rather than a lossily converted one.
+#[cfg(unix)]
+#[test]
+fn file_keyring_needs_a_utf8_workspace_path() {
+    use std::os::unix::ffi::OsStrExt;
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root
+        .path()
+        .join(std::ffi::OsStr::from_bytes(b"workspace-\xff"));
+
+    assert_eq!(module_keyring_backend(Some("file"), &workspace), None);
 }
 
 #[test]

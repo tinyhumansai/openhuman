@@ -11,7 +11,9 @@ use openhuman_rpc::tinyhumans::{ClientHeaders, CoreLink, SessionManager};
 
 #[path = "browser_login.rs"]
 mod browser_login;
-pub use browser_login::{open_browser, BrowserLogin, LoginCancellation, LoginProvider};
+pub use browser_login::{
+    open_browser, BrowserLogin, CallbackListener, LoginCancellation, LoginProvider,
+};
 
 /// Restore the persisted account and refresh its backend profile. The manager
 /// clears a rejected session and retains cached identity during an outage.

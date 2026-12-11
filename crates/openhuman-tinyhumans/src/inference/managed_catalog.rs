@@ -13,7 +13,8 @@ use openhuman_embed::__host::credentials::backend_credential::{
     publish_local_session_expiry, resolve_backend_credential, BackendCredential,
 };
 use openhuman_embed::__host::credentials::session_state::{
-    classify_session_token, load_app_session_profile, session_token_from_profile, SessionTokenCheck,
+    check_session_endpoint, classify_session_token, load_app_session_profile,
+    session_token_from_profile, SessionTokenCheck,
 };
 use openhuman_embed::__host::inference_registry::{
     BoxFuture, CatalogEntry, CatalogHostRequest, CatalogLimits, CatalogListing, CatalogRequest,
@@ -76,14 +77,13 @@ pub(super) fn inspection_entry() -> InspectionCatalogListing {
     Arc::new(|config: Config, request: InspectionCatalogRequest| {
         Box::pin(async move {
             use openhuman_embed::__host::credentials::session_state::{
-                check_session_backend, classify_session_token, load_app_session_profile_read_only,
-                SessionTokenCheck,
+                classify_session_token, load_app_session_profile_read_only, SessionTokenCheck,
             };
 
             let profile = load_app_session_profile_read_only(&config)
                 .await
                 .map_err(|_| InspectionCatalogError::Unavailable)?;
-            check_session_backend(&config, profile.as_ref())
+            check_session_endpoint(profile.as_ref(), &listing_base(&config))
                 .map_err(|_| InspectionCatalogError::Unavailable)?;
             let session = match classify_session_token(profile.as_ref(), chrono::Utc::now()) {
                 SessionTokenCheck::Live(token) => Some(token),
@@ -168,9 +168,13 @@ fn empty_catalog(reason: &str) -> Result<Outcome<serde_json::Value>, String> {
     ))
 }
 
+fn listing_base(config: &Config) -> String {
+    effective_backend_api_url(&config.api_url)
+}
+
 fn catalog_url(config: &Config) -> String {
     append_query_param(
-        &join_url(&effective_backend_api_url(&config.api_url), MODELS_PATH),
+        &join_url(&listing_base(config), MODELS_PATH),
         "catalog",
         "openrouter",
     )
@@ -234,7 +238,12 @@ pub(super) async fn list_models(
     let selected_token = session_token_from_profile(profile.as_ref());
     let (token, session_token) =
         match listing_auth(check, selected_token.as_deref(), &request.provider_key).await {
-            ListingAuth::Session(token) => (token.clone(), true),
+            ListingAuth::Session(token) => {
+                // Only a session the listing actually sends must belong to this
+                // backend; a provider key does not depend on it.
+                check_session_endpoint(profile.as_ref(), &listing_base(config))?;
+                (token.clone(), true)
+            }
             ListingAuth::ProviderKey(key) => {
                 log::debug!(
                     "[tinyhumans][inference] no live session; using the provider-scoped key"
@@ -278,7 +287,7 @@ pub(super) async fn list_models(
         Vec::new()
     };
     let request = discovery_request(
-        &effective_backend_api_url(&config.api_url),
+        &listing_base(config),
         "",
         attach.then_some(token.as_str()),
         &extra_headers,

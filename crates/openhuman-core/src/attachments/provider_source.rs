@@ -106,11 +106,14 @@ impl AttachmentModel {
                 "image attachments are disabled".into(),
             ));
         }
-        let allow_remote_fetch = if modality == InputModality::Image {
-            self.config.multimodal.allow_remote_fetch
-        } else {
-            self.config.multimodal_files.allow_remote_fetch
-        };
+        let allow_remote_fetch = crate::attachments::remote_fetch_allowed(
+            &self.config,
+            if modality == InputModality::Image {
+                self.config.multimodal.allow_remote_fetch
+            } else {
+                self.config.multimodal_files.allow_remote_fetch
+            },
+        );
         if (source.starts_with("http://") || source.starts_with("https://")) && !allow_remote_fetch
         {
             return Err(tinyinference_llm::Error::Model(

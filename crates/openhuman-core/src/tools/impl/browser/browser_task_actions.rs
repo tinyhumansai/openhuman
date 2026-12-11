@@ -122,6 +122,35 @@ pub(super) async fn approve_task_action(
     )
 }
 
+/// Whether a turn with `origin` may start or continue a browser task. A
+/// task's ordinary steps type and click without asking, so only a live chat
+/// turn may, or a trusted unattended turn with `task` in
+/// `[browser] unattended_actions`.
+pub(super) fn approve_task_run(
+    args: &Value,
+    browser: &crate::config::BrowserConfig,
+    origin: Option<&crate::core::runtime::turn_origin::AgentTurnOrigin>,
+) -> anyhow::Result<()> {
+    use crate::core::runtime::turn_origin::AgentTurnOrigin;
+    if matches!(origin, Some(AgentTurnOrigin::WebChat { .. })) {
+        return Ok(());
+    }
+    let digest_hex = format!("{:x}", Sha256::digest(serde_json::to_vec(args)?));
+    if super::unattended::allow(origin, browser, "task", &digest_hex) {
+        return Ok(());
+    }
+    tracing::debug!(
+        origin = %origin.map(AgentTurnOrigin::class).unwrap_or_default(),
+        "[tool.browser] browser task refused for this turn"
+    );
+    anyhow::bail!(
+        "{} Browser tasks run only in a live chat turn, or in a scheduled, background or \
+         approval-free workflow turn with `task` in [browser] unattended_actions. This turn \
+         can still open and read pages.",
+        tinytools::status::POLICY_DENIED_MARKER
+    )
+}
+
 pub(super) fn required<'a>(args: &'a Value, key: &str) -> anyhow::Result<&'a str> {
     args.get(key)
         .and_then(Value::as_str)

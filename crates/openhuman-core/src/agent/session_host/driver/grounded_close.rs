@@ -25,6 +25,8 @@ use crate::agent::{
 use tinyagents_harness::turn_policy::AGENT_TURN_MAX_OUTPUT_TOKENS;
 use tinyinference_llm::usage::BilledUsage;
 
+use crate::inference::host_controls::HostControls;
+
 /// Accounting from model calls performed after the harness loop has ended.
 #[derive(Default)]
 pub(super) struct RepairUsage {
@@ -118,6 +120,7 @@ struct SummarizerSourceModel<'a> {
     model: &'a str,
     temperature: f64,
     thread_id: Option<&'a str>,
+    controls: Option<&'a HostControls>,
     trace: Option<&'a Arc<SupplementalTrace>>,
 }
 
@@ -183,7 +186,12 @@ impl ChatModel<()> for SummarizerSourceModel<'_> {
     ) -> tinyinference_llm::Result<ModelResponse> {
         let model = self
             .source
-            .build_summarizer(self.model, self.temperature, self.thread_id)
+            .build_summarizer_controlled(
+                self.model,
+                self.temperature,
+                self.thread_id,
+                self.controls.cloned(),
+            )
             .await
             .map_err(|error| tinyinference_llm::Error::Model(error.to_string()))?;
         let mut call = self
@@ -207,7 +215,12 @@ impl ChatModel<()> for SummarizerSourceModel<'_> {
     ) -> tinyinference_llm::Result<ModelStream> {
         let model = self
             .source
-            .build_summarizer(self.model, self.temperature, self.thread_id)
+            .build_summarizer_controlled(
+                self.model,
+                self.temperature,
+                self.thread_id,
+                self.controls.cloned(),
+            )
             .await
             .map_err(|error| tinyinference_llm::Error::Model(error.to_string()))?;
         let mut call = self
@@ -287,6 +300,7 @@ pub(super) async fn repair_required_output(
     model: &str,
     temperature: f64,
     thread_id: Option<&str>,
+    controls: Option<&HostControls>,
     dispatcher: &dyn ToolDialect,
     contract: &tinyagents_harness::config::RequiredOutput,
     history: &[tinyinference_llm::message::Message],
@@ -325,6 +339,7 @@ pub(super) async fn repair_required_output(
         model,
         temperature,
         thread_id,
+        controls,
         trace,
     };
     let repaired = tinyagents_harness::close::repair_required_output_with_repair_options(
@@ -406,6 +421,7 @@ pub(super) async fn close_if_needed(
     model: &str,
     temperature: f64,
     thread_id: Option<&str>,
+    controls: Option<&HostControls>,
     dispatcher: &dyn ToolDialect,
     base_history: &[tinyinference_llm::message::Message],
     user_message: &str,
@@ -464,6 +480,7 @@ pub(super) async fn close_if_needed(
         model,
         temperature,
         thread_id,
+        controls,
         trace,
     };
     let mut on_call_completed = |kind, response: Option<&ModelResponse>| {

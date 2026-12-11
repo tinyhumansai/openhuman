@@ -162,6 +162,9 @@ fn resolve(request: SetCredentialRequest) -> Result<Resolved, String> {
                     "userId required: the token carries no subject claim and no user payload named one"
                         .to_string()
                 })?;
+            if !crate::config::is_plain_user_id(&user_id) {
+                return Err("userId invalid: must be a single path segment".to_string());
+            }
             Ok(Resolved {
                 kind,
                 token,
@@ -297,7 +300,7 @@ pub async fn set_credential(
         logs.push("credential refreshed (same secret, same user)".to_string());
         config.clone()
     } else {
-        logs.extend(activate_user_scope(ctx, &user_id)?);
+        logs.extend(activate_user_scope(ctx, &user_id).await?);
         // Reload so auth-profiles.json, the encryption key and the workspace
         // resolve to the user-scoped location before the profile is written.
         let effective = reload_config_or(ctx, config).await?;

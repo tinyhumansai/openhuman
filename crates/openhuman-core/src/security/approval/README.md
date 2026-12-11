@@ -58,6 +58,10 @@ must not bypass TinySecurity's decision or durable-state checks.
 ## Host-owned files
 
 - `gate*.rs` parks and resumes the process-local tool future.
+  `gate_arguments.rs` keeps the argument document within the engine's size
+  limit: a string value too long to show is replaced by a placeholder naming
+  its length and a digest of its text, every other field stays as given, and a
+  call that still does not fit is denied.
 - `native/` registers host callbacks and adapts TinySecurity's approval and
   audit interfaces to OpenHuman storage and prompt delivery.
 - `rpc.rs`, `schemas.rs` and `types.rs` preserve the host-facing RPC and event

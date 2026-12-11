@@ -53,6 +53,7 @@ use super::engine::{
     CallOrigin, CheckInput, Checked, Choice, Delivery, EngineError, Posture, PromptSurface,
     SharedEngine, Variant,
 };
+use super::gate_arguments::{fit_arguments, object_arguments};
 use super::types::{
     ApprovalDecision, ApprovalSourceContext, ExecutionOutcome, GateOutcome, PendingApproval,
 };
@@ -215,6 +216,9 @@ impl ApprovalTurnContext {
     }
 }
 
+/// The answer to a typed yes/no on a thread with several parked approvals.
+pub const SEVERAL_APPROVALS_REPLY: &str = "Several approvals are waiting here, so a typed yes or no can't tell which one you mean. Decide each one with its own buttons in the OpenHuman app.";
+
 /// Parse a chat reply to a parked approval into a binary decision (v1). Only an
 /// explicit yes/no answer maps to a decision; anything else returns `None` — the
 /// web channel treats `None` as "not an answer", cancels the parked turn, and
@@ -311,12 +315,12 @@ pub(crate) struct RequestRoute {
 #[derive(Default)]
 pub(crate) struct Parked {
     waiters: Mutex<HashMap<String, oneshot::Sender<ApprovalDecision>>>,
-    /// [`thread_route_key`] → request_id for the approval currently parked on
-    /// that chat thread, so the web channel can route a yes/no reply to
-    /// `approval_decide`.
+    /// [`thread_route_key`] → request_ids parked on that chat thread, oldest
+    /// first, so a typed yes/no reply reaches `approval_decide` only when it
+    /// can mean one request.
     /// In-memory only (session-scoped — a parked approval doesn't survive a
     /// restart, and the oneshot waiter is in-memory anyway).
-    thread_to_request: Mutex<HashMap<String, String>>,
+    thread_to_request: Mutex<HashMap<String, Vec<String>>>,
     /// request_id → [`RequestRoute`] for every currently-parked call. Populated
     /// when the engine delivers the prompt, consulted when a decision resolves
     /// (`decide`, and the TTL/channel-drop paths in `gate_intercept.rs`) so

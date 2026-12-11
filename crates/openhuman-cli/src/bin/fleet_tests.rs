@@ -309,3 +309,38 @@ async fn rpc_proxy_refuses_one_tenants_token_on_another_tenants_core() {
         "bob's request reaches his core with his core bearer, not the edge token"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn tenant_port_stays_bound_until_the_tenant_is_gone() {
+    let held = bind_tenant_port(0).expect("bind a tenant port");
+    let port = held.local_addr().unwrap().port();
+    assert!(
+        bind_tenant_port(port).is_err(),
+        "port {port} was free while its tenant listener was alive"
+    );
+    drop(held);
+    bind_tenant_port(port).expect("port is free once the tenant listener is gone");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn spawned_child_inherits_only_its_own_listener() {
+    use std::os::fd::AsRawFd;
+
+    let own = bind_tenant_port(0).expect("bind own tenant port");
+    let other = bind_tenant_port(0).expect("bind another tenant port");
+    let mut command = tokio::process::Command::new("sh");
+    command
+        .arg("-c")
+        .arg(r#"test "$OPENHUMAN_CORE_LISTEN_FD" = "$1" && test -e "/dev/fd/$1" && ! test -e "/dev/fd/$2""#)
+        .arg("sh")
+        .arg(own.as_raw_fd().to_string())
+        .arg(other.as_raw_fd().to_string());
+    hand_listener(&mut command, &own);
+    let status = command.status().await.expect("run child");
+    assert!(
+        status.success(),
+        "child must hold its own listener and not the other tenant's"
+    );
+}

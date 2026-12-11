@@ -76,6 +76,19 @@ fn cancellation_does_not_detach_an_inflight_token_session_update() {
     assert_eq!(ui.auth_generation, 5);
 }
 #[test]
+fn cancelling_a_browser_login_still_starting_stops_it_before_it_waits() {
+    let mut ui = UiState::new("t".into(), "c".into());
+    let started = LoginCancellation::new();
+    ui.auth_pending = true;
+    ui.auth_browser = true;
+    ui.auth_operation = Some(Operation::Login);
+    ui.login_cancel = Some(started.clone());
+    cancel(&mut ui);
+    assert!(started.is_cancelled());
+    assert!(!ui.auth_pending);
+    assert!(ui.login_cancel.is_none());
+}
+#[test]
 fn pending_browser_forms_cannot_block_mouse_login_controls() {
     let mut ui = UiState::new("t".into(), "c".into());
     ui.auth_pending = true;

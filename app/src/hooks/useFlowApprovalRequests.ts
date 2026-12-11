@@ -10,7 +10,7 @@
  * cleanup on unmount) and listens for both the colon and underscore aliases
  * the core socket bridge emits for every bridged event.
  *
- * Payload: `{ request_id, flow_id, run_id, tool_name, summary }`. Unlike the
+ * Payload: `{ request_id, flow_id, run_id, tool_name, summary, args_redacted }`. Unlike the
  * thread-scoped `approval_request` chat event (`ApprovalRequestCard`), this
  * event carries no `thread_id` — a flow run isn't tied to the chat thread
  * that's open when the gate fires — so requests are tracked independently
@@ -39,6 +39,8 @@ export interface FlowApprovalRequest {
   run_id: string;
   tool_name: string;
   summary: string;
+  /** Redacted JSON arguments of the gated call — what will run. */
+  args_redacted?: unknown;
 }
 
 function parsePayload(data: unknown): FlowApprovalRequest | null {
@@ -55,6 +57,7 @@ function parsePayload(data: unknown): FlowApprovalRequest | null {
     run_id: obj.run_id,
     tool_name: obj.tool_name,
     summary: obj.summary,
+    args_redacted: obj.args_redacted,
   };
 }
 

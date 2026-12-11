@@ -82,6 +82,7 @@ pub use store::{
     purge_threads, update_message, update_thread_labels, update_thread_title,
     update_thread_working_dir, ConversationStore,
 };
+pub(crate) use store::{on_shared_backend, purge_workspace_default_threads};
 pub(crate) use transcript_key::bind_transcript_key;
 pub use types::{
     is_deterministic_message_id, reply_run_id, run_reply_message_id, ConversationThread,

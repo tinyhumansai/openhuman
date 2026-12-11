@@ -53,6 +53,8 @@ impl CoreContext {
             session_agent: None,
             profile: None,
             profile_admission: Arc::new(()),
+            #[cfg(feature = "channels")]
+            hosted_runtimes: Default::default(),
             agent: Default::default(),
             bare: true,
         })
@@ -133,6 +135,8 @@ impl CoreContext {
             session_agent: ctx.session_agent.clone(),
             profile: ctx.profile.clone(),
             profile_admission: Arc::clone(&ctx.profile_admission),
+            #[cfg(feature = "channels")]
+            hosted_runtimes: Arc::clone(&ctx.hosted_runtimes),
             agent: ctx.agent.clone(),
             bare: ctx.bare,
         }

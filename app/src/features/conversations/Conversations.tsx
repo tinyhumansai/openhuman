@@ -112,6 +112,7 @@ import {
   openhumanGetClientConfig,
   openhumanUpdateRuntimeSettings,
 } from '../../utils/tauriCommands/config';
+import { formatApprovalArgs } from './aui/approvalArgs';
 import { ApprovalCardAdapter } from './aui/ApprovalCardAdapter';
 import { ComposerMessageQueue } from './aui/ComposerMessageQueue';
 import {
@@ -2180,7 +2181,12 @@ const Conversations = ({
             ariaLabel={t('chat.flowApproval.title')}
             title={t('chat.flowApproval.title')}
             subtitle={request.summary || t('chat.flowApproval.fallback')}
-            command={request.flow_id}
+            command={[
+              request.flow_id,
+              formatApprovalArgs(request.args_redacted) || request.tool_name,
+            ]
+              .filter(Boolean)
+              .join('\n')}
             toolName={request.tool_name}
             alwaysDecision="approve_always_for_flow"
             alwaysHint={t('chat.flowApproval.approveAlwaysHint')}

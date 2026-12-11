@@ -325,7 +325,10 @@ pub fn evaluate(
     if let Some(max) = cap.recipient_weekly_max_raw {
         let since = now_ms.saturating_sub(WEEK_MS);
         let spent: u128 = counted
-            .filter(|record| record.created_at_ms >= since && record.to_address == quote.to_address)
+            .filter(|record| {
+                record.created_at_ms >= since
+                    && same_recipient(quote.chain, &record.to_address, &quote.to_address)
+            })
             .fold(0u128, |sum, record| sum.saturating_add(record.amount()));
         if spent.saturating_add(amount) > u128::from(max) {
             return Err(refusal(
@@ -338,6 +341,22 @@ pub fn evaluate(
         }
     }
     Ok(true)
+}
+
+fn same_recipient(chain: tinywallet_bus::wire::WalletChain, a: &str, b: &str) -> bool {
+    if chain == tinywallet_bus::wire::WalletChain::Evm {
+        evm_address_key(a) == evm_address_key(b)
+    } else {
+        a == b
+    }
+}
+
+fn evm_address_key(address: &str) -> String {
+    address
+        .strip_prefix("0x")
+        .or_else(|| address.strip_prefix("0X"))
+        .unwrap_or(address)
+        .to_ascii_lowercase()
 }
 
 fn new_record(

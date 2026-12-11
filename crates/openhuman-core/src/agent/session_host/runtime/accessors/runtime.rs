@@ -79,6 +79,10 @@ impl OpenHumanSessionHost {
         self.session_history_locator = Some(locator);
     }
 
+    pub(crate) fn tool_scope_signature(&self) -> &str {
+        &self.tool_scope_signature
+    }
+
     /// Bind the OpenHuman conversation thread for the next and subsequent
     /// turns. Empty input intentionally clears the binding.
     ///

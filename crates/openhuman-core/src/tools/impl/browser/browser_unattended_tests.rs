@@ -1,6 +1,7 @@
 use super::super::pending::Pending;
 use super::super::session_pool::{browser_session_fingerprint, thread_sessions, ThreadSession};
-use super::super::{approve_browser_action, task_actions::approve_task_action, BrowserTool};
+use super::super::task_actions::{approve_task_action, approve_task_run};
+use super::super::{approve_browser_action, BrowserTool};
 use super::*;
 use crate::core::runtime::{CoreContext, DomainSet};
 use crate::modules::browser::BrowserClient;
@@ -456,4 +457,94 @@ async fn unattended_actions_cannot_reallow_a_click_for_a_view_only_run() {
         "{}",
         view_only.output()
     );
+}
+
+async fn dispatch_cron_call(args: serde_json::Value, actions: &[&str]) -> String {
+    let tool = BrowserTool::new(Arc::new(offline_client(actions)), 3);
+    CoreContext::scope_with_turn_origin(
+        CoreContext::for_test(DomainSet::full(), None),
+        Some(cron()),
+        tool.execute(args),
+    )
+    .await
+    .unwrap()
+    .output()
+}
+
+#[tokio::test]
+async fn the_tool_refuses_a_cron_task_before_the_module_unless_task_is_listed() {
+    let _serial = ALLOW_PATH.lock().await;
+    let calls = [
+        json!({"action": "task", "goal": "Read the news"}),
+        json!({"action": "task_continue", "task_id": "t-1", "answer": "done"}),
+    ];
+    for args in calls {
+        for actions in [&[][..], &["click", "type", "task_step"][..]] {
+            let output = dispatch_cron_call(args.clone(), actions).await;
+            assert!(
+                output.contains("policy-denied"),
+                "{args} {actions:?}: {output}"
+            );
+            assert!(output.contains("unattended_actions"), "{args}: {output}");
+        }
+        let output = dispatch_cron_call(args.clone(), &["task"]).await;
+        assert!(!output.contains("policy-denied"), "{args}: {output}");
+    }
+}
+
+#[tokio::test]
+async fn a_task_is_refused_for_every_turn_that_is_not_a_live_chat_or_listed() {
+    let _serial = ALLOW_PATH.lock().await;
+    let args = json!({"action": "task", "goal": "Read the news"});
+    let unlisted = listing(&["click", "fill", "type", "task_step"]);
+    let listed = listing(&["task"]);
+    let unattended = [
+        cron(),
+        automation(TrustedAutomationSource::CronActions),
+        automation(TrustedAutomationSource::Background),
+        automation(TrustedAutomationSource::Workflow {
+            require_approval: false,
+        }),
+    ];
+    let mut cases: Vec<(Option<AgentTurnOrigin>, &BrowserConfig)> = unattended
+        .into_iter()
+        .map(|origin| (Some(origin), &unlisted))
+        .collect();
+    for origin in [
+        approval_workflow(),
+        external_channel(),
+        AgentTurnOrigin::Cli,
+        AgentTurnOrigin::DirectChat,
+        AgentTurnOrigin::Unknown,
+    ] {
+        cases.push((Some(origin), &listed));
+    }
+    cases.push((None, &listed));
+    for (origin, browser) in cases {
+        let error = approve_task_run(&args, browser, origin.as_ref()).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .starts_with(tinytools::status::POLICY_DENIED_MARKER),
+            "{origin:?}: {error}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_task_runs_in_a_live_chat_and_in_an_unattended_turn_that_lists_it() {
+    let _serial = ALLOW_PATH.lock().await;
+    let args = json!({"action": "task", "goal": "Read the news"});
+    assert!(approve_task_run(&args, &BrowserConfig::default(), Some(&web_chat())).is_ok());
+    for origin in [
+        cron(),
+        automation(TrustedAutomationSource::CronActions),
+        automation(TrustedAutomationSource::Background),
+        automation(TrustedAutomationSource::Workflow {
+            require_approval: false,
+        }),
+    ] {
+        let outcome = approve_task_run(&args, &listing(&["task"]), Some(&origin));
+        assert!(outcome.is_ok(), "{origin:?}: {outcome:?}");
+    }
 }

@@ -184,6 +184,13 @@ pub(super) fn make_completion(
                                         &outcome.task_id,
                                         &outcome.agent_id,
                                         this_run_history(&outcome.final_history, seed_len),
+                                        saved_workflow_graph(
+                                            &background_dispatch,
+                                            background_parent_thread_id.as_deref(),
+                                            this_run_history(&outcome.final_history, seed_len),
+                                        )
+                                        .await
+                                        .as_ref(),
                                         outcome.output.clone(),
                                     );
                                     completion_target
@@ -259,6 +266,13 @@ pub(super) fn make_completion(
                                         &outcome.task_id,
                                         &outcome.agent_id,
                                         this_run_history(&outcome.final_history, seed_len),
+                                        saved_workflow_graph(
+                                            &background_dispatch,
+                                            background_parent_thread_id.as_deref(),
+                                            this_run_history(&outcome.final_history, seed_len),
+                                        )
+                                        .await
+                                        .as_ref(),
                                         framed,
                                     );
                                     completion_target

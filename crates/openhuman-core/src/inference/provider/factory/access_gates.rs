@@ -68,21 +68,22 @@ pub(super) fn local_only_violation(
     Some(external_provider_label(p))
 }
 
-/// An Ollama `*-cloud` tag: the local daemon proxies it to ollama.com, so
+/// An Ollama `*-cloud` or `*:cloud` tag: the local daemon proxies it to ollama.com, so
 /// the prompt leaves the machine although the route is named local.
-pub(super) fn is_ollama_cloud_model(provider: &str) -> bool {
+pub(crate) fn is_ollama_cloud_model(provider: &str) -> bool {
     let Some((prefix, model)) = provider.trim().split_once(':') else {
         return false;
     };
     let tag = model
         .rsplit_once('@')
         .map_or(model, |(tag, _temperature)| tag);
-    prefix.eq_ignore_ascii_case("ollama") && tag.to_ascii_lowercase().ends_with("-cloud")
+    let tag = tag.to_ascii_lowercase();
+    prefix.eq_ignore_ascii_case("ollama") && (tag.ends_with("-cloud") || tag.ends_with(":cloud"))
 }
 
 /// Whether `endpoint` stays on this machine. Only loopback counts: a LAN
 /// address is another machine.
-pub(super) fn is_loopback_endpoint(endpoint: &str) -> bool {
+pub(crate) fn is_loopback_endpoint(endpoint: &str) -> bool {
     match url::Url::parse(endpoint.trim())
         .ok()
         .and_then(|url| url.host().map(|h| h.to_owned()))
@@ -298,6 +299,30 @@ pub(super) fn emit_inference_egress(role: &str, provider: &str, egress: &EgressL
         egress,
         crate::security::egress::EgressDescriptor::inference(slug, service, !is_local),
     );
+}
+
+/// Whether the turn from `origin` may only read: an external-channel turn whose
+/// channel resolves below `Write` in `channel_permissions`, by the same rule
+/// the session's tool policy applies.
+pub(super) fn turn_is_read_only(
+    origin: Option<&crate::core::runtime::turn_origin::AgentTurnOrigin>,
+    channel_permissions: &std::collections::HashMap<String, String>,
+) -> bool {
+    use crate::core::runtime::turn_origin::AgentTurnOrigin;
+    let Some(AgentTurnOrigin::ExternalChannel { channel, .. }) = origin else {
+        return false;
+    };
+    let allowed = tinytools::ToolPolicyEngine::build_session_from_refs(
+        "",
+        channel.as_str(),
+        "",
+        channel_permissions,
+        &[],
+        &std::collections::HashSet::new(),
+    )
+    .profile
+    .allowed_permission;
+    allowed < tinytools::PermissionLevel::Write
 }
 
 /// Caller-owned runtimes authenticate independently of the OpenHuman account.

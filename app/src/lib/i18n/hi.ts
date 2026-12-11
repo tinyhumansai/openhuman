@@ -1654,6 +1654,7 @@ const messages: TranslationMap = {
   'chat.flowProposal.error': 'वर्कफ़्लो सहेजा नहीं जा सका। कृपया फिर से प्रयास करें।',
   'chat.flowProposal.versionConflict':
     'प्रस्ताव बनने के बाद यह वर्कफ़्लो बदल गया, इसलिए इसे ओवरराइट नहीं किया गया। नया संशोधन माँगें।',
+  'chat.flowProposal.loadError': 'तुलना के लिए सहेजा गया फ़्लो लोड नहीं हो सका।',
   'chat.flowProposal.enableError':
     'वर्कफ़्लो सहेजा गया, लेकिन सक्षम नहीं किया जा सका। फिर से प्रयास करें, या Workflows पेज से इसे सक्षम करें।',
   'chat.flowProposal.savedConfirmation': 'सहेजा गया',
@@ -1680,6 +1681,14 @@ const messages: TranslationMap = {
     'नीचे एक तरीका चुनें: लिंक करने के लिए मैनेज्ड OpenHuman बॉट को मैसेज करें, या @BotFather से अपना खुद का बॉट टोकन पेस्ट करें।',
   'channels.connectHelp.slackNote':
     'Slack ढूँढ रहे हैं? Slack यहाँ मैसेजिंग चैनल के रूप में नहीं, बल्कि कनेक्शन → OAuth में एक ऐप के रूप में कनेक्ट होता है।',
+  'channels.yuanbao.allowAnyone': 'किसी को भी बॉट को संदेश भेजने दें',
+  'channels.yuanbao.allowAnyoneHint':
+    'बॉट को ढूँढने वाला कोई भी व्यक्ति आपके एजेंट से बात कर सकता है।',
+  'channels.yuanbao.allowedUsers': 'अनुमत Yuanbao उपयोगकर्ता ID',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'अल्पविराम से अलग Yuanbao उपयोगकर्ता ID जो बॉट को संदेश भेज सकते हैं',
+  'channels.yuanbao.allowedUsersRequired':
+    'कम से कम एक Yuanbao उपयोगकर्ता ID जोड़ें, या किसी को भी बॉट को संदेश भेजने दें',
   'channels.yuanbao.connect': 'कनेक्ट करें',
   'channels.yuanbao.connecting': 'कनेक्ट हो रहा है…',
   'channels.yuanbao.fieldRequired': '{field} आवश्यक है',
@@ -2059,7 +2068,17 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': 'प्रस्तावित बदलाव',
   'flows.copilot.added': '{count} जोड़े गए',
   'flows.copilot.removed': '{count} हटाए गए',
-  'flows.copilot.noChanges': 'यह प्रस्ताव किसी नोड को नहीं बदलता।',
+  'flows.copilot.noChanges': 'इस प्रस्ताव में किसी चरण या कनेक्शन में कोई बदलाव नहीं है।',
+  'flows.copilot.field.kind': 'प्रकार',
+  'flows.copilot.field.name': 'नाम',
+  'flows.copilot.field.ports': 'पोर्ट',
+  'flows.copilot.field.typeVersion': 'प्रकार संस्करण',
+  'flows.copilot.field.config': 'सेटिंग',
+  'flows.copilot.field.requireApproval': 'अनुमोदन आवश्यक',
+  'flows.copilot.changed': '{count} बदले गए',
+  'flows.copilot.connectionsChanged': '{count} कनेक्शन बदले गए',
+  'flows.copilot.diff.before': 'पहले',
+  'flows.copilot.diff.after': 'बाद में',
   'flows.copilot.acceptAndSave': 'स्वीकार करें और सहेजें',
   'flows.copilot.saveAndEnable': 'सहेजें और सक्रिय करें',
   'flows.copilot.saving': 'सहेजा जा रहा है…',
@@ -2317,6 +2336,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'फिर भी चालू करें',
   'flows.enableApproval.granting': 'स्वीकृत किया जा रहा है…',
   'flows.enableApproval.error': 'स्वीकृतियाँ सहेजी नहीं जा सकीं। कृपया फिर से प्रयास करें।',
+  'flows.enableApproval.changed':
+    'आपकी समीक्षा के बाद यह वर्कफ़्लो बदल गया, इसलिए कुछ भी स्वीकृत या चालू नहीं किया गया। इसकी फिर से समीक्षा करें।',
+  'flows.enableApproval.changedAfterApproval':
+    'आपकी स्वीकृतियाँ सहेजे जाने के बाद यह वर्कफ़्लो बदल गया, इसलिए इसे चालू नहीं किया गया। इसकी फिर से समीक्षा करें।',
+  'flows.enableApproval.changedAfterSave':
+    'आपके सहेजने के बाद किसी और ने यह वर्कफ़्लो बदल दिया है। इसकी समीक्षा के लिए वर्तमान संस्करण लोड करें।',
   'flows.enableApproval.blockedHint': 'आपकी एजेंट पहुँच सेटिंग्स द्वारा अवरुद्ध।',
   'flows.enableApproval.dynamicHint': 'वर्कफ़्लो चलते समय तय होता है; ज़रूरत पड़ने पर आपसे पूछेगा।',
   'flows.enableApproval.agentHint': 'यह AI चरण अपने कार्यों के लिए अलग से अनुमति माँग सकता है।',

@@ -415,3 +415,98 @@ async fn hosted_target_projects_typed_media_and_voice_to_web_and_gateway_once() 
         );
     }
 }
+
+fn hosted_target_for(
+    ctx: &crate::core::runtime::DispatchCtx,
+    account: &str,
+    turn: &str,
+) -> (
+    Arc<crate::channels::providers::relay::RelayChannel>,
+    crate::channels::runtime::dispatch::NativeProgressiveTarget,
+) {
+    let relay = Arc::new(crate::channels::providers::relay::RelayChannel::new(
+        "telegram",
+        format!("{turn}-client"),
+        format!("channel:telegram/{account}/{turn}"),
+        format!("{turn}-request"),
+        format!("{turn}-message"),
+    ));
+    let target = crate::channels::runtime::dispatch::hosted_relay_target(
+        ctx,
+        &Config::default(),
+        Arc::clone(&relay),
+        tinychannels_bus::ChannelRef {
+            id: "telegram".into(),
+            account_id: Some(account.into()),
+        },
+        tinychannels_bus::ConversationRef {
+            id: format!("{turn}-chat"),
+            ..Default::default()
+        },
+        format!("{turn}-client"),
+        format!("channel:telegram/{account}/{turn}"),
+        format!("{turn}-request"),
+    );
+    (relay, target)
+}
+
+#[tokio::test]
+async fn concurrent_hosted_turns_beyond_capacity_wait_and_then_complete() {
+    let _env_lock = EnvVarGuard::locked_async().await;
+    let _storage = crate::channels::module_fixture::install_memory_storage();
+    crate::channels::module_fixture::client().await;
+
+    let ctx = crate::core::runtime::DispatchCtx::new(crate::core::runtime::CoreContext::for_test(
+        crate::core::runtime::DomainSet::full(),
+        None,
+    ));
+    let account = format!("busy-account-{}", uuid::Uuid::new_v4().simple());
+    let mut held = Vec::new();
+    for index in 0..16 {
+        let (relay, target) = hosted_target_for(&ctx, &account, &format!("held-turn-{index}"));
+        let reply = target
+            .open(&format!("held-turn-{index}"))
+            .await
+            .expect("hosted turns within capacity open");
+        held.push((relay, reply));
+    }
+
+    let (late_relay, late_target) = hosted_target_for(&ctx, &account, "late-turn");
+    let mut late = tokio::spawn(async move {
+        let reply = late_target.open("late-turn").await?;
+        reply.finish("late reply").await?;
+        reply.close().await?;
+        anyhow::Ok(())
+    });
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), &mut late)
+            .await
+            .is_err(),
+        "a turn beyond capacity waits for a free slot instead of failing"
+    );
+
+    let (first_relay, first_reply) = held.remove(0);
+    first_reply
+        .finish("first reply")
+        .await
+        .expect("a held turn delivers");
+    first_reply.close().await.expect("a held turn closes");
+    drop(first_reply);
+
+    tokio::time::timeout(Duration::from_secs(10), late)
+        .await
+        .expect("the waiting turn proceeds once a slot is free")
+        .expect("the waiting turn task completes")
+        .expect("the waiting turn delivers its reply");
+    assert_eq!(first_relay.sent(), vec!["first reply"]);
+    assert_eq!(late_relay.sent(), vec!["late reply"]);
+
+    for (relay, reply) in held {
+        reply
+            .finish("held reply")
+            .await
+            .expect("held turns deliver");
+        reply.close().await.expect("held turns close");
+        assert_eq!(relay.sent(), vec!["held reply"]);
+    }
+}
