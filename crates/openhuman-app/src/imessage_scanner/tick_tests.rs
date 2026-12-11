@@ -152,7 +152,11 @@ impl log::Log for CapturedLog {
 
 static CAPTURED_LOG: CapturedLog = CapturedLog(Mutex::new(Vec::new()));
 
-fn chat_db_with_one_message(dir: &std::path::Path, chat_identifier: &str, unix_secs: i64) -> PathBuf {
+fn chat_db_with_one_message(
+    dir: &std::path::Path,
+    chat_identifier: &str,
+    unix_secs: i64,
+) -> PathBuf {
     let path = dir.join("chat.db");
     let conn = rusqlite::Connection::open(&path).unwrap();
     conn.execute_batch(
@@ -203,7 +207,9 @@ async fn a_failed_group_is_logged_by_day_without_the_chat_identifier() {
     assert!(out.had_group_failure);
     let lines = CAPTURED_LOG.0.lock().clone();
     assert!(
-        lines.iter().any(|line| line.contains(&format!("day={day}"))),
+        lines
+            .iter()
+            .any(|line| line.contains(&format!("day={day}"))),
         "{lines:?}"
     );
     assert!(

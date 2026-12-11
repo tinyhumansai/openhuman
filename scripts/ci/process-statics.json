@@ -988,5 +988,15 @@
     "category": "A",
     "reason": "The analytics setting of the config the desktop app or CLI loaded or saved, read by the process-wide Sentry transport (one client per process). It holds one boolean and a save counter, never tenant data; SaaS-scoped config loads return before publishing.",
     "verification": "core/analytics_consent_tests.rs: a_load_that_started_before_a_save_does_not_replace_it"
+  },
+  {
+    "file": "crates/openhuman-core/src/core/analytics_consent.rs",
+    "scope": "",
+    "name": "SAVE_ORDER",
+    "type": "tokio::sync::Mutex<()>",
+    "count": 1,
+    "category": "A",
+    "reason": "Orders analytics settings saves in the desktop app or CLI so each save publishes the process-wide analytics setting in the order the saves reached the config file. It guards no data and holds no tenant state.",
+    "verification": "config/ops_tests.rs: apply_analytics_settings_waits_for_an_in_flight_save"
   }
 ]
