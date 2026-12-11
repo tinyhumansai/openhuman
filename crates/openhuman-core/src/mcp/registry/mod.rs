@@ -32,6 +32,8 @@
 #[cfg(feature = "mcp")]
 pub mod action_tool;
 #[cfg(feature = "mcp")]
+mod call_target;
+#[cfg(feature = "mcp")]
 pub mod config_ops;
 #[cfg(feature = "mcp")]
 pub mod ops;

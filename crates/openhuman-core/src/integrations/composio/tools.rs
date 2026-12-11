@@ -42,6 +42,7 @@ mod scope_gate;
 #[path = "tools_tests.rs"]
 mod tests;
 
+pub(crate) use execute::action_rule_target;
 pub use execute::ComposioExecuteTool;
 pub(crate) use live_config::live_composio_config;
 pub(crate) use redact::{composio_call_keys, redact_composio_outcome, redact_composio_response};
