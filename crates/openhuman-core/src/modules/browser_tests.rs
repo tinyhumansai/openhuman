@@ -338,3 +338,18 @@ fn a_session_prepares_its_persistent_profile_folder() {
     let mode = std::fs::metadata(&profile).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o700);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_session_whose_profile_path_is_a_file_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("chrome");
+    std::fs::write(&file, b"x").unwrap();
+    let mut config = Config::default();
+    config.browser.profile_mode = "persistent".into();
+    config.browser.profile_path = Some(file.to_string_lossy().into_owned());
+    let refused = BrowserClient::new(Arc::new(config))
+        .ensure_private_profile()
+        .unwrap_err();
+    assert!(matches!(refused, BrowserCallError::Policy(_)));
+}

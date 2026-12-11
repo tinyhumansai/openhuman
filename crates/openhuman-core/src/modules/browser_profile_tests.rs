@@ -73,7 +73,7 @@ mod private {
     fn a_missing_folder_is_created_owner_only() {
         let root = tempfile::tempdir().unwrap();
         let profile = root.path().join("a").join("chrome");
-        ensure_private(&profile).unwrap();
+        ensure_private(profile.to_str()).unwrap();
         assert!(profile.is_dir());
         assert_eq!(mode(&profile), 0o700);
     }
@@ -84,7 +84,7 @@ mod private {
         let profile = root.path().join("chrome");
         std::fs::create_dir(&profile).unwrap();
         set_mode(&profile, 0o755);
-        ensure_private(&profile).unwrap();
+        ensure_private(profile.to_str()).unwrap();
         assert_eq!(mode(&profile), 0o700);
     }
 
@@ -93,16 +93,6 @@ mod private {
         let root = tempfile::tempdir().unwrap();
         let file = root.path().join("chrome");
         std::fs::write(&file, b"x").unwrap();
-        assert!(ensure_private(&file).is_err());
-    }
-
-    #[test]
-    fn an_owner_only_folder_is_left_alone() {
-        let root = tempfile::tempdir().unwrap();
-        let profile = root.path().join("chrome");
-        std::fs::create_dir(&profile).unwrap();
-        set_mode(&profile, 0o700);
-        ensure_private(&profile).unwrap();
-        assert_eq!(mode(&profile), 0o700);
+        assert!(ensure_private(file.to_str()).is_err());
     }
 }

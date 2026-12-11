@@ -13,44 +13,38 @@ pub(super) fn session_profile(browser: &BrowserConfig, fresh_profile: bool) -> O
     browser.profile_path.clone()
 }
 
-/// Makes the profile folder readable by this account only (mode 0700 on
-/// Unix), creating it when missing.
-///
-/// # Errors
-///
-/// Returns a message without the path when the folder is not a directory or
-/// its permissions cannot be set.
-pub(in crate::modules) fn ensure_private(path: &Path) -> Result<(), String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+const PRIVATE_REFUSAL: &str = "browser profile folder must be private to this account";
 
-        match std::fs::metadata(path) {
-            Ok(meta) if !meta.is_dir() => Err("profile path is not a folder".to_owned()),
-            Ok(meta) => {
-                if meta.permissions().mode() & 0o077 != 0 {
-                    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
-                        .map_err(|error| format!("profile folder permissions: {}", error.kind()))?;
-                }
-                Ok(())
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::DirBuilder::new()
-                    .recursive(true)
-                    .mode(0o700)
-                    .create(path)
-                    .map_err(|error| format!("profile folder creation: {}", error.kind()))?;
-                std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
-                    .map_err(|error| format!("profile folder permissions: {}", error.kind()))
-            }
-            Err(error) => Err(format!("profile folder: {}", error.kind())),
+/// Makes a persistent profile folder owner-only (0700 on Unix), creating it
+/// when missing. `None` is a fresh profile and needs nothing.
+pub(in crate::modules) fn ensure_private(profile: Option<&str>) -> Result<(), &'static str> {
+    match profile {
+        Some(path) => make_private(Path::new(path)).map_err(|_| PRIVATE_REFUSAL),
+        None => Ok(()),
+    }
+}
+
+#[cfg(unix)]
+fn make_private(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+    match std::fs::metadata(path) {
+        Ok(meta) if !meta.is_dir() => Err(std::io::Error::other("not a folder")),
+        Ok(meta) if meta.permissions().mode() & 0o077 != 0 => {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
         }
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path),
+        Err(error) => Err(error),
     }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        Ok(())
-    }
+}
+
+#[cfg(not(unix))]
+fn make_private(_path: &Path) -> std::io::Result<()> {
+    Ok(())
 }
 
 #[cfg(test)]
