@@ -12,7 +12,11 @@ use super::{
 };
 use crate::{
     config::Config,
-    mcp::{host, module_client::McpConfiguredClient},
+    mcp::{
+        host,
+        module_client::McpConfiguredClient,
+        rule_target::{prepare_one_tool, presentation_subject},
+    },
 };
 
 /// The host's `mcp_call_tool`, backed by TinyMCP's module-owned static server
@@ -66,34 +70,20 @@ impl Tool for McpCallTool {
             .normalize_identifier(&tool)
             .await
             .map_err(|error| anyhow::anyhow!(input_module_error_message(error)))?;
-        let prepared = client
-            .prepare_agent_tools(tinymcp_bus::PrepareAgentToolsRequest {
-                sources: vec![tinymcp_bus::McpToolSourceSpec {
-                    server_id: server.clone(),
-                    label: server.clone(),
-                    family: server.clone(),
-                    display_name: server.clone(),
-                    tools: vec![tinymcp_bus::McpTool::new(tool.clone())],
-                    default_exposure: tinymcp_bus::McpToolExposure::Direct,
-                    direct_tools: vec![tool.clone()],
-                }],
-            })
-            .await
-            .map_err(|_| anyhow::anyhow!("TinyMCP target preparation failed"))?;
-        let presentation = prepared
-            .into_iter()
-            .find(|presentation| {
-                presentation.server_id == server && presentation.remote_name == tool
-            })
-            .ok_or_else(|| anyhow::anyhow!("TinyMCP target could not be prepared"))?;
-        let mut target = tinytools::ToolSubject::named(presentation.name)
-            .with_family(presentation.family)
-            .with_permission(PermissionLevel::Execute);
-        for tag in presentation.tags {
-            target = target.with_tag(tag);
-        }
-        target.category = Some(tinytools::ToolCategory::Workflow);
-        let call = tinytools::IndirectCall::new(target);
+        let presentation = prepare_one_tool(
+            &client,
+            tinymcp_bus::McpToolSourceSpec {
+                server_id: server.clone(),
+                label: server.clone(),
+                family: server.clone(),
+                display_name: server,
+                tools: vec![tinymcp_bus::McpTool::new(tool.clone())],
+                default_exposure: tinymcp_bus::McpToolExposure::Direct,
+                direct_tools: vec![tool],
+            },
+        )
+        .await?;
+        let call = tinytools::IndirectCall::new(presentation_subject(&presentation));
         let arguments = args
             .get("arguments")
             .cloned()
