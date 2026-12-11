@@ -464,16 +464,8 @@ async fn host_agent_for_job(job: &CronJob) -> Option<crate::agent::host_agents::
 /// `config` with the job's model applied, on a clone.
 fn job_config(config: &Config, job_model: Option<&str>) -> Config {
     let mut effective = config.clone();
-    if let Some(model) = job_model {
-        if config
-            .profile_providers
-            .as_ref()
-            .is_some_and(|providers| providers.has_direct_chat())
-        {
-            tracing::debug!("[cron] job model ignored on the operator chat route");
-        } else {
-            effective.default_model = Some(model.to_string());
-        }
+    if let Some(model) = job_model.filter(|_| !config.has_operator_chat_provider()) {
+        effective.default_model = Some(model.to_string());
     }
     effective
 }

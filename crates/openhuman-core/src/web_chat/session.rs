@@ -93,11 +93,7 @@ fn effective_session_config(
     if let Some(temp) = temperature {
         effective.default_temperature = temp;
     }
-    if config
-        .profile_providers
-        .as_ref()
-        .is_some_and(|providers| providers.has_direct_chat())
-    {
+    if config.has_operator_chat_provider() {
         tracing::debug!("[web_chat] profile turn kept on the operator chat route");
         return effective;
     }
