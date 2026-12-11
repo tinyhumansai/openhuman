@@ -262,7 +262,11 @@ async fn compiled_module_hosted_progressive_callback_is_scoped_and_typed() {
         "relay-turn-1".into(),
         projection,
     );
-    let runtime = ChannelRuntimeLease::open(client, callback)
+    let turns = crate::channels::providers::relay::progressive::RelayTurns::default();
+    turns
+        .insert(callback)
+        .expect("the turn registers on its runtime");
+    let runtime = ChannelRuntimeLease::open(client, turns)
         .await
         .expect("host callback runtime should attach to the compiled module");
 

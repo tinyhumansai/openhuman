@@ -208,6 +208,13 @@ impl DispatchCtx {
         self.resolved().map(|core| core.domains())
     }
 
+    #[cfg(feature = "channels")]
+    pub(crate) fn hosted_runtimes(
+        &self,
+    ) -> Option<Arc<crate::channels::providers::relay::hosted_runtime::HostedRuntimes>> {
+        self.resolved().map(|core| core.hosted_runtimes())
+    }
+
     /// Host adapters of the agent this call runs for.
     pub fn host_overrides(&self) -> Option<Arc<crate::agent::host_overrides::HostOverrides>> {
         self.resolved().and_then(|core| core.host_overrides())
