@@ -30,7 +30,6 @@ pub(crate) fn action_rule_target(slug: &str, arguments: Value) -> tinytools::Ind
     let mut target = tinytools::ToolSubject::named(slug).with_permission(PermissionLevel::Write);
     target.family = toolkit_from_slug(slug);
     target.category = Some(ToolCategory::Workflow);
-    // Every per-action tool is registered as `Deferred`.
     target.exposure = Some(tinytools::ToolExposure::Deferred);
     target.side_effects = Some(tinytools::ToolSideEffects {
         external_service: !listed_read_only(slug),
