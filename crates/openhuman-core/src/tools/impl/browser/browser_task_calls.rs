@@ -9,14 +9,15 @@ use tinycomputer_bus::agent::{ContinueTaskRequest, TaskId};
 
 impl BrowserTool {
     /// The conversation's pooled-session key; for a run without a thread, the
-    /// automation that started it; otherwise this tool's own key, so other
-    /// threadless runs never share an owner.
+    /// automation that started it within this agent scope; otherwise this
+    /// tool's own key, so other threadless runs never share an owner.
     pub(super) fn owner_key(&self, origin: Option<&AgentTurnOrigin>) -> String {
         let thread = self.thread_key.lock().ok().and_then(|key| key.clone());
         thread
             .or_else(|| match origin {
                 Some(AgentTurnOrigin::TrustedAutomation { job_id, .. }) => {
-                    Some(format!("automation:{job_id}"))
+                    let scope = crate::core::runtime::agent_scope_dir(self.client.config());
+                    Some(format!("automation:{}:{job_id}", scope.display()))
                 }
                 _ => None,
             })

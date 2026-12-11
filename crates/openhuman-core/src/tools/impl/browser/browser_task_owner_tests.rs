@@ -16,7 +16,12 @@ fn web_chat() -> AgentTurnOrigin {
 }
 
 fn offline_tool(thread_key: Option<&str>) -> BrowserTool {
+    offline_tool_in(thread_key, crate::config::Config::default().workspace_dir)
+}
+
+fn offline_tool_in(thread_key: Option<&str>, workspace: std::path::PathBuf) -> BrowserTool {
     let mut config = crate::config::Config::default();
+    config.workspace_dir = workspace;
     config.modules.enabled = false;
     config.modules.allow_download = false;
     config.browser.unattended_actions = vec!["task".into()];
@@ -151,9 +156,9 @@ fn threadless_tools_in_one_workflow_share_an_owner_and_other_workflows_do_not() 
 async fn a_workflow_continues_and_cancels_only_its_own_tasks() {
     let (flow, other) = (unique("flow-a"), unique("flow-b"));
     let id = TaskId::new(unique("t"));
-    let owner = format!("automation:{flow}");
-    claim(&id, &owner);
     let tool = offline_tool(None);
+    let owner = tool.owner_key(Some(&workflow(&flow)));
+    claim(&id, &owner);
     for args in follow_ups(&id) {
         let own = tool.run(&args, Some(&workflow(&flow))).await.unwrap_err();
         assert!(
@@ -167,5 +172,33 @@ async fn a_workflow_continues_and_cancels_only_its_own_tasks() {
         );
     }
     assert!(owns(&id, &owner));
+    release(&id);
+}
+
+#[tokio::test]
+async fn one_workflow_id_in_two_scopes_does_not_share_an_owner() {
+    let flow = unique("flow-a");
+    let base = std::env::temp_dir().join(unique("scopes"));
+    let first = offline_tool_in(None, base.join("one"));
+    let second = offline_tool_in(None, base.join("two"));
+    let origin = workflow(&flow);
+    assert_ne!(
+        first.owner_key(Some(&origin)),
+        second.owner_key(Some(&origin))
+    );
+    let id = TaskId::new(unique("t"));
+    claim(&id, &first.owner_key(Some(&origin)));
+    for args in follow_ups(&id) {
+        let foreign = second.run(&args, Some(&origin)).await.unwrap_err();
+        assert!(
+            foreign.to_string().contains("No browser task"),
+            "{args}: {foreign}"
+        );
+        let own = first.run(&args, Some(&origin)).await.unwrap_err();
+        assert!(
+            !own.to_string().contains("No browser task"),
+            "{args}: {own}"
+        );
+    }
     release(&id);
 }

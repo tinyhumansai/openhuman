@@ -986,7 +986,7 @@
     "type": "OnceLock<Mutex<Owners>>",
     "count": 1,
     "category": "B",
-    "reason": "Maps a browser task id to the key of the conversation (or, without a thread, the automation) that started it, and every continue, answer or cancel must present that same key, so one conversation or profile cannot act on another's task; entries are bounded, and a final view or a successful cancellation releases the entry, otherwise it stays until eviction.",
-    "verification": "tools/impl/browser/browser_task_owner_tests.rs: another_conversation_cannot_continue_or_cancel_a_task, threadless_tools_do_not_share_an_owner, threadless_tools_in_one_workflow_share_an_owner_and_other_workflows_do_not"
+    "reason": "Maps a browser task id to the key of the conversation (or, without a thread, the automation within its agent scope) that started it, and every continue, answer or cancel must present that same key, so one conversation or profile cannot act on another's task; entries are bounded, and a final view or a successful cancellation releases the entry, otherwise it stays until eviction.",
+    "verification": "tools/impl/browser/browser_task_owner_tests.rs: another_conversation_cannot_continue_or_cancel_a_task, threadless_tools_do_not_share_an_owner, threadless_tools_in_one_workflow_share_an_owner_and_other_workflows_do_not, one_workflow_id_in_two_scopes_does_not_share_an_owner"
   }
 ]
