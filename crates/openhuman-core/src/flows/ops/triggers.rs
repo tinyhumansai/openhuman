@@ -23,7 +23,60 @@ pub async fn flows_set_enabled(
     id: &str,
     enabled: bool,
 ) -> Result<Outcome<Flow>, String> {
+    flows_set_enabled_at_version(config, id, enabled, None).await
+}
+
+/// [`flows_set_enabled`] that refuses with a `version_conflict` error when
+/// `expected_version` is given and no longer matches the flow's `updated_at`,
+/// so a toggle reviewed against one revision never applies to a later one.
+pub async fn flows_set_enabled_at_version(
+    config: &Config,
+    id: &str,
+    enabled: bool,
+    expected_version: Option<&str>,
+) -> Result<Outcome<Flow>, String> {
+    let mut reviewed_graph = None;
+    if let Some(expected_version) = expected_version {
+        let current = store::get_flow(config, id)
+            .map_err(|e| e.to_string())?
+            .ok_or_else(|| format!("flow '{id}' not found"))?;
+        if current.updated_at != expected_version {
+            tracing::info!(
+                target: "flows",
+                flow_id = %id,
+                enabled,
+                expected_version,
+                current_version = %current.updated_at,
+                "[flows] flows_set_enabled: flow changed since it was reviewed; refusing"
+            );
+            return Err(map_flow_update_error(
+                tinyflows_bus::catalog::FlowUpdateError::VersionConflict {
+                    message: "the flow changed since it was reviewed".to_string(),
+                    current: Box::new(current),
+                },
+            ));
+        }
+        reviewed_graph = Some(serde_json::to_value(&current.graph).map_err(|e| e.to_string())?);
+    }
     let flow = store::set_enabled(config, id, enabled).map_err(|e| e.to_string())?;
+
+    if let Some(reviewed_graph) = reviewed_graph {
+        let enabled_graph = serde_json::to_value(&flow.graph).map_err(|e| e.to_string())?;
+        if enabled && enabled_graph != reviewed_graph {
+            tracing::info!(
+                target: "flows",
+                flow_id = %id,
+                "[flows] flows_set_enabled: flow changed while enabling; reverting"
+            );
+            let current = store::set_enabled(config, id, false).map_err(|e| e.to_string())?;
+            return Err(map_flow_update_error(
+                tinyflows_bus::catalog::FlowUpdateError::VersionConflict {
+                    message: "the flow changed since it was reviewed".to_string(),
+                    current: Box::new(current),
+                },
+            ));
+        }
+    }
 
     if enabled {
         bind_trigger(config, &flow);

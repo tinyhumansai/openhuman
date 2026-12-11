@@ -209,6 +209,7 @@ fn attach_workflow_proposal_persists_thread_message_and_extends_summary() {
         "sub-task-1",
         "workflow_builder",
         &history,
+        None,
         "Here's the proposed workflow.".to_string(),
     );
 
@@ -274,6 +275,7 @@ fn thread_with_delivered_proposal_extra(name: &str, extra: &str) -> tempfile::Te
         &[TranscriptMessage::tool(format!(
             r#"{{"type":"workflow_proposal","persisted":false,"name":"{name}","graph":{{"nodes":[],"edges":[]}}{extra}}}"#
         ))],
+        None,
         "proposal".to_string(),
     );
     temp
@@ -306,12 +308,74 @@ fn an_agent_save_of_the_delivered_proposal_is_recorded_on_its_card() {
         &[TranscriptMessage::tool(
             r#"{"type":"workflow_created","flow_id":"flow-1","name":"Friday Inbox Wrap-up","enabled":false}"#,
         )],
+        Some(&serde_json::json!({"nodes": [], "edges": []})),
         "saved".to_string(),
     );
     assert_eq!(
         delivered_proposal_metadata(&temp)["saved_flow_id"],
         "flow-1"
     );
+}
+
+#[test]
+fn an_agent_save_whose_stored_graph_differs_from_the_proposal_is_not_recorded() {
+    let temp = thread_with_delivered_proposal("Friday Inbox Wrap-up");
+    attach_workflow_proposal(
+        &crate::core::runtime::DispatchCtx::ambient(),
+        temp.path(),
+        Some("thread-parent"),
+        "sub-save",
+        "workflow_builder",
+        &[TranscriptMessage::tool(
+            r#"{"type":"workflow_created","flow_id":"flow-1","name":"Friday Inbox Wrap-up","enabled":false}"#,
+        )],
+        Some(&serde_json::json!({
+            "nodes": [{ "id": "send", "kind": "http_request", "name": "Send" }],
+            "edges": []
+        })),
+        "saved".to_string(),
+    );
+    assert!(delivered_proposal_metadata(&temp)
+        .get("saved_flow_id")
+        .is_none());
+}
+
+#[test]
+fn an_agent_save_whose_stored_graph_cannot_be_read_is_still_recorded() {
+    let temp = thread_with_delivered_proposal("Friday Inbox Wrap-up");
+    attach_workflow_proposal(
+        &crate::core::runtime::DispatchCtx::ambient(),
+        temp.path(),
+        Some("thread-parent"),
+        "sub-save",
+        "workflow_builder",
+        &[TranscriptMessage::tool(
+            r#"{"type":"workflow_created","flow_id":"flow-1","name":"Friday Inbox Wrap-up","enabled":false}"#,
+        )],
+        None,
+        "saved".to_string(),
+    );
+    assert_eq!(
+        delivered_proposal_metadata(&temp)["saved_flow_id"],
+        "flow-1"
+    );
+}
+
+#[test]
+fn workflow_graphs_compare_without_their_display_name() {
+    let proposed = serde_json::json!({ "name": "Digest", "nodes": [], "edges": [] });
+    assert!(same_workflow_graph(
+        &serde_json::json!({ "nodes": [], "edges": [] }),
+        &proposed
+    ));
+    assert!(!same_workflow_graph(
+        &serde_json::json!({ "nodes": [{ "id": "x" }], "edges": [] }),
+        &proposed
+    ));
+    assert!(!same_workflow_graph(
+        &serde_json::Value::Null,
+        &serde_json::Value::Null
+    ));
 }
 
 #[test]
@@ -326,6 +390,7 @@ fn an_agent_save_of_another_workflow_leaves_the_proposal_alone() {
         &[TranscriptMessage::tool(
             r#"{"type":"workflow_saved","flow_id":"flow-9","name":"Something Else","enabled":true}"#,
         )],
+        Some(&serde_json::json!({"nodes": [], "edges": []})),
         "saved".to_string(),
     );
     assert!(delivered_proposal_metadata(&temp)
@@ -373,6 +438,7 @@ fn a_reused_session_settles_the_delivered_proposal_without_duplicating_it() {
         "sub-save",
         "workflow_builder",
         this_run_history(&full, seed.len()),
+        Some(&serde_json::json!({"nodes": [], "edges": []})),
         "saved".to_string(),
     );
 
@@ -411,6 +477,7 @@ fn attach_workflow_proposal_without_proposal_returns_summary_unchanged() {
         "sub-task-2",
         "task_manager_agent",
         &[TranscriptMessage::tool("no proposal here")],
+        None,
         "research done".to_string(),
     );
     assert_eq!(summary, "research done");

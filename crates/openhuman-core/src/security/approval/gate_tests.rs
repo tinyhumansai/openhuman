@@ -163,7 +163,7 @@ fn flow_origin(flow_id: &str, require_approval: bool) -> AgentTurnOrigin {
 async fn find_flow_approval_requested(
     rx: &mut tinybus::events::EventReceiver<crate::core::events::DomainEvent>,
     expected_flow_id: &str,
-) -> (String, String, String) {
+) -> (String, String, String, serde_json::Value) {
     loop {
         match rx.recv().await {
             Some(crate::core::events::DomainEvent::FlowApprovalRequested {
@@ -171,8 +171,11 @@ async fn find_flow_approval_requested(
                 flow_id,
                 run_id,
                 tool_name,
+                args_redacted,
                 ..
-            }) if flow_id == expected_flow_id => return (request_id, run_id, tool_name),
+            }) if flow_id == expected_flow_id => {
+                return (request_id, run_id, tool_name, args_redacted)
+            }
             Some(_) => continue,
             None => panic!("the bus closed before the expected event arrived"),
         }
@@ -219,6 +222,8 @@ async fn find_approval_decided(
 
 #[path = "gate_agent_tests.rs"]
 mod agent_tests;
+#[path = "gate_argument_fit_tests.rs"]
+mod argument_fit_tests;
 #[path = "gate_core_flow_tests.rs"]
 mod core_flow_tests;
 #[path = "gate_engine_tests.rs"]
@@ -241,6 +246,8 @@ mod saas_grant_tests;
 mod subagent_tests;
 #[path = "gate_tenant_tests.rs"]
 mod tenant_tests;
+#[path = "gate_thread_route_tests.rs"]
+mod thread_route_tests;
 #[path = "gate_triage_tests.rs"]
 mod triage_tests;
 #[path = "gate_ttl_and_triage_tests.rs"]

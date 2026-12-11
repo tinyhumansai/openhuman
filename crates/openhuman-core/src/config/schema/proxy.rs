@@ -323,8 +323,12 @@ fn service_selector_matches(selector: &str, service_key: &str) -> bool {
 }
 
 fn validate_proxy_url(field: &str, url: &str) -> Result<()> {
-    let parsed = reqwest::Url::parse(url)
-        .with_context(|| format!("Invalid {field} URL: '{url}' is not a valid URL"))?;
+    let parsed = reqwest::Url::parse(url).with_context(|| {
+        format!(
+            "Invalid {field} URL: '{}' is not a valid URL",
+            super::storage::redact_url(url)
+        )
+    })?;
 
     match parsed.scheme() {
         "http" | "https" | "socks5" | "socks5h" => {}

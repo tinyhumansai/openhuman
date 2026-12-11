@@ -300,14 +300,14 @@ pub mod credentials {
     }
     pub mod session_state {
         pub use openhuman_core::credentials::session_state::{
-            build_session_state, check_session_backend, classify_session_token,
-            current_session_is_local, get_session_token, is_local_session_token,
-            load_app_session_profile, load_app_session_profile_read_only, local_session_user_id,
-            normalize_session_backend, parse_fields_value, profile_name_or_default,
-            require_live_session_token, session_state_from_profile, session_token_for_config,
-            session_token_from_profile, summarize_auth_profile, user_id_from_jwt_claims,
-            CredentialKind, SessionTokenCheck, LOCAL_SESSION_USER_ID, SESSION_EXPIRES_AT_META,
-            SESSION_ISSUING_BACKEND_META,
+            build_session_state, check_session_backend, check_session_endpoint,
+            classify_session_token, current_session_is_local, get_session_token,
+            is_local_session_token, load_app_session_profile, load_app_session_profile_read_only,
+            local_session_user_id, normalize_session_backend, parse_fields_value,
+            profile_name_or_default, require_live_session_token, session_state_from_profile,
+            session_token_for_config, session_token_from_profile, summarize_auth_profile,
+            user_id_from_jwt_claims, CredentialKind, SessionTokenCheck, LOCAL_SESSION_USER_ID,
+            SESSION_EXPIRES_AT_META, SESSION_ISSUING_BACKEND_META,
         };
     }
     pub mod backend_credential {
@@ -552,6 +552,7 @@ pub mod skills {
 }
 
 pub mod storage {
+    pub use openhuman_core::storage::replace_file::replace_file;
     pub use openhuman_core::storage::{
         block_on, block_on_anyhow, clear, configured_url, driver_is_shared, install,
         install_for_url, installed, installed_url, open, url_from, StorageBackend, StorageUrl,

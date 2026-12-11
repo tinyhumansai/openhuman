@@ -15,6 +15,7 @@
 
 mod embedding_scope;
 mod factory;
+mod local_only;
 mod rpc;
 mod schemas;
 

@@ -9,17 +9,27 @@
 
 use super::*;
 
-/// Authorizes a connecting socket and, when it passes, marks it authenticated
-/// and registers its event handlers. A refused socket gets neither; the
-/// connect handler disconnects it.
+#[derive(Debug)]
+pub(super) struct ConnectRefused;
+
+impl std::fmt::Display for ConnectRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("unauthorized")
+    }
+}
+
+impl std::error::Error for ConnectRefused {}
+
 pub(super) fn authorize_and_register(
     socket: &SocketRef,
     token: Option<String>,
     preflight_gate: Option<super::super::auth::PreflightGate>,
-) {
-    if authorize(socket, token, &preflight_gate) {
-        register_event_handlers(socket, preflight_gate);
+) -> Result<(), ConnectRefused> {
+    if !authorize(socket, token, &preflight_gate) {
+        return Err(ConnectRefused);
     }
+    register_event_handlers(socket, preflight_gate);
+    Ok(())
 }
 
 fn authorize(

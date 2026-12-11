@@ -23,6 +23,8 @@ fn ctx(dir: &str) -> Arc<CoreContext> {
         session_agent: None,
         profile: None,
         profile_admission: Arc::new(()),
+        #[cfg(feature = "channels")]
+        hosted_runtimes: Default::default(),
         agent: Default::default(),
         bare: false,
     })
@@ -459,6 +461,8 @@ fn degraded_context_rejects_workspace_bound_stores() {
         session_agent: None,
         profile: None,
         profile_admission: Arc::new(()),
+        #[cfg(feature = "channels")]
+        hosted_runtimes: Default::default(),
         agent: Default::default(),
         bare: false,
     };

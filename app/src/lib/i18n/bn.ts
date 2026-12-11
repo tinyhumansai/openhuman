@@ -1647,6 +1647,7 @@ const messages: TranslationMap = {
   'chat.flowProposal.error': 'ওয়ার্কফ্লো সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
   'chat.flowProposal.versionConflict':
     'প্রস্তাবটি তৈরির পরে এই ওয়ার্কফ্লো পরিবর্তিত হয়েছে, তাই এটি ওভাররাইট করা হয়নি। একটি নতুন সংশোধন চান।',
+  'chat.flowProposal.loadError': 'তুলনার জন্য সংরক্ষিত ফ্লো লোড করা যায়নি।',
   'chat.flowProposal.enableError':
     'ওয়ার্কফ্লো সংরক্ষিত হয়েছে, কিন্তু সক্ষম করা যায়নি। আবার চেষ্টা করুন, বা Workflows পৃষ্ঠা থেকে সক্ষম করুন।',
   'chat.flowProposal.savedConfirmation': 'সংরক্ষিত হয়েছে',
@@ -1673,6 +1674,14 @@ const messages: TranslationMap = {
     'নিচে একটি পদ্ধতি বেছে নিন: লিঙ্ক করতে ম্যানেজড OpenHuman বটে বার্তা পাঠান, অথবা @BotFather থেকে আপনার নিজের বট টোকেন পেস্ট করুন।',
   'channels.connectHelp.slackNote':
     'Slack খুঁজছেন? Slack এখানে মেসেজিং চ্যানেল হিসেবে নয়, সংযোগ → OAuth-এ একটি অ্যাপ হিসেবে সংযুক্ত হয়।',
+  'channels.yuanbao.allowAnyone': 'যে কাউকে বটকে বার্তা পাঠাতে দিন',
+  'channels.yuanbao.allowAnyoneHint':
+    'বটটি খুঁজে পাওয়া যে কেউ আপনার এজেন্টের সাথে কথা বলতে পারবে।',
+  'channels.yuanbao.allowedUsers': 'অনুমোদিত Yuanbao ব্যবহারকারী আইডি',
+  'channels.yuanbao.allowedUsersPlaceholder':
+    'কমা দিয়ে আলাদা করা Yuanbao ব্যবহারকারী আইডি যারা বটকে বার্তা পাঠাতে পারবে',
+  'channels.yuanbao.allowedUsersRequired':
+    'অন্তত একটি Yuanbao ব্যবহারকারী আইডি যোগ করুন, অথবা যে কাউকে বটকে বার্তা পাঠাতে দিন',
   'channels.yuanbao.connect': 'সংযোগ করুন',
   'channels.yuanbao.connecting': 'সংযোগ হচ্ছে…',
   'channels.yuanbao.fieldRequired': '{field} আবশ্যক',
@@ -2055,7 +2064,17 @@ const messages: TranslationMap = {
   'flows.copilot.proposalTitle': 'প্রস্তাবিত পরিবর্তন',
   'flows.copilot.added': '{count}টি যোগ হয়েছে',
   'flows.copilot.removed': '{count}টি সরানো হয়েছে',
-  'flows.copilot.noChanges': 'এই প্রস্তাব কোনো নোড পরিবর্তন করে না।',
+  'flows.copilot.noChanges': 'এই প্রস্তাবে কোনো ধাপ বা সংযোগের পরিবর্তন নেই।',
+  'flows.copilot.field.kind': 'ধরন',
+  'flows.copilot.field.name': 'নাম',
+  'flows.copilot.field.ports': 'পোর্ট',
+  'flows.copilot.field.typeVersion': 'ধরনের সংস্করণ',
+  'flows.copilot.field.config': 'সেটিং',
+  'flows.copilot.field.requireApproval': 'অনুমোদন প্রয়োজন',
+  'flows.copilot.changed': '{count}টি পরিবর্তিত',
+  'flows.copilot.connectionsChanged': '{count}টি সংযোগ পরিবর্তিত',
+  'flows.copilot.diff.before': 'আগে',
+  'flows.copilot.diff.after': 'পরে',
   'flows.copilot.acceptAndSave': 'গ্রহণ ও সংরক্ষণ করুন',
   'flows.copilot.saveAndEnable': 'সংরক্ষণ ও সক্রিয় করুন',
   'flows.copilot.saving': 'সংরক্ষণ করা হচ্ছে…',
@@ -2313,6 +2332,12 @@ const messages: TranslationMap = {
   'flows.enableApproval.enableAnyway': 'তবুও চালু করুন',
   'flows.enableApproval.granting': 'অনুমোদন করা হচ্ছে…',
   'flows.enableApproval.error': 'অনুমোদনগুলো সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
+  'flows.enableApproval.changed':
+    'আপনি পর্যালোচনা করার পরে এই ওয়ার্কফ্লো পরিবর্তিত হয়েছে, তাই কিছুই অনুমোদিত বা চালু করা হয়নি। আবার পর্যালোচনা করুন।',
+  'flows.enableApproval.changedAfterApproval':
+    'আপনার অনুমোদন সংরক্ষণের পরে এই ওয়ার্কফ্লো পরিবর্তিত হয়েছে, তাই এটি চালু করা হয়নি। আবার পর্যালোচনা করুন।',
+  'flows.enableApproval.changedAfterSave':
+    'আপনি সংরক্ষণ করার পর অন্য কেউ এই ওয়ার্কফ্লো পরিবর্তন করেছে। পর্যালোচনা করতে বর্তমান সংস্করণটি লোড করুন।',
   'flows.enableApproval.blockedHint': 'আপনার এজেন্ট অ্যাক্সেস সেটিংস দ্বারা অবরুদ্ধ।',
   'flows.enableApproval.dynamicHint':
     'ওয়ার্কফ্লো চলার সময় নির্ধারিত হয়; প্রয়োজনে আপনাকে জিজ্ঞাসা করবে।',

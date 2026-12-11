@@ -91,5 +91,7 @@ mod credential_per_user_storage_tests;
 mod credential_policy_tests;
 #[path = "ops_credential_tests.rs"]
 mod credential_tests;
+#[path = "ops_credential_user_id_tests.rs"]
+mod credential_user_id_tests;
 #[path = "ops_provider_oauth_tests.rs"]
 mod provider_oauth_tests;

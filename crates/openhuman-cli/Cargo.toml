@@ -623,6 +623,7 @@ default = [
     "scheduler-gate",
     "file-logging",
     "modules",
+    "security-module",
     "jev",
     "inbound-queues",
     "storage-sqlite",

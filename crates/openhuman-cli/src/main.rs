@@ -3,22 +3,22 @@
 //! The binary depends on `openhuman-rpc` alone. The doctor command is handled
 //! in this CLI host before the generic namespace dispatcher; other commands
 //! continue through [`openhuman_rpc::host::cli`]. This file owns process-level
-//! details: SIGPIPE, the early `.env`, and (with `crash-reporting`) the shared
-//! Sentry client.
+//! details: SIGPIPE, the early `OPENHUMAN_DOTENV_PATH` load, and (with
+//! `crash-reporting`) the shared Sentry client.
 
 use openhuman_rpc::embed::process;
 
 fn main() -> std::process::ExitCode {
     restore_default_sigpipe();
 
-    // Load `.env` before Sentry so a DSN defined only in the dotenv file is
-    // visible at startup. Honors `OPENHUMAN_DOTENV_PATH` and never overwrites
-    // variables already in the environment; the dispatcher loads it again
-    // with the same rules, which is a no-op by then.
+    // Load `OPENHUMAN_DOTENV_PATH` before Sentry so a DSN defined only in that
+    // file is visible at startup. The dispatcher's second load is a no-op.
     if let Err(err) = process::load_dotenv_for_cli() {
         // Not fatal here: the dispatcher re-runs the load and reports it.
         log::debug!("[cli] early dotenv load failed: {err}");
     }
+
+    openhuman_rpc::server::listen_port::adopt_handed_listener_from_env();
 
     // Local development only: link the module implementation crates in and
     // register them with the core's linked-module seam. They are served only

@@ -98,14 +98,23 @@ pub(crate) fn from_staged_parts(
                 alt_text,
             } => {
                 let file = files.next().expect("media count was checked");
-                output.push((
+                let media = stored_media(media, file);
+                // Bytes without an image signature were staged as a file; keep
+                // the part's kind in step with what was stored.
+                let part = if file.mime.starts_with("image/") {
                     ContentPart::Image {
-                        media: stored_media(media, file),
+                        media,
                         caption: caption.clone(),
                         alt_text: alt_text.clone(),
-                    },
-                    file.path.clone(),
-                ));
+                    }
+                } else {
+                    ContentPart::File {
+                        file_name: media.file_name.clone(),
+                        media,
+                        caption: caption.clone(),
+                    }
+                };
+                output.push((part, file.path.clone()));
             }
             ContentPart::Audio {
                 media,

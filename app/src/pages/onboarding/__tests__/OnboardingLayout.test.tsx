@@ -305,6 +305,24 @@ describe('OnboardingLayout — Joyride walkthrough integration (#1123)', () => {
     );
   });
 
+  it('keeps a saved selection with every tool switched off', async () => {
+    const { mockSetOnboardingTasks } = await setupLayout({
+      accessibilityPermissionGranted: false,
+      enabledTools: [],
+      disabledTools: ['shell', 'shell_process'],
+      connectedSources: [],
+      updatedAtMs: 1,
+    });
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('complete-btn'));
+    });
+
+    expect(mockSetOnboardingTasks).toHaveBeenCalledWith(
+      expect.objectContaining({ enabledTools: [], disabledTools: ['shell', 'shell_process'] })
+    );
+  });
+
   /**
    * Same read-through guard as `ToolsPanel.test.tsx`, for the other writer.
    *

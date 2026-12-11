@@ -40,7 +40,12 @@ import {
 } from '../../../../services/gatewayService';
 import { setCoreMode } from '../../../../store/coreModeSlice';
 import { useAppDispatch } from '../../../../store/hooks';
-import { storeCoreMode, storeGatewayId } from '../../../../utils/configPersistence';
+import {
+  clearStoredCoreToken,
+  storeCoreMode,
+  storeGatewayId,
+  storeRpcUrl,
+} from '../../../../utils/configPersistence';
 import Button from '../../../ui/Button';
 import { SettingsRow, SettingsSection, SettingsTextField } from '../../controls';
 
@@ -179,6 +184,8 @@ const GatewaySection = ({ available }: Props) => {
       // The shell now answers `core_rpc_url` / `core_rpc_token` from this
       // gateway, so drop the renderer's cached copies — otherwise the next call
       // goes to the previous core with the previous bearer.
+      storeRpcUrl('');
+      clearStoredCoreToken();
       clearCoreRpcUrlCache();
       clearCoreRpcTokenCache();
       if (id === DESKTOP_GATEWAY_ID) {

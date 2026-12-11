@@ -32,7 +32,7 @@ use super::provider::resolve_subagent_source;
 
 #[path = "runner_prompt.rs"]
 mod runner_prompt;
-use runner_prompt::load_typed_prompt_source;
+use runner_prompt::{hook_task_text, load_typed_prompt_source};
 
 /// Runtime spawn-hierarchy gate decision for one delegation hop.
 ///
@@ -233,10 +233,7 @@ pub(crate) async fn run_subagent_direct_with_native_context(
             .as_deref()
             .and_then(|reg| reg.get(&parent.agent_definition_id));
         tier_gate_decision(parent_def, definition, &parent.agent_definition_id, &task_id)?;
-        // Configured `subagentStart` hooks — the last gate before a spawn costs
-        // anything. Placed after the tier gate so a spawn the graph already
-        // forbids never reaches a user script, and before config load so a
-        // denied spawn has no side effects at all.
+        let hook_task = hook_task_text(&options, task_prompt);
         if let Err(reason) = crate::hooks::ops::subagent_starting(
             tinyagents_hooks::command::context::TurnIdentity {
                 conversation_id: Some(parent.session_id.clone()),
@@ -245,7 +242,7 @@ pub(crate) async fn run_subagent_direct_with_native_context(
                 ..Default::default()
             },
             &definition.id,
-            task_prompt,
+            &hook_task,
         )
         .await
         {

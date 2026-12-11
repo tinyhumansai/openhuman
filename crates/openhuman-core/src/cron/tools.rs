@@ -49,6 +49,25 @@ pub fn widen_named_scope(names: &mut Vec<String>) {
     log::debug!("[cron][tools] named scope lists `cron`; widened to its per-operation tools");
 }
 
+/// The refusal a `Sandboxed` run gets for creating, retargeting or running a
+/// shell job: those run on the host, outside the agent's sandbox. Direct
+/// dispatch carries no run context and is never refused.
+pub(crate) fn refuse_shell_job_from_jail(
+    context: Option<&dyn tinytools::ToolRunContext>,
+) -> Option<tinytools::ToolResult> {
+    let sandboxed = crate::agent::tinyagents::host::run_context::sandbox_mode_for_tool(context)
+        == Some(tinyagents_definition::SandboxMode::Sandboxed);
+    if !sandboxed {
+        return None;
+    }
+    log::debug!("[cron][tools] refused a shell job for a sandboxed agent");
+    Some(tinytools::ToolResult::error(
+        "Shell jobs run on the host, outside this agent's sandbox, so a sandboxed agent \
+         cannot schedule or run them. Agent jobs (a `prompt`) are still allowed."
+            .to_string(),
+    ))
+}
+
 /// Register the per-operation scheduler tools and the deferred collapsed `cron`.
 pub(crate) fn tools(
     config: std::sync::Arc<crate::config::Config>,

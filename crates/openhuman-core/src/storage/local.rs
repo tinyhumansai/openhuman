@@ -236,9 +236,9 @@ pub fn backend_for(workspace_dir: &Path) -> Result<Arc<dyn StorageBackend>> {
     workspace_default(workspace_dir)
 }
 
-/// The workspace's own default backend, opened on first use, for a caller that
-/// already found no installed backend.
-fn workspace_default(workspace_dir: &Path) -> Result<Arc<dyn StorageBackend>> {
+/// The workspace's own default backend, opened on first use, whatever backend
+/// is installed.
+pub(crate) fn workspace_default(workspace_dir: &Path) -> Result<Arc<dyn StorageBackend>> {
     let cell = workspace_backend(workspace_dir);
     if let Some(backend) = cell.get() {
         return Ok(Arc::clone(backend));

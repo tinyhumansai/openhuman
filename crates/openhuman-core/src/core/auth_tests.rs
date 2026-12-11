@@ -146,3 +146,16 @@ fn a_descriptor_open_on_the_old_token_never_sees_the_new_one() {
     assert_eq!(seen, "old");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "new");
 }
+
+#[test]
+fn operator_supplied_needs_a_real_secret() {
+    for token in [
+        "",
+        "   ",
+        "CHANGE_ME_BEFORE_DEPLOY",
+        " CHANGE_ME_BEFORE_DEPLOY\n",
+    ] {
+        assert!(!is_operator_supplied(token), "{token:?}");
+    }
+    assert!(is_operator_supplied(&generate_token()));
+}
