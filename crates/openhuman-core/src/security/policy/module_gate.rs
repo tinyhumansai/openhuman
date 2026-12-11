@@ -64,6 +64,12 @@ pub(crate) fn unchecked_action_class(
     }
 }
 
+/// The account config file is host state on every route, whatever the module
+/// answered: never usable, always internal.
+fn account_config_answer(kind: PathKind) -> bool {
+    kind == PathKind::Internal
+}
+
 /// Every path passes every check but [`PathKind::Internal`] when security is
 /// disabled.
 fn unchecked_path_answers(kind: PathKind, paths: &[PathBuf]) -> Vec<bool> {
@@ -83,7 +89,13 @@ impl SecurityPolicy {
         if crate::security::switch::disabled().is_some() {
             return Ok(unchecked_path_answers(kind, paths));
         }
-        self.native_check_paths(kind, paths).await
+        let mut answers = self.native_check_paths(kind, paths).await?;
+        for (answer, path) in answers.iter_mut().zip(paths) {
+            if self.names_account_config(path).await {
+                *answer = account_config_answer(kind);
+            }
+        }
+        Ok(answers)
     }
 
     /// Whether `path` passes `kind`. A path the module could not be asked about is
@@ -104,7 +116,14 @@ impl SecurityPolicy {
             return unchecked_path_answers(kind, paths);
         }
         match self.native_check_paths_blocking(kind, paths) {
-            Ok(answers) if answers.len() == paths.len() => answers,
+            Ok(mut answers) if answers.len() == paths.len() => {
+                for (answer, path) in answers.iter_mut().zip(paths) {
+                    if self.names_account_config_blocking(path) {
+                        *answer = account_config_answer(kind);
+                    }
+                }
+                answers
+            }
             Ok(_) => {
                 log::warn!("[security][path] answer length mismatch; every path refused");
                 vec![false; paths.len()]
@@ -144,6 +163,9 @@ impl SecurityPolicy {
     pub fn is_internal_blocking(&self, path: &Path) -> bool {
         if crate::security::switch::disabled().is_some() {
             return false;
+        }
+        if self.names_account_config_blocking(path) {
+            return true;
         }
         match self.native_check_paths_blocking(PathKind::Internal, &[path.to_path_buf()]) {
             Ok(answers) if answers.len() == 1 => answers[0],

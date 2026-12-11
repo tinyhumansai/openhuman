@@ -715,3 +715,6 @@ mod jailed_shell;
 
 #[path = "security_gate_origin_approval_tests.rs"]
 mod origin_approval;
+
+#[path = "security_gate_approval_target_tests.rs"]
+mod approval_target;

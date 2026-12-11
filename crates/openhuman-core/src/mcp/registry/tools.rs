@@ -252,6 +252,19 @@ registry_tool! {
 impl Tool for McpRegistryToolCallTool {
     spec_metadata!();
 
+    async fn indirect_target_async(
+        &self,
+        args: &Value,
+    ) -> anyhow::Result<Option<tinytools::IndirectCall>> {
+        super::call_target::installed_tool_target(
+            &self.config,
+            &req_str(args, "server_id")?,
+            &req_str(args, "tool_name")?,
+            args.get("arguments").cloned(),
+        )
+        .await
+    }
+
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
         let sid = req_str(&args, "server_id")?;
         let tool_name = req_str(&args, "tool_name")?;

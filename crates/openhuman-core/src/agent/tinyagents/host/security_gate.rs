@@ -80,7 +80,7 @@ use tinyagents_harness::error::Result as TaResult;
 use tinyagents_harness::host::security_gate::{GateDecision, ToolCallRequest};
 
 use crate::agent::tinyagents::policy_denial::PolicyDenial;
-use crate::security::approval::{summarize_action, ApprovalGate, ApprovalTurnContext, GateOutcome};
+use crate::security::approval::{approval_target, ApprovalGate, ApprovalTurnContext, GateOutcome};
 use crate::security::policy::{GateDecision as PolicyGateDecision, SecurityPolicy};
 use tinytools::{PermissionLevel, Tool};
 use tinytools::{ToolPolicyAction, ToolPolicySession};
@@ -514,10 +514,11 @@ impl OpenHumanSecurityGate {
         gate: &ApprovalGate,
         call: &ToolCallRequest,
     ) -> GateDecision {
-        let summary = summarize_action(&call.tool_name, &call.arguments);
+        let target = approval_target(&call.tool_name, &call.arguments);
         tracing::debug!(
             target: "tinyagents",
             tool = %call.tool_name,
+            approval_name = %target.identity,
             agent = %call.agent_id,
             call_id = ?call.call_id.as_ref().map(|c| c.as_str()),
             "[tinyagents::host::security] parking tool call on the approval gate"
@@ -530,7 +531,13 @@ impl OpenHumanSecurityGate {
             .turn_origin()
             .filter(|origin| origin.requires_approval());
         let (outcome, request_id) = gate
-            .intercept_audited(&turn, &call.tool_name, &summary, call.arguments.clone())
+            .intercept_audited_for_call(
+                &turn,
+                &target.identity,
+                &target.summary,
+                call.arguments.clone(),
+                call.call_id.as_ref().map(|c| c.as_str()),
+            )
             .await;
         if matches!(outcome, GateOutcome::Allow) {
             // Only an approval that persisted a row yields an id; the

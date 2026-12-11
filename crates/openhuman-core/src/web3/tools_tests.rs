@@ -8,7 +8,7 @@ fn tool(name: &str) -> ModuleTool {
 }
 
 #[test]
-fn web3_execute_tools_are_external_effects_that_need_write_permission() {
+fn web3_execute_tools_need_write_permission_and_raise_only_the_forced_card() {
     for name in [
         "web3_swap_execute",
         "web3_bridge_execute",
@@ -16,8 +16,9 @@ fn web3_execute_tools_are_external_effects_that_need_write_permission() {
     ] {
         let tool = tool(name);
         assert!(
-            tool.external_effect_with_args(&serde_json::json!({"quoteId": "q", "confirmed": true})),
-            "{name} broadcasts a transaction and must reach the approval gate"
+            !tool
+                .external_effect_with_args(&serde_json::json!({"quoteId": "q", "confirmed": true})),
+            "{name}"
         );
         assert_eq!(
             tool.permission_level_with_args(&serde_json::json!({})),

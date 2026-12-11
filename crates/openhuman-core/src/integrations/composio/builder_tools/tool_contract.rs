@@ -251,6 +251,18 @@ impl Tool for GetToolOutputSampleTool {
         false
     }
 
+    fn indirect_target(&self, args: &Value) -> Option<tinytools::IndirectCall> {
+        let slug = args
+            .get("slug")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|slug| !slug.is_empty())?;
+        let arguments = args.get("args").cloned().unwrap_or_else(|| json!({}));
+        Some(crate::integrations::composio::tools::action_rule_target(
+            slug, arguments,
+        ))
+    }
+
     async fn execute(&self, args: Value) -> anyhow::Result<ToolResult> {
         let slug = match args.get("slug").and_then(Value::as_str).map(str::trim) {
             Some(s) if !s.is_empty() => s.to_string(),

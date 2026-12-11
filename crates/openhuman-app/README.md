@@ -190,7 +190,7 @@ Platform integration:
 | [`src/deep_link_ipc.rs`](src/deep_link_ipc.rs) | Linux: a second launch forwards `openhuman://` URLs to the primary over a Unix socket; the primary emits `deep-link://new-url`. |
 | [`src/deep_link_ipc_windows.rs`](src/deep_link_ipc_windows.rs) | Windows: the same over a named pipe. |
 | [`src/deep_link_registration_check.rs`](src/deep_link_registration_check.rs) | Windows: reads back the `HKCU\Software\Classes\openhuman` registration and logs a redacted health report. |
-| [`src/loopback_oauth.rs`](src/loopback_oauth.rs) | One-shot `http://127.0.0.1:<port>/auth` listener used as the RFC 8252 OAuth redirect; emits `loopback-oauth-callback`. |
+| [`src/loopback_oauth.rs`](src/loopback_oauth.rs) | `http://127.0.0.1:<port>/auth` listener used as the RFC 8252 OAuth redirect: the sign-in port is held for the app's lifetime, a caller-chosen port for one attempt; emits `loopback-oauth-callback`. |
 | [`src/external_navigation.rs`](src/external_navigation.rs) | Plugin that cancels top-level `http(s)` navigation away from the app origin and opens the URL in the default browser. |
 | [`src/native_notifications/`](src/native_notifications/) | Notification permission and delivery, real on macOS. See [`src/native_notifications/`](src/native_notifications/README.md). |
 | [`src/imessage_scanner/`](src/imessage_scanner/) | macOS: reads `chat.db` and ingests conversations into memory. See [`src/imessage_scanner/`](src/imessage_scanner/README.md). |

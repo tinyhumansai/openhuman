@@ -24,6 +24,20 @@ use super::scope_gate::{
     scope_error_message, ToolDecision,
 };
 
+/// A call of the Composio action `slug`, described as its per-action tool is,
+/// for tool rules evaluated on a tool that reaches the action.
+pub(crate) fn action_rule_target(slug: &str, arguments: Value) -> tinytools::IndirectCall {
+    let mut target = tinytools::ToolSubject::named(slug).with_permission(PermissionLevel::Write);
+    target.family = toolkit_from_slug(slug);
+    target.category = Some(ToolCategory::Workflow);
+    target.exposure = Some(tinytools::ToolExposure::Deferred);
+    target.side_effects = Some(tinytools::ToolSideEffects {
+        external_service: !listed_read_only(slug),
+        ..tinytools::ToolSideEffects::default()
+    });
+    tinytools::IndirectCall::new(target).with_arguments(arguments)
+}
+
 pub struct ComposioExecuteTool {
     /// Held instead of a pre-baked `ComposioClient` so the
     /// [`crate::config::ComposioConfig::mode`] toggle is
@@ -110,18 +124,8 @@ impl Tool for ComposioExecuteTool {
             .and_then(Value::as_str)
             .map(str::trim)
             .filter(|slug| !slug.is_empty())?;
-        let mut target =
-            tinytools::ToolSubject::named(slug).with_permission(PermissionLevel::Write);
-        target.family = toolkit_from_slug(slug);
-        target.category = Some(ToolCategory::Workflow);
-        // Every per-action tool is registered as `Deferred`.
-        target.exposure = Some(tinytools::ToolExposure::Deferred);
-        target.side_effects = Some(tinytools::ToolSideEffects {
-            external_service: !listed_read_only(slug),
-            ..tinytools::ToolSideEffects::default()
-        });
         let arguments = args.get("arguments").cloned().unwrap_or_else(|| json!({}));
-        Some(tinytools::IndirectCall::new(target).with_arguments(arguments))
+        Some(action_rule_target(slug, arguments))
     }
     async fn execute(&self, args: Value) -> anyhow::Result<ToolResult> {
         let ctx = dispatch_ctx_for_tool(None);

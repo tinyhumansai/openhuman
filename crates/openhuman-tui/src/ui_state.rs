@@ -144,6 +144,7 @@ pub struct UiState {
     pub login_url: Option<zeroize::Zeroizing<String>>,
     pub login_port: Option<u16>,
     pub login_cancel: Option<super::session::LoginCancellation>,
+    pub login_listener: super::session::CallbackListener,
 }
 
 impl UiState {
@@ -232,6 +233,7 @@ impl UiState {
             login_url: None,
             login_port: None,
             login_cancel: None,
+            login_listener: Default::default(),
         }
     }
 

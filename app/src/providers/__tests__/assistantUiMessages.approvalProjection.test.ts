@@ -95,6 +95,51 @@ describe('a parked approval in the runtime projection', () => {
     expect(done?.approval).toBeUndefined();
   });
 
+  it('attaches to neither of two unsettled calls of the same tool when the gate names no call', () => {
+    const messages = buildRuntimeMessages([msg()], null, {
+      isRunning: true,
+      pendingApproval: GATE,
+      liveTimeline: [tool({ id: 'call-a' }), tool({ id: 'call-b', seq: 1 })],
+    });
+
+    const parts = toolParts(messages.at(-1)!);
+    expect(parts.find(part => part.toolCallId === 'call-a')?.approval).toBeUndefined();
+    expect(parts.find(part => part.toolCallId === 'call-b')?.approval).toBeUndefined();
+    const gated = parts.filter(part => part.approval !== undefined);
+    expect(gated.map(part => part.toolCallId)).toEqual(['__openhuman_approval__:appr-1']);
+  });
+
+  it('attaches a confirmation without a call id to the one running call of that tool', () => {
+    // A confirmation raised from inside a running tool (the browser asking
+    // before it submits) carries no call id; the single running `browser`
+    // row is the call it belongs to.
+    const messages = buildRuntimeMessages([msg()], null, {
+      isRunning: true,
+      pendingApproval: { ...GATE, toolName: 'browser' },
+      liveTimeline: [
+        tool({ id: 'call-done', name: 'browser', status: 'success', result: 'ok' }),
+        tool({ id: 'call-browser', name: 'browser', seq: 1 }),
+        tool({ id: 'call-shell', seq: 2 }),
+      ],
+    });
+
+    const gated = toolParts(messages.at(-1)!).filter(part => part.approval !== undefined);
+    expect(gated.map(part => part.toolCallId)).toEqual(['call-browser']);
+    expect(allToolCallIds(messages)).toEqual(['call-done', 'call-browser', 'call-shell']);
+  });
+
+  it('attaches to exactly the call the gate names among calls of the same tool', () => {
+    const messages = buildRuntimeMessages([msg()], null, {
+      isRunning: true,
+      pendingApproval: { ...GATE, toolCallId: 'call-a' },
+      liveTimeline: [tool({ id: 'call-a' }), tool({ id: 'call-b', seq: 1 })],
+    });
+
+    const gated = toolParts(messages.at(-1)!).filter(part => part.approval !== undefined);
+    expect(gated.map(part => part.toolCallId)).toEqual(['call-a']);
+    expect(allToolCallIds(messages)).toEqual(['call-a', 'call-b']);
+  });
+
   it('still prompts when the projection reports the turn already finished', () => {
     // `chat_done` has not fired for a parked turn — it is stopped, not
     // finished — but a snapshot race can report `isRunning: false` anyway.

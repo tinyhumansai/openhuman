@@ -401,6 +401,17 @@ pub async fn approval_decide(
             "[approval] '{}' approved; an agent's 'Always allow' comes from its own access",
             row.tool_name
         ));
+    } else if decision == ApprovalDecision::ApproveAlwaysForTool
+        && !super::is_grantable(&row.tool_name)
+    {
+        tracing::info!(
+            tool = row.tool_name.as_str(),
+            "[rpc:approval_decide] call target unreadable; approved once and not saved"
+        );
+        logs.push(format!(
+            "[approval] '{}' approved once; it cannot be added to the Always-allow list",
+            row.tool_name
+        ));
     } else if decision == ApprovalDecision::ApproveAlwaysForTool {
         match crate::config::ops::add_auto_approve_tool(ctx, &row.tool_name).await {
             Ok(()) => {
@@ -436,7 +447,16 @@ pub async fn approval_decide(
     // UI should never offer but the RPC must not trust blindly) logs a
     // warning and no-ops the persistence — the decision itself still
     // resolved the parked call above, so the RPC does not fail.
-    if decision == ApprovalDecision::ApproveAlwaysForFlow {
+    if decision == ApprovalDecision::ApproveAlwaysForFlow && !super::is_grantable(&row.tool_name) {
+        tracing::info!(
+            tool = row.tool_name.as_str(),
+            "[rpc:approval_decide] call target unreadable; approved once and not saved for the flow"
+        );
+        logs.push(format!(
+            "[approval] '{}' approved once; it cannot be added to the flow's Always-allow list",
+            row.tool_name
+        ));
+    } else if decision == ApprovalDecision::ApproveAlwaysForFlow {
         match &row.source_context {
             Some(ApprovalSourceContext::Flow { flow_id, .. }) => {
                 match gate.insert_flow_trust(flow_id, &row.tool_name) {

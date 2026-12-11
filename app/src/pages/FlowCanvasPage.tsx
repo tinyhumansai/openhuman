@@ -775,6 +775,8 @@ function FlowEditor({
           navigate(`/flows/${result.flowId}`, { replace: true });
         }
       } else {
+        // A new save starts a new check; its own failure sets the warning again.
+        setChangedAfterSave(false);
         preauth
           .checkAfterSave(result.flowId, result.flowEnabled, result.savedVersion)
           .catch(err => {

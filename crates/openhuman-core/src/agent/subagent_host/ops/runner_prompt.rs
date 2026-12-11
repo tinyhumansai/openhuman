@@ -29,12 +29,28 @@ pub(super) async fn load_typed_prompt_source(
 }
 
 /// The task text a `subagentStart` hook sees: the forwarded context is
-/// included only when the child receives it.
+/// included whenever the child receives it. A fresh run receives it with the
+/// task; a reused session receives it in the follow-up message appended to its
+/// history; a checkpoint resume replays saved history that does not carry it.
 pub(super) fn hook_task_text(options: &super::SubagentRunOptions, task_prompt: &str) -> String {
-    match options.context.as_deref() {
-        Some(context) if options.initial_history.is_none() => {
-            format!("[Context]\n{context}\n\n{task_prompt}")
-        }
-        _ => task_prompt.to_owned(),
+    // Trimmed the same way the spawn prompt and the reused-session follow-up
+    // are built, so a padded context is still found in the follow-up.
+    let Some(context) = options
+        .context
+        .as_deref()
+        .map(str::trim)
+        .filter(|context| !context.is_empty())
+    else {
+        return task_prompt.to_owned();
+    };
+    let delivered = options.initial_history.as_ref().is_none_or(|history| {
+        history
+            .iter()
+            .any(|message| message.content.contains(context))
+    });
+    if delivered {
+        format!("[Context]\n{context}\n\n{task_prompt}")
+    } else {
+        task_prompt.to_owned()
     }
 }

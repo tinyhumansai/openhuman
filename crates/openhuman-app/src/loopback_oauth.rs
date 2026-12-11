@@ -1,27 +1,26 @@
 //! Loopback HTTP listener for OAuth / magic-link callbacks (RFC 8252).
 //!
 //! Used as the preferred desktop redirect target ahead of the `openhuman://`
-//! deep link: the frontend asks the shell to bind a one-shot HTTP server on a
-//! fixed loopback port, hands the resulting URL to the backend as
-//! `redirectUri`, and waits for the `loopback-oauth-callback` Tauri event.
+//! deep link: the frontend asks the shell for a callback URL, hands it to the
+//! backend as `redirectUri`, and waits for the `loopback-oauth-callback` Tauri
+//! event.
 //!
-//! Lifecycle is spawn-on-demand: each call to
-//! [`start_loopback_oauth_listener`] supersedes any previously-running
-//! listener, binds `127.0.0.1:<port>`, accepts connections until either the
-//! state-matching `/auth` request arrives or `timeout_secs` elapses, then
-//! shuts the listener down. If bind fails (port already in use), the command
-//! returns an error and the caller falls back to the deep-link path.
+//! The shell's own sign-in port ([`SIGN_IN_PORT`], else an ephemeral one) is
+//! bound on the first sign-in and held until the process exits; each start
+//! without a port arms a new attempt on it. A caller-chosen port lives for one
+//! attempt. Both bind `127.0.0.1` and `::1`, and starting either kind
+//! supersedes the other's attempt.
 //!
-//! Only the `/auth` path is honored — favicons and stray requests get a
-//! 404 and keep the loop alive. The state nonce is generated in the shell
-//! and returned to the caller; the backend must echo it back as `state=` on
-//! the redirect so a hostile page on the same loopback origin cannot fake a
-//! callback.
+//! Only `/auth` is honored: other paths get a 404, an `/auth` request whose
+//! `state=` matches no live attempt gets a 400, and on Linux a connection from
+//! another OS user's process gets a 403 before its request is read.
 
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
+use openhuman_rpc::loopback_peer::peer_is_current_user;
 use rand::RngCore;
 use serde::Serialize;
 use tauri::Emitter;
@@ -29,13 +28,17 @@ use tauri::Emitter;
 use crate::AppRuntime;
 type AppHandle = tauri::AppHandle<AppRuntime>;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpSocket};
 use tokio::sync::oneshot;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout, timeout_at};
+
+mod sockets;
+use sockets::LoopbackSockets;
 
 const LOOPBACK_CALLBACK_EVENT: &str = "loopback-oauth-callback";
+const SIGN_IN_PORT: u16 = 53824;
 const READ_BUFFER_BYTES: usize = 8 * 1024;
 const PER_CONNECTION_READ_TIMEOUT: Duration = Duration::from_secs(5);
+const ACCEPT_ERROR_BACKOFF: Duration = Duration::from_millis(200);
 
 struct ActiveListener {
     id: u64,
@@ -46,13 +49,83 @@ struct ActiveListener {
 static NEXT_LISTENER_ID: AtomicU64 = AtomicU64::new(1);
 static ACTIVE_LISTENER: Mutex<Option<ActiveListener>> = Mutex::new(None);
 
+struct Attempt {
+    state: String,
+    deadline: Instant,
+}
+
+type AttemptSlot = Arc<Mutex<Option<Attempt>>>;
+
+struct SignIn {
+    port: u16,
+    attempt: AttemptSlot,
+}
+
+static SIGN_IN: Mutex<Option<SignIn>> = Mutex::new(None);
+
+fn arm(slot: &AttemptSlot, state: String, lifetime: Duration) -> Instant {
+    let deadline = Instant::now() + lifetime;
+    *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(Attempt { state, deadline });
+    deadline
+}
+
+fn disarm_sign_in() {
+    disarm(&SIGN_IN);
+}
+
+fn disarm(held: &Mutex<Option<SignIn>>) {
+    if let Some(sign_in) = held.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        *sign_in
+            .attempt
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = None;
+    }
+}
+
+async fn supersede_for_explicit_start(
+    held: &Mutex<Option<SignIn>>,
+    active: Option<tauri::async_runtime::JoinHandle<()>>,
+) {
+    disarm(held);
+    if let Some(done) = active {
+        let _ = done.await;
+        disarm(held);
+    }
+}
+
+/// Bind `port`, or an ephemeral port when it is taken.
+fn bind_or_ephemeral(port: u16) -> Result<LoopbackSockets, String> {
+    LoopbackSockets::bind(port).or_else(|primary_err| {
+        log::warn!("[loopback-oauth] {primary_err}; retrying on an ephemeral port");
+        LoopbackSockets::bind(0)
+            .map_err(|err| format!("{primary_err}; ephemeral fallback also failed: {err}"))
+    })
+}
+
+/// Sockets are returned only by the call that bound them.
+fn hold_sign_in(
+    held: &Mutex<Option<SignIn>>,
+    port: u16,
+) -> Result<(u16, AttemptSlot, Option<LoopbackSockets>), String> {
+    let mut held = held.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(sign_in) = held.as_ref() {
+        return Ok((sign_in.port, sign_in.attempt.clone(), None));
+    }
+    let sockets = bind_or_ephemeral(port)?;
+    let port = sockets.port();
+    let attempt = AttemptSlot::default();
+    *held = Some(SignIn {
+        port,
+        attempt: attempt.clone(),
+    });
+    Ok((port, attempt, Some(sockets)))
+}
+
 #[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct StartResult {
     /// Full redirect URI the backend should redirect to, e.g.
     /// `http://127.0.0.1:53824/auth`. State is appended by the caller.
-    /// Serializes as `redirectUri` so the TS-side `result.redirectUri`
-    /// destructure works.
     pub redirect_uri: String,
     /// State nonce the backend must echo back as `?state=<value>`.
     pub state: String,
@@ -113,25 +186,6 @@ fn clear_active_listener(id: u64) {
     }
 }
 
-/// Bind a loopback TCP listener on the given port (or 0 for ephemeral). Sets
-/// SO_REUSEADDR so re-binding the same port soon after a previous listener
-/// dropped doesn't trip EADDRINUSE on the TIME_WAIT window.
-fn bind_loopback(port: u16) -> Result<TcpListener, String> {
-    let sock_addr: std::net::SocketAddr = format!("127.0.0.1:{port}")
-        .parse()
-        .map_err(|err| format!("parse 127.0.0.1:{port} failed: {err}"))?;
-    let socket = TcpSocket::new_v4().map_err(|err| format!("TcpSocket::new_v4 failed: {err}"))?;
-    socket
-        .set_reuseaddr(true)
-        .map_err(|err| format!("set_reuseaddr failed: {err}"))?;
-    socket
-        .bind(sock_addr)
-        .map_err(|err| format!("bind 127.0.0.1:{port} failed: {err}"))?;
-    socket
-        .listen(16)
-        .map_err(|err| format!("listen on 127.0.0.1:{port} failed: {err}"))
-}
-
 fn random_state_nonce() -> String {
     let mut bytes = [0u8; 16];
     rand::rng().fill_bytes(&mut bytes);
@@ -166,7 +220,7 @@ fn extract_state(query: &str) -> Option<&str> {
 enum RequestOutcome {
     /// `/auth` matched and state is valid. Caller should send 200, emit callback.
     AuthCallback { callback_url: String },
-    /// `/auth` matched but `state=` was missing or wrong. Caller sends 400.
+    /// `/auth` matched but `state=` did not match a live attempt. Caller sends 400.
     StateMismatch,
     /// Path is not `/auth`. Caller sends 404.
     NotFound,
@@ -175,7 +229,7 @@ enum RequestOutcome {
 }
 
 /// Classify one HTTP/1.x request received by the loopback accept loop.
-fn classify_request(head: &str, expected_state: &str, bound_port: u16) -> RequestOutcome {
+fn classify_request(head: &str, expected_state: Option<&str>, bound_port: u16) -> RequestOutcome {
     let target = match parse_request_target(head) {
         Some(t) => t.to_string(),
         None => return RequestOutcome::MethodNotAllowed,
@@ -191,7 +245,7 @@ fn classify_request(head: &str, expected_state: &str, bound_port: u16) -> Reques
     }
 
     match extract_state(query) {
-        Some(s) if s == expected_state => {
+        Some(s) if Some(s) == expected_state => {
             let callback_url = format!("http://127.0.0.1:{bound_port}{target}");
             RequestOutcome::AuthCallback { callback_url }
         }
@@ -240,157 +294,186 @@ fn http_response(status: &str, body: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+/// Classify `head` against the slot's attempt while it is live; a matching
+/// callback consumes the attempt.
+fn take_matching(slot: &AttemptSlot, head: &str, bound_port: u16) -> RequestOutcome {
+    let mut attempt = slot.lock().unwrap_or_else(PoisonError::into_inner);
+    let live = attempt
+        .as_ref()
+        .filter(|attempt| Instant::now() < attempt.deadline)
+        .map(|attempt| attempt.state.as_str());
+    let outcome = classify_request(head, live, bound_port);
+    if matches!(outcome, RequestOutcome::AuthCallback { .. }) {
+        *attempt = None;
+    }
+    outcome
+}
+
 #[tauri::command]
 pub async fn start_loopback_oauth_listener(
     app: AppHandle,
-    port: u16,
+    port: Option<u16>,
     timeout_secs: u64,
 ) -> Result<StartResult, String> {
-    // Await the previous listener's task ending so the OS has actually
-    // released the fixed loopback port. SO_REUSEADDR alone is not enough on
-    // macOS — the prior socket must be dropped first.
-    if let Some(done) = take_active_listener() {
-        let _ = done.await;
-    }
-
-    // Prefer the caller's requested port (so the backend allowlist, if any,
-    // matches) but fall back to an ephemeral OS-assigned port if the requested
-    // one is taken by another process (stale openhuman, second instance,
-    // unrelated service). The backend `redirectUri` whitelist restricts host
-    // but not port, so an ephemeral fallback is safe.
-    let listener: TcpListener = match bind_loopback(port) {
-        Ok(l) => l,
-        Err(primary_err) => {
-            log::warn!(
-                "[loopback-oauth] bind on requested port {port} failed ({primary_err}); retrying on ephemeral port"
-            );
-            bind_loopback(0).map_err(|err| {
-                format!(
-                    "bind 127.0.0.1:{port} failed ({primary_err}); ephemeral fallback also failed: {err}"
-                )
-            })?
+    let state = random_state_nonce();
+    let lifetime = Duration::from_secs(timeout_secs.max(1));
+    let emit = move |url: String| {
+        if let Err(err) = app.emit(LOOPBACK_CALLBACK_EVENT, CallbackPayload { url }) {
+            log::warn!("[loopback-oauth] emit callback event failed: {err}");
         }
     };
-    // Use the listener's actual bound port for the emitted callback URL so
-    // the frontend rewrite (`^https?://127.0.0.1:\d+/auth`) always matches,
-    // even if a future change moves to port 0.
-    let bound_port = listener
-        .local_addr()
-        .map(|addr| addr.port())
-        .unwrap_or(port);
-    log::info!("[loopback-oauth] listening on 127.0.0.1:{bound_port}");
 
-    let state = random_state_nonce();
-    let redirect_uri = format!("http://127.0.0.1:{bound_port}/auth");
-
-    let (cancel_tx, cancel_rx) = oneshot::channel::<()>();
-    let listener_id = NEXT_LISTENER_ID.fetch_add(1, Ordering::Relaxed);
-
-    let expected_state = state.clone();
-    let done = tauri::async_runtime::spawn(async move {
-        let lifetime = Duration::from_secs(timeout_secs.max(1));
-        let run = run_accept_loop(listener, app, expected_state, bound_port, cancel_rx);
-        match timeout(lifetime, run).await {
-            Ok(()) => log::info!("[loopback-oauth] listener finished"),
-            Err(_) => log::warn!(
-                "[loopback-oauth] listener timed out after {}s",
-                lifetime.as_secs()
-            ),
+    let bound_port = match port {
+        None => {
+            cancel_active_listener();
+            let (bound_port, attempt, sockets) = hold_sign_in(&SIGN_IN, SIGN_IN_PORT)?;
+            arm(&attempt, state.clone(), lifetime);
+            if let Some(sockets) = sockets {
+                log::info!("[loopback-oauth] holding sign-in port {bound_port}");
+                tauri::async_runtime::spawn(serve_held(
+                    sockets,
+                    attempt,
+                    peer_is_current_user,
+                    emit,
+                ));
+            }
+            bound_port
         }
-        clear_active_listener(listener_id);
-    });
-    install_active_listener(listener_id, cancel_tx, done);
+        Some(port) => {
+            supersede_for_explicit_start(&SIGN_IN, take_active_listener()).await;
+            let sockets = bind_or_ephemeral(port)?;
+            let bound_port = sockets.port();
+            log::info!("[loopback-oauth] listening on port {bound_port}");
+
+            let attempt = AttemptSlot::default();
+            let deadline = arm(&attempt, state.clone(), lifetime);
+            let (cancel_tx, cancel_rx) = oneshot::channel::<()>();
+            let listener_id = NEXT_LISTENER_ID.fetch_add(1, Ordering::Relaxed);
+            let done = tauri::async_runtime::spawn(async move {
+                let run = serve_callback(&sockets, &attempt, &peer_is_current_user, &emit);
+                tokio::select! {
+                    _ = cancel_rx => {
+                        log::debug!("[loopback-oauth] cancelled by new start or explicit stop");
+                    }
+                    finished = timeout_at(deadline.into(), run) => match finished {
+                        Ok(()) => log::info!("[loopback-oauth] listener finished"),
+                        Err(_) => log::warn!(
+                            "[loopback-oauth] listener timed out after {}s",
+                            lifetime.as_secs()
+                        ),
+                    },
+                }
+                clear_active_listener(listener_id);
+            });
+            install_active_listener(listener_id, cancel_tx, done);
+            bound_port
+        }
+    };
 
     Ok(StartResult {
-        redirect_uri,
+        redirect_uri: format!("http://127.0.0.1:{bound_port}/auth"),
         state,
     })
 }
 
 #[tauri::command]
 pub async fn stop_loopback_oauth_listener() -> Result<(), String> {
+    disarm_sign_in();
     cancel_active_listener();
     Ok(())
 }
 
-async fn run_accept_loop(
-    listener: TcpListener,
-    app: AppHandle,
-    expected_state: String,
-    bound_port: u16,
-    mut cancel_rx: oneshot::Receiver<()>,
+async fn serve_held(
+    sockets: LoopbackSockets,
+    attempt: AttemptSlot,
+    peer_allowed: impl Fn(SocketAddr, SocketAddr) -> bool,
+    emit: impl Fn(String),
 ) {
     loop {
-        tokio::select! {
-            _ = &mut cancel_rx => {
-                log::debug!("[loopback-oauth] cancelled by new start or explicit stop");
-                return;
+        serve_callback(&sockets, &attempt, &peer_allowed, &emit).await;
+    }
+}
+
+/// Answer connections on `sockets` until one completes the attempt, then pass
+/// its callback URL to `emit`. `peer_allowed` gets the accepted connection's
+/// local and peer addresses.
+async fn serve_callback(
+    sockets: &LoopbackSockets,
+    attempt: &AttemptSlot,
+    peer_allowed: &impl Fn(SocketAddr, SocketAddr) -> bool,
+    emit: &impl Fn(String),
+) {
+    let bound_port = sockets.port();
+    loop {
+        let sockets::Accepted {
+            stream: mut socket,
+            local,
+            peer,
+        } = match sockets.accept().await {
+            Ok(accepted) => accepted,
+            Err(err) => {
+                log::warn!("[loopback-oauth] accept failed: {err}");
+                sleep(ACCEPT_ERROR_BACKOFF).await;
+                continue;
             }
-            accept = listener.accept() => {
-                let (mut socket, peer) = match accept {
-                    Ok(pair) => pair,
-                    Err(err) => {
-                        log::warn!("[loopback-oauth] accept failed: {err}");
-                        continue;
-                    }
-                };
-                if !peer.ip().is_loopback() {
-                    log::warn!("[loopback-oauth] rejecting non-loopback peer {peer}");
-                    let _ = socket.shutdown().await;
-                    continue;
-                }
+        };
+        if !peer.ip().is_loopback() {
+            log::warn!("[loopback-oauth] rejecting non-loopback peer {peer}");
+            let _ = socket.shutdown().await;
+            continue;
+        }
+        if !peer_allowed(local, peer) {
+            log::warn!("[loopback-oauth] refusing {peer} -> {local}: not this user's process");
+            let _ = socket
+                .write_all(&http_response("403 Forbidden", "forbidden"))
+                .await;
+            continue;
+        }
 
-                let mut buf = vec![0u8; READ_BUFFER_BYTES];
-                let read = match timeout(PER_CONNECTION_READ_TIMEOUT, socket.read(&mut buf)).await {
-                    Ok(Ok(n)) => n,
-                    Ok(Err(err)) => {
-                        log::debug!("[loopback-oauth] read error from {peer}: {err}");
-                        continue;
-                    }
-                    Err(_) => {
-                        log::debug!("[loopback-oauth] read timeout from {peer}");
-                        continue;
-                    }
-                };
-                if read == 0 {
-                    continue;
-                }
+        let mut buf = vec![0u8; READ_BUFFER_BYTES];
+        let read = match timeout(PER_CONNECTION_READ_TIMEOUT, socket.read(&mut buf)).await {
+            Ok(Ok(n)) => n,
+            Ok(Err(err)) => {
+                log::debug!("[loopback-oauth] read error from {peer}: {err}");
+                continue;
+            }
+            Err(_) => {
+                log::debug!("[loopback-oauth] read timeout from {peer}");
+                continue;
+            }
+        };
+        if read == 0 {
+            continue;
+        }
 
-                let head = String::from_utf8_lossy(&buf[..read]);
-                match classify_request(&head, &expected_state, bound_port) {
-                    RequestOutcome::MethodNotAllowed => {
-                        let _ = socket
-                            .write_all(&http_response("405 Method Not Allowed", "method not allowed"))
-                            .await;
-                    }
-                    RequestOutcome::NotFound => {
-                        let _ = socket
-                            .write_all(&http_response("404 Not Found", "not found"))
-                            .await;
-                    }
-                    RequestOutcome::StateMismatch => {
-                        log::warn!(
-                            "[loopback-oauth] /auth with missing or mismatched state — ignoring"
-                        );
-                        let _ = socket
-                            .write_all(&http_response("400 Bad Request", "state mismatch"))
-                            .await;
-                    }
-                    RequestOutcome::AuthCallback { callback_url } => {
-                        let query = callback_url.split_once('?').map_or("", |(_, q)| q);
-                        let body = callback_body(query);
-                        // Still emit: the frontend must leave its pending state and
-                        // report the failure instead of waiting for the timeout.
-                        let _ = socket.write_all(&http_response("200 OK", body)).await;
-                        let _ = socket.flush().await;
-                        if let Err(err) =
-                            app.emit(LOOPBACK_CALLBACK_EVENT, CallbackPayload { url: callback_url })
-                        {
-                            log::warn!("[loopback-oauth] emit callback event failed: {err}");
-                        }
-                        return;
-                    }
-                }
+        let head = String::from_utf8_lossy(&buf[..read]);
+        match take_matching(attempt, &head, bound_port) {
+            RequestOutcome::MethodNotAllowed => {
+                let _ = socket
+                    .write_all(&http_response(
+                        "405 Method Not Allowed",
+                        "method not allowed",
+                    ))
+                    .await;
+            }
+            RequestOutcome::NotFound => {
+                let _ = socket
+                    .write_all(&http_response("404 Not Found", "not found"))
+                    .await;
+            }
+            RequestOutcome::StateMismatch => {
+                log::warn!("[loopback-oauth] /auth without a live attempt's state — ignoring");
+                let _ = socket
+                    .write_all(&http_response("400 Bad Request", FAILURE_BODY))
+                    .await;
+            }
+            RequestOutcome::AuthCallback { callback_url } => {
+                let query = callback_url.split_once('?').map_or("", |(_, q)| q);
+                let body = callback_body(query);
+                let _ = socket.write_all(&http_response("200 OK", body)).await;
+                let _ = socket.flush().await;
+                emit(callback_url);
+                return;
             }
         }
     }

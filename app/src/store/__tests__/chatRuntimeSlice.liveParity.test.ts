@@ -105,6 +105,47 @@ describe('toolCallReceived adopts the row a tool_args_delta minted', () => {
   });
 });
 
+describe('toolArgsDeltaReceived with two calls of the same tool', () => {
+  it('gives a delta whose call id has no row its own row', () => {
+    const state = run([
+      toolCallReceived({
+        threadId: T,
+        round: 1,
+        toolName: 'search',
+        toolCallId: 'call-1',
+        args: { q: 'first' },
+      }),
+      toolArgsDeltaReceived({
+        threadId: T,
+        round: 1,
+        delta: '{"q":"second"}',
+        toolName: 'search',
+        toolCallId: 'call-2',
+      }),
+      toolCallReceived({ threadId: T, round: 1, toolName: 'search', toolCallId: 'call-2' }),
+    ]);
+    const rows = state.toolTimelineByThread[T] ?? [];
+    expect(rows.map(row => [row.id, row.argsBuffer])).toEqual([
+      ['call-1', '{"q":"first"}'],
+      ['call-2', '{"q":"second"}'],
+    ]);
+    expect(pointers(state)).toEqual(['call-1', 'call-2']);
+  });
+
+  it('appends an id-less delta to the newest running row of that tool', () => {
+    const state = run([
+      toolCallReceived({ threadId: T, round: 1, toolName: 'search', toolCallId: 'call-1' }),
+      toolCallReceived({ threadId: T, round: 1, toolName: 'search', toolCallId: 'call-2' }),
+      toolArgsDeltaReceived({ threadId: T, round: 1, delta: '{"q":2}', toolName: 'search' }),
+    ]);
+    const rows = state.toolTimelineByThread[T] ?? [];
+    expect(rows.map(row => [row.id, row.argsBuffer])).toEqual([
+      ['call-1', undefined],
+      ['call-2', '{"q":2}'],
+    ]);
+  });
+});
+
 describe('subagentSpawned promotes the spawn row in place', () => {
   const spawned = () =>
     run([
