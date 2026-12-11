@@ -114,15 +114,26 @@ impl Docs {
     /// Whether the one-time import of the legacy `integrations/<name>` file
     /// finished in this scope.
     pub(super) fn legacy_imported(&self, workspace: &Path, name: &str) -> Result<bool> {
-        Ok(
-            import_state::is_done(&self.repo, IMPORT_OWNER, &import_step(workspace, name))?
-                || import_state::is_done(&self.repo, IMPORT_OWNER, &name_only_step(name))?,
-        )
+        import_completed(&self.repo, workspace, name)
     }
 
-    /// Records the import of `name` as finished without importing anything.
+    /// Records the import of `name` as finished without importing anything,
+    /// under the same claim an import holds, so it never lands while an
+    /// import is in flight.
     pub(super) fn finish_legacy(&self, workspace: &Path, name: &str) -> Result<()> {
-        import_state::set_done(&self.repo, IMPORT_OWNER, &import_step(workspace, name))
+        let step = import_step(workspace, name);
+        let body_repo = self.repo.clone();
+        let body_step = step.clone();
+        let workspace = workspace.to_path_buf();
+        let name = name.to_owned();
+        import_state::with_claim(&self.repo, IMPORT_OWNER, &step, move |condition| {
+            let claimed_repo = body_repo.conditioned(condition)?;
+            if !import_completed(&claimed_repo, &workspace, &name)? {
+                import_state::set_done(&claimed_repo, IMPORT_OWNER, &body_step)?;
+            }
+            Ok(())
+        })?;
+        Ok(())
     }
 
     /// Stores `value` under `name` only when no value is stored there yet
@@ -140,8 +151,13 @@ impl Docs {
         let repo = self.repo.clone();
         let body_repo = repo.clone();
         let body_step = step.clone();
+        let body_workspace = workspace.to_path_buf();
         let claimed = import_state::with_claim(&repo, IMPORT_OWNER, &step, move |condition| {
             let claimed_repo = body_repo.conditioned(condition)?;
+            // Completion may have landed while waiting for the claim.
+            if import_completed(&claimed_repo, &body_workspace, name)? {
+                return Ok(false);
+            }
             let state = StateKv::over(claimed_repo.scoped(), KV_OWNER, KV_NS);
             let wrote = state.insert_if_absent(name, &value)?;
             import_state::set_done(&claimed_repo, IMPORT_OWNER, &body_step)?;
@@ -165,6 +181,15 @@ fn import_step(workspace: &Path, name: &str) -> String {
     import_state::step_id(
         IMPORT_KIND,
         &format!("{name}@{}", crate::storage::source_key(&workspace)),
+    )
+}
+
+/// Whether the legacy import of `name` finished for `workspace`, under the
+/// workspace marker or an earlier install's name-only marker.
+fn import_completed(repo: &Repo, workspace: &Path, name: &str) -> Result<bool> {
+    Ok(
+        import_state::is_done(repo, IMPORT_OWNER, &import_step(workspace, name))?
+            || import_state::is_done(repo, IMPORT_OWNER, &name_only_step(name))?,
     )
 }
 

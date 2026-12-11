@@ -212,6 +212,22 @@ fn another_spelling_of_the_same_workspace_shares_its_import_marker() {
 
 #[cfg(feature = "storage-sqlite")]
 #[test]
+fn an_import_after_the_import_finished_writes_nothing() {
+    let storage = crate::storage::test_support::sqlite_backend().unwrap();
+    let docs = Docs::on_backend(&storage.backend, &Scope::local()).unwrap();
+    let workspace = std::path::PathBuf::from("/workspace-a");
+    // A load that found no legacy file finished the import first; a racing
+    // import that passed the marker check earlier must not land afterwards.
+    docs.finish_legacy(&workspace, path()).unwrap();
+    assert!(!docs
+        .import_if_absent(&workspace, path(), serde_json::json!({ "gmail": 4 }))
+        .unwrap());
+    let loaded: BTreeMap<String, u32> = docs.load(path()).unwrap();
+    assert!(loaded.is_empty(), "{loaded:?}");
+}
+
+#[cfg(feature = "storage-sqlite")]
+#[test]
 fn a_name_only_marker_from_an_earlier_install_still_counts_as_imported() {
     let storage = crate::storage::test_support::sqlite_backend().unwrap();
     let docs = Docs::on_backend(&storage.backend, &Scope::local()).unwrap();
