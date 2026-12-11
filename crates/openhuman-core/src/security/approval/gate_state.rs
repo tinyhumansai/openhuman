@@ -305,12 +305,29 @@ impl ApprovalGate {
         agent: &str,
         resolution: &str,
     ) -> anyhow::Result<usize> {
+        let denied = self.deny_parked(|route| route.agent_id.as_deref() == Some(agent), resolution);
+        tracing::info!(
+            agent_id = %agent,
+            denied,
+            resolution,
+            "[approval::gate] denied every pending request of the agent"
+        );
+        Ok(denied)
+    }
+
+    /// Cancel every request parked in this process whose route `matches` and
+    /// resolve its waiter as denied. Returns how many were denied.
+    fn deny_parked(
+        &self,
+        matches: impl Fn(&RequestRoute) -> bool,
+        resolution: &str,
+    ) -> usize {
         let request_ids: Vec<String> = self
             .parked
             .request_routes
             .lock()
             .iter()
-            .filter(|(_, route)| route.agent_id.as_deref() == Some(agent))
+            .filter(|(_, route)| matches(route))
             .map(|(id, _)| id.clone())
             .collect();
         let mut denied = 0;
@@ -324,12 +341,12 @@ impl ApprovalGate {
                 Ok(Err(error)) => tracing::debug!(
                     request_id = %request_id,
                     error = %error,
-                    "[approval::gate] the engine did not cancel a removed agent's request"
+                    "[approval::gate] the engine did not cancel a denied parked request"
                 ),
                 Err(error) => tracing::debug!(
                     request_id = %request_id,
                     error = %error,
-                    "[approval::gate] cancelling a removed agent's request could not run"
+                    "[approval::gate] cancelling a parked request could not run"
                 ),
             }
             denied += 1;
@@ -348,16 +365,10 @@ impl ApprovalGate {
                 client_id: route.client_id.clone(),
                 tool_call_id: route.tool_call_id.clone(),
                 resolution: Some(resolution.to_string()),
-                agent_id: Some(agent.to_string()),
+                agent_id: route.agent_id.clone(),
             });
         }
-        tracing::info!(
-            agent_id = %agent,
-            denied,
-            resolution,
-            "[approval::gate] denied every pending request of the agent"
-        );
-        Ok(denied)
+        denied
     }
 
     /// Classify a [`Self::decide`] miss — i.e. when `decide` returned

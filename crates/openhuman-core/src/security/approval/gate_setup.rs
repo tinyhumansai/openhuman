@@ -66,12 +66,14 @@ impl ApprovalGate {
     }
 
     /// Point the gate and its engine at the profile `config` belongs to.
-    /// Approvals already parked stay as they are.
+    /// Approvals parked under the previous profile are denied first.
     pub(crate) fn rebind(&self, config: &Config) {
+        let denied = self.deny_parked(|_| true, "profile changed");
         *self.config.write() = Arc::new(config.clone());
         self.engine.rebind(config);
         tracing::debug!(
             workspace = %config.workspace_dir.display(),
+            denied,
             "[approval::gate] rebound to the active profile"
         );
     }

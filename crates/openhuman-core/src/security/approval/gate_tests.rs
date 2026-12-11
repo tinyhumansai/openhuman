@@ -238,6 +238,8 @@ mod host_grant_tests;
 mod origin_intercept_tests;
 #[path = "gate_orphan_tests.rs"]
 mod orphan_tests;
+#[path = "gate_rebind_tests.rs"]
+mod rebind_tests;
 #[path = "gate_rpc_decide_tests.rs"]
 mod rpc_decide_tests;
 #[path = "gate_saas_grant_tests.rs"]
