@@ -18,6 +18,13 @@ impl Drop for RemoveTestEngine {
     }
 }
 
+fn assert_local_only_refusal(reason: &str) {
+    assert!(
+        reason.contains("Local-only privacy mode is active"),
+        "{reason}"
+    );
+}
+
 fn off_reason(binding: Binding) -> String {
     match binding {
         Binding::Off { reason, .. } => reason,
@@ -609,7 +616,7 @@ async fn local_only_config_keeps_hosted_memory_off_without_binding() {
     let binding = resolve(&config).await;
     crate::memory::engine_registry::unregister_memory_engine(TINYHUMANS_ENGINE);
 
-    assert_eq!(off_reason(binding), LOCAL_ONLY_REASON);
+    assert_local_only_refusal(&off_reason(binding));
     assert_eq!(binds.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
@@ -627,7 +634,7 @@ async fn local_only_live_policy_keeps_hosted_memory_off() {
     let rooted = bind_with_root(&config, None).await;
     crate::memory::engine_registry::unregister_memory_engine(TINYHUMANS_ENGINE);
 
-    assert_eq!(off_reason(binding), LOCAL_ONLY_REASON);
+    assert_local_only_refusal(&off_reason(binding));
     assert!(matches!(rooted, Err(MemoryError::Off(_))));
     assert_eq!(binds.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
@@ -639,7 +646,7 @@ async fn local_only_keeps_a_remote_cortexdb_off() {
     with_cortexdb_endpoint(&mut config, "https://cortex.example.com");
     config.privacy.mode = crate::config::PrivacyMode::LocalOnly;
 
-    assert_eq!(off_reason(resolve(&config).await), LOCAL_ONLY_REASON);
+    assert_local_only_refusal(&off_reason(resolve(&config).await));
 }
 
 #[tokio::test]

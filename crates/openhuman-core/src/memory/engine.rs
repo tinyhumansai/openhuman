@@ -387,7 +387,7 @@ pub(crate) fn host_binding_with<T>(
 /// The configured engine with its scope root (`None` legacy).
 async fn resolve_configured(config: &Config, root: Option<&str>) -> Binding {
     let engine_id = config.memory.engine.trim().to_string();
-    if let Some(refused) = local_only_refusal(config, &engine_id) {
+    if let Some(refused) = local_only_refusal(config, &engine_id).await {
         return refused;
     }
     // A registered engine (`engine_registry`) wins over the built-in match, and
@@ -431,7 +431,7 @@ async fn resolve_configured(config: &Config, root: Option<&str>) -> Binding {
 /// The off binding for an engine that would take memory off this device while
 /// the privacy mode is local-only: the hosted engine always, CortexDB unless its
 /// endpoint is loopback. `None` for any other engine.
-fn local_only_refusal(config: &Config, engine_id: &str) -> Option<Binding> {
+async fn local_only_refusal(config: &Config, engine_id: &str) -> Option<Binding> {
     use crate::config::PrivacyMode;
     let local_only = config.privacy.mode == PrivacyMode::LocalOnly
         || crate::security::live_policy::current_privacy_mode() == PrivacyMode::LocalOnly;
@@ -449,11 +449,21 @@ fn local_only_refusal(config: &Config, engine_id: &str) -> Option<Binding> {
         }
         _ => return None,
     };
+    let descriptor = crate::security::egress::EgressDescriptor::new(
+        "memory",
+        engine_id,
+        true,
+        crate::security::egress::EgressReason::ToolCall,
+        vec![crate::security::egress::DataKind::ToolArguments],
+    );
+    let reason = crate::security::egress::privacy::egress_blocks_message(
+        PrivacyMode::LocalOnly,
+        &descriptor,
+    )
+    .await?;
     tracing::debug!(engine = %engine_id, "[memory:engine] local-only privacy mode keeps memory off");
-    Some(off(Some(engine_id), endpoint, LOCAL_ONLY_REASON))
+    Some(off(Some(engine_id), endpoint, &reason))
 }
-
-const LOCAL_ONLY_REASON: &str = "Local-only privacy mode keeps memory on this device";
 
 /// Why memory answers off while `[components] memory = false`.
 const COMPONENT_OFF_REASON: &str = "memory component is disabled ([components] memory = false)";
