@@ -94,8 +94,9 @@ impl std::fmt::Debug for BrowserUpstreamProxy {
 }
 
 /// Action kinds `[browser] unattended_actions` may name: the gated direct
-/// actions, by their TinyComputer wire names, plus `task_step` for a browser
-/// task paused at `needs_approval`.
+/// actions, by their TinyComputer wire names, `task` for starting and
+/// following a browser task, and `task_step` for a task paused at
+/// `needs_approval`.
 pub const UNATTENDED_BROWSER_ACTIONS: &[&str] = &[
     "click",
     "double_click",
@@ -104,6 +105,7 @@ pub const UNATTENDED_BROWSER_ACTIONS: &[&str] = &[
     "press",
     "select",
     "check",
+    "task",
     "task_step",
 ];
 

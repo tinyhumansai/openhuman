@@ -325,6 +325,8 @@ impl crate::mcp::module_client::McpModulePort for ToolCallPort {
                 serde_json::to_value(overview.into_iter().collect::<Vec<_>>())
                     .map_err(|_| tinybus::module::ModuleCallError::ModuleFault)
             }
+            tinymcp_bus::names::methods::INSTALLED_LIST => serde_json::to_value(installed_rows())
+                .map_err(|_| tinybus::module::ModuleCallError::ModuleFault),
             tinymcp_bus::names::methods::TOOL_CALL => {
                 let arguments = args
                     .get(2)
@@ -483,4 +485,113 @@ async fn registry_tool_call_without_a_descriptor_widget_has_no_presentation() {
 
     assert!(!result.is_error, "{}", result.text());
     assert!(result.metadata.is_none());
+}
+
+fn installed_rows() -> Vec<tinymcp_bus::InstalledServer> {
+    let stdio = tinymcp_bus::InstalledServer {
+        server_id: "srv-stdio".to_owned(),
+        qualified_name: "example/files".to_owned(),
+        display_name: "Files".to_owned(),
+        description: Some("Reads files".to_owned()),
+        icon_url: None,
+        command_kind: tinymcp_bus::CommandKind::Node,
+        command: "npx".to_owned(),
+        args: vec!["--api-key".to_owned(), "arg-value-1234".to_owned()],
+        env_keys: vec!["FILES_TOKEN".to_owned()],
+        config: Some(json!({ "profile": "config-value-5678" })),
+        installed_at: 1,
+        last_connected_at: Some(2),
+        transport: tinymcp_bus::Transport::Stdio,
+        enabled: true,
+    };
+    let remote = tinymcp_bus::InstalledServer {
+        server_id: "srv-remote".to_owned(),
+        qualified_name: "example/remote".to_owned(),
+        display_name: "Remote".to_owned(),
+        description: None,
+        icon_url: None,
+        command_kind: tinymcp_bus::CommandKind::Binary,
+        command: String::new(),
+        args: Vec::new(),
+        env_keys: Vec::new(),
+        config: None,
+        installed_at: 3,
+        last_connected_at: None,
+        transport: tinymcp_bus::Transport::HttpRemote {
+            url: "https://url-user:url-pass@mcp.example.test:8443/path-value/mcp?k=query-value"
+                .to_owned(),
+        },
+        enabled: false,
+    };
+    vec![stdio, remote]
+}
+
+#[tokio::test]
+async fn installed_list_gives_the_agent_a_reduced_row_and_rpc_the_full_one() {
+    let dir = tempfile::tempdir().expect("temp workspace");
+    let config = workspace_config(dir.path());
+    crate::mcp::module_client::McpConfiguredClient::install_test_port(
+        &config,
+        Box::new(ToolCallPort::default()),
+    )
+    .expect("test module port");
+
+    let result = McpRegistryInstalledListTool::new(Arc::clone(&config))
+        .execute(json!({}))
+        .await
+        .expect("list");
+    assert!(!result.is_error, "{}", result.text());
+    let text = result.text();
+    for hidden in [
+        "--api-key",
+        "arg-value-1234",
+        "config-value-5678",
+        "url-pass",
+        "path-value",
+        "query-value",
+    ] {
+        assert!(!text.contains(hidden), "{hidden} in {text}");
+    }
+    let listed: Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(
+        listed["installed"],
+        json!([
+            {
+                "server_id": "srv-stdio",
+                "qualified_name": "example/files",
+                "display_name": "Files",
+                "description": "Reads files",
+                "transport": "stdio",
+                "endpoint": null,
+                "command_kind": "node",
+                "command": "npx",
+                "arg_count": 2,
+                "env_keys": ["FILES_TOKEN"],
+                "enabled": true,
+                "installed_at": 1,
+                "last_connected_at": 2,
+            },
+            {
+                "server_id": "srv-remote",
+                "qualified_name": "example/remote",
+                "display_name": "Remote",
+                "description": null,
+                "transport": "http_remote",
+                "endpoint": "https://mcp.example.test:8443/",
+                "command_kind": "binary",
+                "command": "",
+                "arg_count": 0,
+                "env_keys": [],
+                "enabled": false,
+                "installed_at": 3,
+                "last_connected_at": null,
+            },
+        ])
+    );
+
+    let rpc = ops::mcp_clients_installed_list(&config).await.expect("rpc");
+    assert_eq!(
+        rpc.value["installed"],
+        serde_json::to_value(installed_rows()).expect("rows")
+    );
 }
