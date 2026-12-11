@@ -92,7 +92,12 @@ describe('WorkflowProposalCard', () => {
     mockUpdateFlow.mockReset();
     mockGetFlow
       .mockReset()
-      .mockResolvedValue({ id: 'f1', graph: { nodes: [], edges: [] }, updated_at: 'v1' });
+      .mockResolvedValue({
+        id: 'f1',
+        graph: { nodes: [], edges: [] },
+        require_approval: true,
+        updated_at: 'v1',
+      });
     mockSetFlowEnabled.mockReset().mockResolvedValue({ id: 'f1', enabled: true });
     // Default: nothing missing — the pre-authorization card stays out of the
     // way and every pre-existing save-path expectation holds unchanged.
@@ -385,6 +390,9 @@ describe('WorkflowProposalCard', () => {
     });
     const p = proposal({ flowId: 'flow-1', flowVersion: 'v-7' });
     render(<WorkflowProposalCard threadId="t1" proposal={p} />);
+    await waitFor(() =>
+      expect(screen.getByText('chat.flowProposal.save').closest('button')).toBeEnabled()
+    );
     fireEvent.click(screen.getByText('chat.flowProposal.save'));
     await waitFor(() =>
       expect(mockUpdateFlow).toHaveBeenCalledWith('flow-1', {
@@ -408,6 +416,9 @@ describe('WorkflowProposalCard', () => {
         proposal={proposal({ flowId: 'flow-1', flowVersion: 'v-old' })}
       />
     );
+    await waitFor(() =>
+      expect(screen.getByText('chat.flowProposal.save').closest('button')).toBeEnabled()
+    );
     fireEvent.click(screen.getByText('chat.flowProposal.save'));
     await waitFor(() =>
       expect(screen.getByText(/chat\.flowProposal\.versionConflict/)).toBeInTheDocument()
@@ -418,6 +429,9 @@ describe('WorkflowProposalCard', () => {
 
   it('never writes a revision that carries no source version onto its flow', async () => {
     render(<WorkflowProposalCard threadId="t1" proposal={proposal({ flowId: 'flow-1' })} />);
+    await waitFor(() =>
+      expect(screen.getByText('chat.flowProposal.save').closest('button')).toBeEnabled()
+    );
     fireEvent.click(screen.getByText('chat.flowProposal.save'));
     await waitFor(() =>
       expect(screen.getByText(/chat\.flowProposal\.versionConflict/)).toBeInTheDocument()

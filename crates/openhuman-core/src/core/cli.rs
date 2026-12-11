@@ -335,15 +335,10 @@ fn run_sentry_test_command(_args: &[String]) -> Result<()> {
     ))
 }
 
-/// Loads key/value pairs from a `.env` file into the process environment.
-///
-/// This is used for all CLI entrypoints so direct namespace commands pick up
-/// the same repo-local configuration as `run` / `serve`.
-///
-/// Precedence:
-/// 1. Variables already set in the process environment are **not** overwritten.
-/// 2. If `OPENHUMAN_DOTENV_PATH` is set, that file is loaded.
-/// 3. Otherwise, it searches for `.env` in the current working directory.
+/// Loads key/value pairs from the file named by `OPENHUMAN_DOTENV_PATH` into
+/// the process environment. Variables already set are not overwritten; when
+/// `OPENHUMAN_DOTENV_PATH` is unset or empty, no file is loaded. A relative
+/// path is refused.
 pub fn load_dotenv_for_cli() -> Result<()> {
     let previous_dotenv_load = crate::config::schema::load::current_dotenv_load();
     let process_vars = std::env::vars_os()
@@ -352,6 +347,12 @@ pub fn load_dotenv_for_cli() -> Result<()> {
     match std::env::var("OPENHUMAN_DOTENV_PATH") {
         Ok(path) if !path.trim().is_empty() => {
             let path = PathBuf::from(&path);
+            if !path.is_absolute() {
+                anyhow::bail!(
+                    "OPENHUMAN_DOTENV_PATH must be an absolute path, got {}",
+                    path.display()
+                );
+            }
             dotenvy::from_path(&path).map_err(|e| {
                 anyhow::anyhow!(
                     "failed to load dotenv from OPENHUMAN_DOTENV_PATH={}: {e}",
@@ -367,18 +368,7 @@ pub fn load_dotenv_for_cli() -> Result<()> {
                 );
             }
         }
-        _ => {
-            if let Ok(path) = dotenvy::dotenv() {
-                if let Ok(variables) = dotenv_variable_names(&path) {
-                    record_dotenv_load(
-                        path,
-                        variables,
-                        &process_vars,
-                        previous_dotenv_load.as_ref(),
-                    );
-                }
-            }
-        }
+        _ => log::debug!("[dotenv] OPENHUMAN_DOTENV_PATH unset or blank; skipping dotenv load"),
     }
     Ok(())
 }

@@ -65,6 +65,8 @@ interface FlowCanvasProps {
   addedNodeIds?: ReadonlySet<string>;
   /** Node ids the copilot proposal removes — ghosted (editable only, Phase 5c). */
   removedNodeIds?: ReadonlySet<string>;
+  /** Node ids the copilot proposal changes in place — ringed amber (editable only). */
+  changedNodeIds?: ReadonlySet<string>;
   /** Disable Save while a copilot proposal is under review (editable only, Phase 5c). */
   saveDisabled?: boolean;
   /**
@@ -156,6 +158,7 @@ const FlowCanvas = forwardRef<EditableFlowCanvasHandle, FlowCanvasProps>(
       onGraphChange,
       addedNodeIds,
       removedNodeIds,
+      changedNodeIds,
       saveDisabled,
       initialDirty,
       showPalette = true,
@@ -179,6 +182,7 @@ const FlowCanvas = forwardRef<EditableFlowCanvasHandle, FlowCanvasProps>(
           onGraphChange={onGraphChange}
           addedNodeIds={addedNodeIds}
           removedNodeIds={removedNodeIds}
+          changedNodeIds={changedNodeIds}
           saveDisabled={saveDisabled}
           initialDirty={initialDirty}
           showPalette={showPalette}
