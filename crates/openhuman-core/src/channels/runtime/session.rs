@@ -59,8 +59,9 @@ impl ChannelSessionController {
     }
 
     /// Restart the running generation and wait until its replacement has
-    /// started. Returns `false` when the service has stopped for good, so the
-    /// caller can report that the listeners are not coming back.
+    /// started. Returns `false` when the service has stopped for good, or when
+    /// the replacement is not confirmed in time, so the caller can report that
+    /// the listeners may not be coming back.
     async fn restart_acknowledged(&self, within: std::time::Duration) -> bool {
         let mut service = self.0.service.subscribe();
         let before = *service.borrow();
@@ -74,7 +75,7 @@ impl ChannelSessionController {
                 });
                 match tokio::time::timeout(within, replaced).await {
                     Ok(Ok(status)) => status.state != ServiceState::Failed,
-                    _ => true,
+                    _ => false,
                 }
             }
         }
