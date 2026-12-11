@@ -117,28 +117,11 @@ impl Docs {
         import_completed(&self.repo, workspace, name)
     }
 
-    /// Records the import of `name` as finished without importing anything,
-    /// under the same claim an import holds, so it never lands while an
-    /// import is in flight.
+    /// Records the import of `name` as finished without importing anything.
+    /// An import that raced past the marker check re-checks completion under
+    /// its claim before writing, so it does not land afterwards.
     pub(super) fn finish_legacy(&self, workspace: &Path, name: &str) -> Result<()> {
-        let step = import_step(workspace, name);
-        if self.repo.origin_scope().is_none() {
-            // Without an opened backend scope there are no claims, and no
-            // claimed import can be in flight: record completion directly.
-            return import_state::set_done(&self.repo, IMPORT_OWNER, &step);
-        }
-        let body_repo = self.repo.clone();
-        let body_step = step.clone();
-        let workspace = workspace.to_path_buf();
-        let name = name.to_owned();
-        import_state::with_claim(&self.repo, IMPORT_OWNER, &step, move |condition| {
-            let claimed_repo = body_repo.conditioned(condition)?;
-            if !import_completed(&claimed_repo, &workspace, &name)? {
-                import_state::set_done(&claimed_repo, IMPORT_OWNER, &body_step)?;
-            }
-            Ok(())
-        })?;
-        Ok(())
+        import_state::set_done(&self.repo, IMPORT_OWNER, &import_step(workspace, name))
     }
 
     /// Stores `value` under `name` only when no value is stored there yet
