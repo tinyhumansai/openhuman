@@ -103,6 +103,7 @@ pub async fn start(config: &Config, task: &BrowserTask) -> Result<TaskView, Stri
         return Err("a browser task needs at least one allowed origin".to_owned());
     }
     let mut request = start_request(config, task);
+    ensure_private_profile(&request)?;
     let claimed = claim_profile(config, &mut request, super::profile_claim::TASK_WAIT_MS).await;
     tracing::debug!(
         origins = task.origins.len(),
@@ -270,6 +271,16 @@ async fn claim_profile(
             None
         }
     }
+}
+
+fn ensure_private_profile(request: &StartTaskRequest) -> Result<(), String> {
+    let Some(profile) = request.constraints.browser_profile.as_deref() else {
+        return Ok(());
+    };
+    super::browser_profile::ensure_private(std::path::Path::new(profile)).map_err(|error| {
+        tracing::debug!(%error, "[browser-task] profile folder is not private");
+        "browser profile folder must be private to this account".to_owned()
+    })
 }
 
 /// A module reply as its data, or as the error the tool reports: its code,

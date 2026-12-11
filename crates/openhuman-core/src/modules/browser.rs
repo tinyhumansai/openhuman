@@ -236,6 +236,7 @@ impl BrowserClient {
         options.viewport = Viewport::desktop(browser.viewport_width, browser.viewport_height);
         options.executable = browser.chrome_path.clone();
         options.user_data_dir = self.session_profile();
+        self.ensure_private_profile()?;
         let claimed = claim_profile(
             &self.config,
             &mut options,
@@ -253,6 +254,18 @@ impl BrowserClient {
             super::profile_claim::release(&self.config, &profile).await;
         }
         opened
+    }
+
+    fn ensure_private_profile(&self) -> Result<(), BrowserCallError> {
+        let Some(profile) = self.session_profile() else {
+            return Ok(());
+        };
+        super::browser_profile::ensure_private(std::path::Path::new(&profile)).map_err(|error| {
+            tracing::debug!(%error, "[browser] profile folder is not private");
+            BrowserCallError::Policy(
+                "browser profile folder must be private to this account".into(),
+            )
+        })
     }
 
     /// Open a session bound to the host tree of an explicit destination.

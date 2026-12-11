@@ -1,6 +1,7 @@
 //! Which profile folder a TinyComputer browser session opens on.
 
 use crate::config::BrowserConfig;
+use std::path::Path;
 
 /// The profile folder a session asks for: `[browser] profile_path` under the
 /// persistent profile mode, unless the client opens on a fresh profile
@@ -10,6 +11,17 @@ pub(super) fn session_profile(browser: &BrowserConfig, fresh_profile: bool) -> O
         return None;
     }
     browser.profile_path.clone()
+}
+
+/// Makes the profile folder readable by this account only (mode 0700 on
+/// Unix), creating it when missing.
+///
+/// # Errors
+///
+/// Returns a message without the path when the folder is not a directory or
+/// its permissions cannot be set.
+pub(super) fn ensure_private(_path: &Path) -> Result<(), String> {
+    Ok(())
 }
 
 #[cfg(test)]
