@@ -150,6 +150,44 @@ pub async fn mcp_clients_installed_list(config: &Config) -> Result<Outcome<Value
     ))
 }
 
+/// The installed list as an agent tool returns it: enough to pick a server by
+/// `server_id`, without its arguments, endpoint path or install config.
+pub async fn mcp_clients_installed_list_for_agent(
+    config: &Config,
+) -> Result<Outcome<Value>, String> {
+    let installed: Vec<tinymcp_bus::InstalledServer> =
+        module_call(config, tinymcp_bus::names::methods::INSTALLED_LIST, ()).await?;
+
+    let count = installed.len();
+    let rows: Vec<Value> = installed
+        .iter()
+        .map(|server| {
+            json!({
+                "server_id": server.server_id,
+                "qualified_name": server.qualified_name,
+                "display_name": server.display_name,
+                "description": server.description,
+                "transport": server.transport.dispatch_kind(),
+                "endpoint": server
+                    .transport
+                    .deployment_url()
+                    .map(crate::inference::provider::factory::redact_endpoint_origin),
+                "command_kind": server.command_kind,
+                "command": server.command,
+                "arg_count": server.args.len(),
+                "env_keys": server.env_keys,
+                "enabled": server.enabled,
+                "installed_at": server.installed_at,
+                "last_connected_at": server.last_connected_at,
+            })
+        })
+        .collect();
+    Ok(Outcome::new(
+        json!({ "installed": rows }),
+        vec![format!("installed_list returned {count} servers")],
+    ))
+}
+
 // ── uninstall ────────────────────────────────────────────────────────────────
 
 pub async fn mcp_clients_uninstall(

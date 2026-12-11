@@ -83,3 +83,18 @@ fn redact_hides_a_query_value_that_holds_an_at() {
 fn redact_hides_userinfo_of_a_scheme_relative_url() {
     assert_eq!(redact_url("//app:hunter2@db.internal"), "//***@db.internal");
 }
+
+#[test]
+fn redact_masks_whole_userinfo_of_a_schemeless_value_with_slashes_in_the_password() {
+    for (url, shown) in [
+        ("user:pa//ss@proxy.internal:8080", "***@proxy.internal:8080"),
+        ("user:p//a//ss@proxy.internal", "***@proxy.internal"),
+        ("proxy.internal:8080", "proxy.internal:8080"),
+    ] {
+        assert_eq!(redact_url(url), shown, "{url}");
+    }
+    assert_eq!(
+        redact_url("http://user:pa//ss@proxy.internal:8080"),
+        "http://***@proxy.internal:8080"
+    );
+}

@@ -62,6 +62,7 @@ fn known_unattended_names_match_the_gated_action_wire_names() {
             "press",
             "select",
             "check",
+            "task",
             "task_step"
         ]
     );
