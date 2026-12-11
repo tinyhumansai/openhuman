@@ -275,7 +275,7 @@ pub(crate) fn load_workspace<T: DeserializeOwned + Send + 'static>(
     workspace_dir: &Path,
     name: &str,
 ) -> Result<Option<T>> {
-    open_workspace_quarantining::<T>(workspace_dir, name)?.get(name)
+    load_workspace_with(workspace_dir, None, name)
 }
 
 /// Stores a workspace-owned state value in its deterministic local module scope.
@@ -283,7 +283,7 @@ pub(crate) fn save_workspace<T>(workspace_dir: &Path, name: &str, value: &T) -> 
 where
     T: Serialize + DeserializeOwned + Send + 'static,
 {
-    open_workspace_quarantining::<T>(workspace_dir, name)?.put(name, value)
+    save_workspace_with(workspace_dir, None, name, value)
 }
 
 /// Removes a workspace-owned state value from its deterministic local module scope.
@@ -291,7 +291,52 @@ pub(crate) fn remove_workspace<T: DeserializeOwned + Send + 'static>(
     workspace_dir: &Path,
     name: &str,
 ) -> Result<()> {
-    open_workspace_quarantining::<T>(workspace_dir, name)?.delete(name)?;
+    remove_workspace_with::<T>(workspace_dir, None, name)
+}
+
+fn open_workspace_on<T: DeserializeOwned>(
+    workspace_dir: &Path,
+    backend: Option<&std::sync::Arc<dyn crate::storage::StorageBackend>>,
+    name: &str,
+) -> Result<StateKv> {
+    match backend {
+        Some(backend) => open_workspace_quarantining_with::<T>(workspace_dir, backend, name),
+        None => open_workspace_quarantining::<T>(workspace_dir, name),
+    }
+}
+
+/// [`load_workspace`] on `backend`, or on the backend installed for
+/// `workspace_dir` when `None`.
+pub(crate) fn load_workspace_with<T: DeserializeOwned + Send + 'static>(
+    workspace_dir: &Path,
+    backend: Option<&std::sync::Arc<dyn crate::storage::StorageBackend>>,
+    name: &str,
+) -> Result<Option<T>> {
+    open_workspace_on::<T>(workspace_dir, backend, name)?.get(name)
+}
+
+/// [`save_workspace`] on `backend`, or on the backend installed for
+/// `workspace_dir` when `None`.
+pub(crate) fn save_workspace_with<T>(
+    workspace_dir: &Path,
+    backend: Option<&std::sync::Arc<dyn crate::storage::StorageBackend>>,
+    name: &str,
+    value: &T,
+) -> Result<()>
+where
+    T: Serialize + DeserializeOwned + Send + 'static,
+{
+    open_workspace_on::<T>(workspace_dir, backend, name)?.put(name, value)
+}
+
+/// [`remove_workspace`] on `backend`, or on the backend installed for
+/// `workspace_dir` when `None`.
+pub(crate) fn remove_workspace_with<T: DeserializeOwned + Send + 'static>(
+    workspace_dir: &Path,
+    backend: Option<&std::sync::Arc<dyn crate::storage::StorageBackend>>,
+    name: &str,
+) -> Result<()> {
+    open_workspace_on::<T>(workspace_dir, backend, name)?.delete(name)?;
     Ok(())
 }
 
