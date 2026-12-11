@@ -33,7 +33,7 @@ pub(crate) use memory::OpenHumanMemory;
 pub(crate) use prompt::model_response_to_completion_value;
 pub(crate) use tier::{
     close_audit, current_tier_policy, enforce_current_node_tier_gate, enforce_node_tier_gate,
-    gate_call_for_tier,
+    gate_call_for_tier, gate_call_for_tier_on,
 };
 pub(crate) use tools::OpenHumanTools;
 pub(crate) use tools::{classify_composio_action_for_tier, NATIVE_TOOL_PREFIX};

@@ -234,3 +234,55 @@ fn outside_saas_without_a_context_only_the_domain_filter_applies() {
     assert!(admits("shell", true));
     assert!(!admits("cron", false));
 }
+
+#[test]
+fn a_qualified_approval_name_is_checked_under_its_registered_tool() {
+    let names_composio = |name: &str| name == "composio_execute";
+    assert!(verdict_for(
+        "composio_execute:GMAIL_SEND_EMAIL",
+        names_composio,
+        || Ok(()),
+        &[]
+    )
+    .is_ok());
+    let names_mcp = |name: &str| name == "mcp_registry_tool_call";
+    assert!(verdict_for(
+        "mcp_registry_tool_call:alpha:send",
+        names_mcp,
+        || Ok(()),
+        &[]
+    )
+    .is_ok());
+    // An unnamed qualified tool still falls through to the allowlist, by its
+    // registered name.
+    assert!(verdict_for(
+        "shell:extra",
+        |_| false,
+        || Ok(()),
+        &[SaasToolGroup::HostShell]
+    )
+    .is_ok());
+    assert!(verdict_for("composio_execute:X", |_| false, || Ok(()), &[]).is_err());
+}
+
+#[test]
+fn a_placeholder_approval_name_is_never_authorized_by_its_registered_tool() {
+    for placeholder in [
+        "composio_execute:<invalid-action>",
+        "mcp_registry_tool_call:<invalid-target>",
+        "wallet_execute_prepared:<unavailable>",
+    ] {
+        assert!(
+            !crate::security::approval::is_grantable(placeholder),
+            "{placeholder}"
+        );
+        let registered = placeholder
+            .split_once(':')
+            .map_or(placeholder, |(name, _)| name);
+        let names_it = |name: &str| name == registered;
+        assert!(
+            verdict_for(placeholder, names_it, || Ok(()), &SaasToolGroup::ALL).is_err(),
+            "{placeholder}"
+        );
+    }
+}

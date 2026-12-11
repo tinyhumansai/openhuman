@@ -87,6 +87,8 @@ You can also type "yes" or "no" in chat, and the reply goes to the parked reques
 
 Choosing **Always allow** records the approval decision and saves the tool name to `[autonomy].auto_approve`; OpenHuman reloads the host policy. Later calls can skip this prompt, but still pass the active policy checks and hard blocks. To be prompted again, remove the entry in **Settings > Agent access**. An agent's **Always allow** is not copied into the operator's list.
 
+For an MCP tool call, **Always allow** covers that one tool on that one server. For a wallet transfer, it covers only that exact transfer: the same sender, recipient, asset, amount, and network.
+
 ### Jev review
 
 TinySecurity also supports optional Jev scoring for a request that still needs

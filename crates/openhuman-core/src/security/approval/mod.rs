@@ -23,6 +23,7 @@ mod gate_arguments;
 pub(crate) mod native;
 mod registration_scope;
 mod summary;
+mod target;
 pub use registration_scope::ApprovalScope;
 pub mod rpc;
 pub mod schemas;
@@ -45,6 +46,7 @@ pub use schemas::all_registered_controllers as all_approval_registered_controlle
 #[cfg(test)]
 pub(crate) use schemas::approval_parameter_contracts;
 pub use summary::summarize_action;
+pub(crate) use target::{approval_target, is_grantable};
 pub use types::{
     ApprovalAuditEntry, ApprovalDecision, ApprovalSourceContext, ExecutionOutcome, GateOutcome,
     PendingApproval,

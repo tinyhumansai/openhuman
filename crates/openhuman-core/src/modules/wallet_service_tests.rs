@@ -31,6 +31,45 @@ fn service() -> NativeWalletService {
     }
 }
 
+fn quote(quote_id: &str, expires_at_ms: u64) -> tinywallet_bus::wire::PreparedTransaction {
+    tinywallet_bus::wire::PreparedTransaction {
+        quote_id: quote_id.into(),
+        kind: tinywallet_bus::wire::PreparedKind::NativeTransfer,
+        chain: tinywallet_bus::wire::WalletChain::Evm,
+        evm_network: Some(EvmNetwork::EthereumMainnet),
+        from_address: "0xalice".into(),
+        to_address: "0xbob".into(),
+        asset_symbol: "ETH".into(),
+        amount_raw: "1".into(),
+        amount_formatted: "1".into(),
+        receive_symbol: None,
+        min_receive_raw: None,
+        calldata: None,
+        token_address: None,
+        estimated_fee_raw: "1".into(),
+        status: tinywallet_bus::wire::PreparedStatus::AwaitingConfirmation,
+        created_at_ms: 1,
+        expires_at_ms,
+        notes: vec![],
+    }
+}
+
+#[test]
+fn a_prepared_quote_is_readable_until_it_expires_and_only_from_a_running_service() {
+    let mut active = Some(service());
+    let quotes = &mut active.as_mut().expect("fixture service").prepared_quotes;
+    quotes.insert("live".into(), quote("live", 2_000));
+    quotes.insert("stale".into(), quote("stale", 1_000));
+
+    assert_eq!(
+        live_quote(&active, "live", 1_000),
+        Some(quote("live", 2_000))
+    );
+    assert_eq!(live_quote(&active, "stale", 1_000), None);
+    assert_eq!(live_quote(&active, "unknown", 1_000), None);
+    assert_eq!(live_quote(&None, "live", 1_000), None);
+}
+
 #[test]
 fn shutdown_hook_guard_allows_registration_after_hooks_are_drained() {
     let registered = AtomicBool::new(false);

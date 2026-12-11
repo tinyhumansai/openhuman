@@ -91,25 +91,70 @@ async fn desktop_external_effect_inner() {
     }
 }
 
-#[test]
-fn approval_identity_scopes_composio_dispatcher_grants_to_one_action() {
-    assert_eq!(
-        approval_tool_name(
-            "composio_execute",
-            &json!({ "tool": "  GMAIL_SEND_EMAIL  " })
-        ),
-        "composio_execute:GMAIL_SEND_EMAIL"
-    );
-    assert_eq!(
-        approval_tool_name("composio_execute", &json!({ "tool": "GMAIL_DELETE_EMAIL" })),
-        "composio_execute:GMAIL_DELETE_EMAIL"
-    );
-    assert_eq!(
-        approval_tool_name("composio_execute", &json!({})),
-        "composio_execute:<invalid-action>"
-    );
-    assert_eq!(
-        approval_tool_name("send_email", &json!({ "tool": "ignored" })),
-        "send_email"
-    );
+#[tokio::test]
+async fn an_mcp_call_parks_under_its_server_and_tool_with_its_call_id() {
+    use crate::core::runtime::turn_origin::{with_origin, AgentTurnOrigin};
+    use crate::security::approval::{
+        approval_target, ApprovalChatContext, ApprovalDecision, ApprovalGate, ApprovalTurnContext,
+    };
+    use tinyagents_harness::middleware::ApprovalResolution;
+
+    let thread = "t-mw-mcp";
+    let dir = tempfile::tempdir().unwrap();
+    let gate = Arc::new(ApprovalGate::for_test(dir.path()));
+    let mut run = crate::agent::tinyagents::host::OpenHumanRunContext::new();
+    run.approval = ApprovalTurnContext::chat(ApprovalChatContext {
+        thread_id: thread.to_string(),
+        client_id: format!("client-{thread}"),
+        request_id: None,
+    });
+    let ctx = RunContext::new(RunConfig::new("mw-mcp"), run);
+    let args = json!({ "server_id": "alpha", "tool_name": "send_message", "arguments": {} });
+    let call = TaToolCall {
+        id: "call-mw-9".into(),
+        name: "mcp_registry_tool_call".into(),
+        arguments: args.clone(),
+        invalid: None,
+    };
+    let middleware = ApprovalSecurityMiddleware::new(vec![]);
+    let origin = AgentTurnOrigin::WebChat {
+        thread_id: thread.to_string(),
+        client_id: format!("client-{thread}"),
+        request_id: None,
+    };
+
+    let g = gate.clone();
+    let task = tokio::spawn(async move {
+        with_origin(origin, async move {
+            middleware.resolve_on(&g, &ctx, &call).await
+        })
+        .await
+    });
+
+    let mut request_id = None;
+    for _ in 0..2_000 {
+        request_id = gate.pending_for_thread(thread);
+        if request_id.is_some() {
+            break;
+        }
+        tokio::task::yield_now().await;
+    }
+    let request_id = request_id.expect("the MCP call parks for approval");
+    let row = gate
+        .list_pending()
+        .unwrap()
+        .into_iter()
+        .find(|pending| pending.request_id == request_id)
+        .expect("the parked approval is persisted");
+    let target = approval_target("mcp_registry_tool_call", &args);
+    assert_eq!(row.tool_name, target.identity);
+    assert_eq!(row.tool_name, "mcp_registry_tool_call:alpha:send_message");
+    assert_eq!(row.action_summary, target.summary);
+    assert_eq!(row.tool_call_id.as_deref(), Some("call-mw-9"));
+
+    gate.decide(&request_id, ApprovalDecision::Deny).unwrap();
+    assert!(matches!(
+        task.await.unwrap(),
+        ApprovalResolution::Deny { .. }
+    ));
 }

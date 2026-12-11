@@ -148,10 +148,16 @@ impl ApprovalGate {
     /// live policy (so a grant made this session is seen immediately) and falls
     /// back to the gate's boot-time config snapshot.
     fn live_auto_approve(&self, ctx: &crate::core::runtime::DispatchCtx) -> Vec<String> {
-        if let Some(policy) = crate::security::live_policy::effective_in(ctx) {
-            return policy.auto_approve.clone();
-        }
-        self.config.autonomy.auto_approve.clone()
+        let policy = crate::security::live_policy::effective_in(ctx);
+        policy
+            .as_ref()
+            .map_or(&self.config.autonomy.auto_approve, |policy| {
+                &policy.auto_approve
+            })
+            .iter()
+            .filter(|tool| super::is_grantable(tool))
+            .cloned()
+            .collect()
     }
 
     /// Whether the user has opted into "auto-approve everything" — a
