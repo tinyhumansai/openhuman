@@ -567,8 +567,6 @@ async fn a_disabled_component_overrides_an_installed_test_engine() {
     assert!(switched_off(&config));
 }
 
-const LOCAL_ONLY_REASON: &str = "Local-only privacy mode keeps memory on this device";
-
 fn counting_hosted_engine(binds: Arc<std::sync::atomic::AtomicUsize>) {
     crate::memory::engine_registry::register_memory_engine(
         TINYHUMANS_ENGINE,
