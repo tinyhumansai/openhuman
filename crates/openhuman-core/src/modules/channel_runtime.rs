@@ -10,7 +10,7 @@ use tinybus::{Connection, ObjectPath, Proxy};
 use tinychannels_bus::{
     methods, ChannelRuntimeReservation, HOST_BUS_NAME, HOST_OBJECT_PATH, OBJECT_PATH,
 };
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedSemaphorePermit};
 
 const CLOSE_BUDGET: Duration = Duration::from_secs(15);
 
@@ -33,6 +33,24 @@ struct Cleanup {
     handle: String,
     closed: Arc<AtomicBool>,
     reported: Arc<AtomicBool>,
+    budget: Budget,
+}
+
+/// A capacity permit held until the module acknowledges stop.
+#[derive(Clone, Default)]
+struct Budget(Arc<std::sync::Mutex<Option<OwnedSemaphorePermit>>>);
+
+impl Budget {
+    fn new(permit: Option<OwnedSemaphorePermit>) -> Self {
+        Self(Arc::new(std::sync::Mutex::new(permit)))
+    }
+
+    fn release(&self) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+    }
 }
 
 impl Cleanup {
@@ -56,6 +74,7 @@ impl Cleanup {
         })?;
         self.connection.unserve(&self.callback).await;
         self.closed.store(true, Ordering::Release);
+        self.budget.release();
         Ok(())
     }
 }
@@ -90,17 +109,22 @@ impl ChannelRuntimeLease {
         client: ModuleClient,
         callback: impl tinybus::service::Interface + 'static,
     ) -> Result<Self, ModuleCallError> {
-        // This check performs lazy admission before starting any callback work.
-        let reservation: ChannelRuntimeReservation = client
-            .call_confidential("tinychannels", methods::RESERVE_RUNTIME, ())
-            .await?;
-        validate_reservation(&reservation)?;
+        Self::open_with_budget(client, callback, None).await
+    }
+
+    /// As [`Self::open`], with a capacity permit that the lease keeps until the
+    /// module acknowledges stop, even when the caller is cancelled mid-open.
+    pub(crate) async fn open_with_budget(
+        client: ModuleClient,
+        callback: impl tinybus::service::Interface + 'static,
+        budget: Option<OwnedSemaphorePermit>,
+    ) -> Result<Self, ModuleCallError> {
         let runtime = super::runtime::runtime()
             .await
             .map_err(|_| ModuleCallError::TransportFailed)?;
         let (sender, receiver) = tokio::sync::oneshot::channel();
         runtime.spawn(async move {
-            let result = Self::activate(client, reservation, callback, runtime).await;
+            let result = Self::reserve_and_activate(client, callback, runtime, budget).await;
             // A dropped receiver drops the lease, which owns cleanup. The
             // activation task itself is independent of the requesting runtime.
             let _ = sender.send(result);
@@ -110,11 +134,26 @@ impl ChannelRuntimeLease {
             .map_err(|_| ModuleCallError::TransportFailed)?
     }
 
+    async fn reserve_and_activate(
+        client: ModuleClient,
+        callback: impl tinybus::service::Interface,
+        runtime: &'static tinybus::module::ModuleRuntime,
+        budget: Option<OwnedSemaphorePermit>,
+    ) -> Result<Self, ModuleCallError> {
+        // This check performs lazy admission before starting any callback work.
+        let reservation: ChannelRuntimeReservation = client
+            .call_confidential("tinychannels", methods::RESERVE_RUNTIME, ())
+            .await?;
+        validate_reservation(&reservation)?;
+        Self::activate(client, reservation, callback, runtime, budget).await
+    }
+
     async fn activate(
         client: ModuleClient,
         reservation: ChannelRuntimeReservation,
         callback: impl tinybus::service::Interface,
         runtime: &'static tinybus::module::ModuleRuntime,
+        budget: Option<OwnedSemaphorePermit>,
     ) -> Result<Self, ModuleCallError> {
         let callback_path = ObjectPath::new(&reservation.host_object_path)
             .map_err(|_| ModuleCallError::ModuleFault)?;
@@ -126,6 +165,7 @@ impl ChannelRuntimeLease {
             handle: reservation.handle.clone(),
             closed: Arc::new(AtomicBool::new(false)),
             reported: Arc::new(AtomicBool::new(false)),
+            budget: Budget::new(budget),
         };
         // Acquire an owned lease before exporting the adapter. Any subsequent
         // failure follows the same acknowledged-stop path as explicit close.
