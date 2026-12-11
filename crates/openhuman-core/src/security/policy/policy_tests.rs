@@ -157,6 +157,66 @@ async fn every_path_check_route_treats_the_account_config_as_internal() {
     assert!(!policy.is_internal(&notes).await);
 }
 
+#[cfg(feature = "security-module")]
+#[tokio::test]
+async fn the_config_dir_the_loader_resolves_is_guarded_for_a_legacy_layout() {
+    use super::module_gate::PathKind;
+
+    // Legacy sibling layout: `<proj>/workspace` with config in `<proj>/.openhuman`.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let proj = tmp.path().canonicalize().unwrap();
+    let workspace = proj.join("workspace");
+    fs::create_dir_all(&workspace).unwrap();
+    fs::create_dir_all(proj.join(".openhuman")).unwrap();
+    let config = proj.join(".openhuman/config.toml");
+    fs::write(&config, "[autonomy]\n").unwrap();
+    let policy = SecurityPolicy {
+        enabled: false,
+        autonomy: AutonomyLevel::Full,
+        workspace_dir: workspace.clone(),
+        action_dir: workspace,
+        workspace_only: false,
+        forbidden_paths: Vec::new(),
+        trusted_roots: Vec::new(),
+        ..SecurityPolicy::default()
+    };
+    let absolute = config.to_string_lossy().into_owned();
+    for target in [absolute.as_str(), "../.openhuman/config.toml"] {
+        let error = policy.validate_path(target).await.expect_err(target);
+        assert!(
+            error.contains(tinytools::status::POLICY_BLOCKED_MARKER),
+            "{target}: got {error}"
+        );
+    }
+    assert!(!policy.path_allowed(PathKind::ResolvedRead, &config).await);
+}
+
+#[cfg(all(unix, feature = "security-module"))]
+#[tokio::test]
+async fn a_config_reached_through_links_is_refused_on_every_route() {
+    use super::module_gate::PathKind;
+
+    let (_tmp, account, policy) = account_with_config();
+    // `config.toml` is itself a link to `real.toml`, and `alias` links to the
+    // account directory, so `alias/config.toml` resolves to `real.toml`.
+    fs::rename(account.join("config.toml"), account.join("real.toml")).unwrap();
+    std::os::unix::fs::symlink(account.join("real.toml"), account.join("config.toml")).unwrap();
+    let alias = account.join("workspace/alias");
+    std::os::unix::fs::symlink(&account, &alias).unwrap();
+    let through_alias = alias.join("config.toml").to_string_lossy().into_owned();
+    let error = policy
+        .validate_path(&through_alias)
+        .await
+        .expect_err("config through an aliased directory");
+    assert!(error.contains(tinytools::status::POLICY_BLOCKED_MARKER), "{error}");
+    // A relative link is resolved against `action_dir`, not the process cwd.
+    assert!(
+        !policy
+            .path_allowed(PathKind::StringAllowed, std::path::Path::new("link.toml"))
+            .await
+    );
+}
+
 // -- security disabled (`crate::security::switch`) -----------------
 
 /// With security disabled every gate this policy answers allows: paths resolve

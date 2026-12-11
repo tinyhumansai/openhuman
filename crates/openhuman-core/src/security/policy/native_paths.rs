@@ -63,17 +63,7 @@ impl SecurityPolicy {
                 children_only: false,
             })
             .collect();
-        let (config_dir, _) = crate::config::resolve_config_dir_for_workspace(&self.workspace_dir);
-        let mut account_dirs: Vec<PathBuf> = self
-            .workspace_dir
-            .parent()
-            .map(PathBuf::from)
-            .into_iter()
-            .collect();
-        if !account_dirs.contains(&config_dir) {
-            account_dirs.push(config_dir);
-        }
-        for account_dir in account_dirs {
+        for account_dir in self.account_config_dirs() {
             for file in [ACCOUNT_CONFIG_FILE, ACCOUNT_MCP_TOKEN_FILE] {
                 reserved_paths.push(PathReservation {
                     path: account_dir.join(file),
@@ -142,12 +132,26 @@ impl SecurityPolicy {
         Ok(resolved)
     }
 
-    /// Whether `path`, as requested and lexically normalised, is the account
-    /// config file, so a symlinked `config.toml` is refused before resolution.
-    pub(super) fn requested_path_names_account_config(&self, path: &str) -> bool {
-        let Some(account_dir) = self.workspace_dir.parent() else {
-            return false;
-        };
+    /// The directories an account `config.toml` for this workspace lives in:
+    /// beside the workspace, and the directory the config loader resolves for
+    /// it (they differ for the legacy sibling layout).
+    fn account_config_dirs(&self) -> Vec<PathBuf> {
+        let (config_dir, _) = crate::config::resolve_config_dir_for_workspace(&self.workspace_dir);
+        let mut dirs: Vec<PathBuf> = self
+            .workspace_dir
+            .parent()
+            .map(PathBuf::from)
+            .into_iter()
+            .collect();
+        if !dirs.contains(&config_dir) {
+            dirs.push(config_dir);
+        }
+        dirs
+    }
+
+    /// `path` as the module reads it, before symlinks: `~/` expanded, a
+    /// relative path joined onto `action_dir`, `.` and `..` folded lexically.
+    fn absolute_request(&self, path: &str) -> PathBuf {
         let expanded = PathBuf::from(self.expand_tilde(path));
         let absolute = if expanded.is_absolute() {
             expanded
@@ -164,51 +168,66 @@ impl SecurityPolicy {
                 other => normalised.push(other),
             }
         }
-        normalised == account_dir.join(ACCOUNT_CONFIG_FILE)
+        normalised
     }
 
-    /// Whether `resolved` is the account config file beside `workspace_dir`,
-    /// compared lexically and through both canonical forms.
+    /// Whether `path`, as requested and lexically normalised, is an account
+    /// config file, so a symlinked `config.toml` is refused before resolution.
+    pub(super) fn requested_path_names_account_config(&self, path: &str) -> bool {
+        let requested = self.absolute_request(path);
+        self.account_config_dirs()
+            .iter()
+            .any(|dir| requested == dir.join(ACCOUNT_CONFIG_FILE))
+    }
+
+    /// Whether the absolute `resolved` is an account config file: by name, by
+    /// name under its directory's canonical form, or as the canonical target
+    /// of the config file itself (which may be a symlink).
     pub(super) async fn is_account_config(&self, resolved: &Path) -> bool {
-        let Some(account_dir) = self.workspace_dir.parent() else {
-            return false;
-        };
-        let config = account_dir.join(ACCOUNT_CONFIG_FILE);
-        if resolved == config {
-            return true;
-        }
-        let canonical_config = match tokio::fs::canonicalize(account_dir).await {
-            Ok(dir) => dir.join(ACCOUNT_CONFIG_FILE),
-            Err(_) => return false,
-        };
-        resolved == canonical_config
-            || tokio::fs::canonicalize(resolved)
+        let target = tokio::fs::canonicalize(resolved).await.ok();
+        for dir in self.account_config_dirs() {
+            let config = dir.join(ACCOUNT_CONFIG_FILE);
+            if resolved == config {
+                return true;
+            }
+            if tokio::fs::canonicalize(&dir)
                 .await
-                .is_ok_and(|target| target == canonical_config)
+                .is_ok_and(|dir| resolved == dir.join(ACCOUNT_CONFIG_FILE))
+            {
+                return true;
+            }
+            if let Ok(canonical) = tokio::fs::canonicalize(&config).await {
+                if resolved == canonical || target.as_ref() == Some(&canonical) {
+                    return true;
+                }
+            }
+        }
+        false
     }
 
-    /// Whether `path` names the account config file, as requested or once
-    /// resolved: the check [`Self::validate_native_path`] applies, for the
-    /// path-check routes.
+    /// Whether `path` names an account config file, as requested or once
+    /// resolved against `action_dir`: the check [`Self::validate_native_path`]
+    /// applies, for the path-check routes.
     pub(super) async fn names_account_config(&self, path: &Path) -> bool {
-        self.requested_path_names_account_config(&path.to_string_lossy())
-            || self.is_account_config(path).await
+        let raw = path.to_string_lossy();
+        self.requested_path_names_account_config(&raw)
+            || self.is_account_config(&self.absolute_request(&raw)).await
     }
 
     /// [`Self::names_account_config`] for a synchronous caller.
     pub(super) fn names_account_config_blocking(&self, path: &Path) -> bool {
-        if self.requested_path_names_account_config(&path.to_string_lossy()) {
+        let raw = path.to_string_lossy();
+        if self.requested_path_names_account_config(&raw) {
             return true;
         }
-        let Some(account_dir) = self.workspace_dir.parent() else {
-            return false;
-        };
-        let Ok(dir) = std::fs::canonicalize(account_dir) else {
-            return false;
-        };
-        let canonical_config = dir.join(ACCOUNT_CONFIG_FILE);
-        path == canonical_config
-            || std::fs::canonicalize(path).is_ok_and(|target| target == canonical_config)
+        let requested = self.absolute_request(&raw);
+        let target = std::fs::canonicalize(&requested).ok();
+        self.account_config_dirs().iter().any(|dir| {
+            let config = dir.join(ACCOUNT_CONFIG_FILE);
+            std::fs::canonicalize(dir).is_ok_and(|dir| requested == dir.join(ACCOUNT_CONFIG_FILE))
+                || std::fs::canonicalize(&config)
+                    .is_ok_and(|canonical| requested == canonical || target.as_ref() == Some(&canonical))
+        })
     }
 }
 
