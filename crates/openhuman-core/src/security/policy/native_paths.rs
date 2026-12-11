@@ -132,21 +132,27 @@ impl SecurityPolicy {
         Ok(resolved)
     }
 
-    /// The directories an account `config.toml` for this workspace lives in:
-    /// beside the workspace, and the directory the config loader resolves for
-    /// it (they differ for the legacy sibling layout).
+    /// Every directory an account `config.toml` for this workspace can be
+    /// loaded from, whichever files exist right now: beside the workspace,
+    /// the legacy sibling `.openhuman`, the workspace itself, and the
+    /// directory the config loader resolves. Creating a file must never move
+    /// the loaded config out of this set.
     fn account_config_dirs(&self) -> Vec<PathBuf> {
-        let (config_dir, _) = crate::config::resolve_config_dir_for_workspace(&self.workspace_dir);
-        let mut dirs: Vec<PathBuf> = self
-            .workspace_dir
-            .parent()
-            .map(PathBuf::from)
-            .into_iter()
-            .collect();
-        if !dirs.contains(&config_dir) {
-            dirs.push(config_dir);
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        if let Some(parent) = self.workspace_dir.parent() {
+            dirs.push(parent.to_path_buf());
+            dirs.push(parent.join(".openhuman"));
         }
-        dirs
+        dirs.push(self.workspace_dir.clone());
+        let (config_dir, _) = crate::config::resolve_config_dir_for_workspace(&self.workspace_dir);
+        dirs.push(config_dir);
+        let mut unique: Vec<PathBuf> = Vec::with_capacity(dirs.len());
+        for dir in dirs {
+            if !unique.contains(&dir) {
+                unique.push(dir);
+            }
+        }
+        unique
     }
 
     /// `path` as the module reads it, before symlinks: `~/` expanded, a

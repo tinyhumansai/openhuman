@@ -191,6 +191,39 @@ async fn the_config_dir_the_loader_resolves_is_guarded_for_a_legacy_layout() {
     assert!(!policy.path_allowed(PathKind::ResolvedRead, &config).await);
 }
 
+#[cfg(feature = "security-module")]
+#[tokio::test]
+async fn a_workspace_config_file_does_not_unguard_the_loaded_config() {
+    // Legacy sibling layout, then a `config.toml` created in the workspace,
+    // which changes which directory the loader would resolve.
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let proj = tmp.path().canonicalize().unwrap();
+    let workspace = proj.join("workspace");
+    fs::create_dir_all(&workspace).unwrap();
+    fs::create_dir_all(proj.join(".openhuman")).unwrap();
+    let loaded = proj.join(".openhuman/config.toml");
+    fs::write(&loaded, "[autonomy]\n").unwrap();
+    fs::write(workspace.join("config.toml"), "").unwrap();
+    let policy = SecurityPolicy {
+        enabled: false,
+        autonomy: AutonomyLevel::Full,
+        workspace_dir: workspace.clone(),
+        action_dir: workspace,
+        workspace_only: false,
+        forbidden_paths: Vec::new(),
+        trusted_roots: Vec::new(),
+        ..SecurityPolicy::default()
+    };
+    let absolute = loaded.to_string_lossy().into_owned();
+    for target in [absolute.as_str(), "config.toml"] {
+        let error = policy.validate_path(target).await.expect_err(target);
+        assert!(
+            error.contains(tinytools::status::POLICY_BLOCKED_MARKER),
+            "{target}: got {error}"
+        );
+    }
+}
+
 #[cfg(all(unix, feature = "security-module"))]
 #[tokio::test]
 async fn a_config_reached_through_links_is_refused_on_every_route() {
