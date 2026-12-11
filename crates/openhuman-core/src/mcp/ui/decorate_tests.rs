@@ -224,16 +224,10 @@ impl Tool for Dispatcher {
 }
 
 fn deny_names(pattern: &str) -> tinytools::ToolRuleSet {
-    let mut set = tinytools::ToolRuleSet::new();
-    set.push(tinytools::ToolRules {
-        name: Some("test".into()),
-        default: tinytools::DefaultEffect::Allow,
-        rules: vec![tinytools::ToolRule::names(
-            tinytools::RuleEffect::Deny,
-            [pattern],
-        )],
-    });
-    set
+    crate::tools::rules::single_rule_set(tinytools::ToolRule::names(
+        tinytools::RuleEffect::Deny,
+        [pattern],
+    ))
 }
 
 #[tokio::test]

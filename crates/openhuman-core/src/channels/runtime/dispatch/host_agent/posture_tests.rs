@@ -193,15 +193,10 @@ async fn a_guarded_dispatcher_still_reports_its_target() {
         .expect("the guarded dispatcher's target");
     assert_eq!(call.target.name, "reached");
 
-    let mut deny = tinytools::ToolRuleSet::new();
-    deny.push(tinytools::ToolRules {
-        name: Some("test".into()),
-        default: tinytools::DefaultEffect::Allow,
-        rules: vec![tinytools::ToolRule::names(
-            tinytools::RuleEffect::Deny,
-            ["reached"],
-        )],
-    });
+    let deny = crate::tools::rules::single_rule_set(tinytools::ToolRule::names(
+        tinytools::RuleEffect::Deny,
+        ["reached"],
+    ));
     let decision = deny
         .evaluate_call_async(&tool, &tinytools::RuleContext::new(), &json!({}))
         .await

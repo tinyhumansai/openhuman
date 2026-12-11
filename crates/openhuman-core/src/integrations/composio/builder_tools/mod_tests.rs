@@ -638,13 +638,9 @@ async fn get_tool_output_sample_missing_slug_is_error() {
 }
 
 fn deny_only(matcher: tinytools::ToolMatcher) -> tinytools::ToolRuleSet {
-    let mut set = tinytools::ToolRuleSet::new();
-    set.push(tinytools::ToolRules {
-        name: Some("test".into()),
-        default: tinytools::DefaultEffect::Allow,
-        rules: vec![tinytools::ToolRule::new(tinytools::RuleEffect::Deny).matching(matcher)],
-    });
-    set
+    crate::tools::rules::single_rule_set(
+        tinytools::ToolRule::new(tinytools::RuleEffect::Deny).matching(matcher),
+    )
 }
 
 #[tokio::test]
