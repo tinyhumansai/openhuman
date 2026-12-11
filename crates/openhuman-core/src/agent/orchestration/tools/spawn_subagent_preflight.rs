@@ -58,5 +58,23 @@ macro_rules! spawn_subagent_definition {
                 $definition.id, $parent.agent_definition_id
             )));
         }
+        // A shipped agent runs with the operator's saved tool settings here as
+        // on every other route that builds it.
+        let mut $definition = $definition;
+        match $run_context.hosted_base.as_ref() {
+            Some(base) => {
+                crate::agent_registry::apply_saved_override(&base.config, &mut $definition)
+            }
+            None => match $run_context.dispatch_ctx().load_config().await {
+                Ok(config) => {
+                    crate::agent_registry::apply_saved_override(&config, &mut $definition)
+                }
+                Err(error) => {
+                    return Ok(ToolResult::error(format!(
+                        "spawn_subagent: config is unavailable: {error}"
+                    )));
+                }
+            },
+        }
     };
 }
