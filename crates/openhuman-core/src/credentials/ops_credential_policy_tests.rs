@@ -141,16 +141,43 @@ async fn refreshing_the_same_credential_keeps_the_security_policy() {
     );
 }
 
-// Approvals, "Always allow" grants and their history follow the signed-in profile.
+/// The pre-login profile and a restricted `user-42` profile under a scratch
+/// home, with the process locks and environment held until dropped.
+struct SeededProfiles {
+    pre_login: Config,
+    _env: EnvVarGuard,
+    _home: EnvVarGuard,
+    home: TempDir,
+    _policy: crate::credentials::test_support::ProcessPolicyReset,
+    _env_guard: tokio::sync::MutexGuard<'static, ()>,
+    _inference: tokio::sync::MutexGuard<'static, ()>,
+}
+
+impl SeededProfiles {
+    async fn new() -> Self {
+        let _inference = crate::inference::inference_test_guard_async().await;
+        let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
+        let _policy = crate::credentials::test_support::ProcessPolicyReset::new();
+        let home = TempDir::new().unwrap();
+        let _home = EnvVarGuard::set("HOME", home.path());
+        let _env = EnvVarGuard::unset_many(&["OPENHUMAN_STORAGE_URL", "OPENHUMAN_WORKSPACE"]);
+        let pre_login = seed_restricted_user(home.path(), "user-42").await;
+        Self {
+            pre_login,
+            _env,
+            _home,
+            home,
+            _policy,
+            _env_guard,
+            _inference,
+        }
+    }
+}
+
 #[tokio::test]
 async fn signing_in_moves_the_approval_gate_to_the_users_workspace() {
-    let _inference = crate::inference::inference_test_guard_async().await;
-    let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
-    let _policy = crate::credentials::test_support::ProcessPolicyReset::new();
-    let tmp = TempDir::new().unwrap();
-    let _home = EnvVarGuard::set("HOME", tmp.path());
-    let _env = EnvVarGuard::unset_many(&["OPENHUMAN_STORAGE_URL", "OPENHUMAN_WORKSPACE"]);
-    let pre_login = seed_restricted_user(tmp.path(), "user-42").await;
+    let profiles = SeededProfiles::new().await;
+    let pre_login = profiles.pre_login.clone();
     let gate = crate::credentials::test_support::ApprovalGateOn::new(&pre_login);
 
     let user_scoped = sign_in_with_boot_policy(&pre_login, "user-42").await;
@@ -163,13 +190,8 @@ async fn signing_in_moves_the_approval_gate_to_the_users_workspace() {
 
 #[tokio::test]
 async fn signing_out_moves_the_approval_gate_back_to_the_pre_login_workspace() {
-    let _inference = crate::inference::inference_test_guard_async().await;
-    let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
-    let _policy = crate::credentials::test_support::ProcessPolicyReset::new();
-    let tmp = TempDir::new().unwrap();
-    let _home = EnvVarGuard::set("HOME", tmp.path());
-    let _env = EnvVarGuard::unset_many(&["OPENHUMAN_STORAGE_URL", "OPENHUMAN_WORKSPACE"]);
-    let pre_login = seed_restricted_user(tmp.path(), "user-42").await;
+    let profiles = SeededProfiles::new().await;
+    let pre_login = profiles.pre_login.clone();
     let gate = crate::credentials::test_support::ApprovalGateOn::new(&pre_login);
     let user_scoped = sign_in_with_boot_policy(&pre_login, "user-42").await;
 
@@ -183,17 +205,12 @@ async fn signing_out_moves_the_approval_gate_back_to_the_pre_login_workspace() {
     );
 }
 
-// A profile's workspace hooks run while that profile is active, and only then.
 #[tokio::test]
 async fn signing_in_loads_the_users_workspace_hooks() {
-    let _inference = crate::inference::inference_test_guard_async().await;
-    let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
-    let _policy = crate::credentials::test_support::ProcessPolicyReset::new();
-    let tmp = TempDir::new().unwrap();
-    let _home = EnvVarGuard::set("HOME", tmp.path());
-    let _env = EnvVarGuard::unset_many(&["OPENHUMAN_STORAGE_URL", "OPENHUMAN_WORKSPACE"]);
-    let pre_login = seed_restricted_user(tmp.path(), "user-42").await;
-    let hooks = crate::credentials::test_support::seed_workspace_hooks(tmp.path(), "user-42");
+    let profiles = SeededProfiles::new().await;
+    let pre_login = profiles.pre_login.clone();
+    let hooks =
+        crate::credentials::test_support::seed_workspace_hooks(profiles.home.path(), "user-42");
     crate::hooks::init(&DispatchCtx::process_default(), &pre_login).await;
     assert!(!crate::hooks::host::production_snapshot()
         .await
@@ -215,14 +232,10 @@ async fn signing_in_loads_the_users_workspace_hooks() {
 
 #[tokio::test]
 async fn signing_out_drops_the_previous_users_workspace_hooks() {
-    let _inference = crate::inference::inference_test_guard_async().await;
-    let _env_guard = crate::config::TEST_ENV_LOCK.lock().await;
-    let _policy = crate::credentials::test_support::ProcessPolicyReset::new();
-    let tmp = TempDir::new().unwrap();
-    let _home = EnvVarGuard::set("HOME", tmp.path());
-    let _env = EnvVarGuard::unset_many(&["OPENHUMAN_STORAGE_URL", "OPENHUMAN_WORKSPACE"]);
-    let pre_login = seed_restricted_user(tmp.path(), "user-42").await;
-    let hooks = crate::credentials::test_support::seed_workspace_hooks(tmp.path(), "user-42");
+    let profiles = SeededProfiles::new().await;
+    let pre_login = profiles.pre_login.clone();
+    let hooks =
+        crate::credentials::test_support::seed_workspace_hooks(profiles.home.path(), "user-42");
     crate::hooks::init(&DispatchCtx::process_default(), &pre_login).await;
     let user_scoped = sign_in_with_boot_policy(&pre_login, "user-42").await;
     assert!(crate::hooks::host::production_snapshot()
