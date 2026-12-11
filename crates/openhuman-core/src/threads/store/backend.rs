@@ -176,12 +176,10 @@ pub(crate) fn begin_thread_purge(workspace_dir: &Path) -> ThreadPurgeGuard {
 const DOMAIN: &str = "threads::store";
 const LOG_PREFIX: &str = "[conversations]";
 
-/// The scope pre-login conversations use on a backend they share with
-/// accounts.
+/// The pre-login conversations' module scope on a shared backend.
 const PRE_LOGIN_MODULE: &str = "conversations-pre-login";
 
-/// Whether `workspace_dir`'s conversations are on an installed backend other
-/// than the workspace's own default database.
+/// Whether the installed backend is not `workspace_dir`'s default database.
 pub(crate) fn on_shared_backend(workspace_dir: &Path) -> bool {
     storage::installed().is_some()
         && storage::installed_url().as_deref()
@@ -328,7 +326,6 @@ impl ConversationStore {
             && on_shared_backend(&self.workspace_dir)
             && crate::config::user_scope::is_pre_login_workspace(&self.workspace_dir)
         {
-            log::trace!("{LOG_PREFIX} pre-login conversations on a shared backend");
             return storage::scope_for_module(None, PRE_LOGIN_MODULE).map_err(|e| e.to_string());
         }
         Ok(scope)

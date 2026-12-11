@@ -135,11 +135,7 @@ pub(crate) fn is_pre_login_workspace(workspace_dir: &std::path::Path) -> bool {
             .is_ok_and(|root| pre_login_layout(&root).workspace_dir == workspace_dir)
 }
 
-/// Purge the anonymous pre-login conversations under `root_dir`: those in the
-/// pre-login default database, when it exists on disk, and those in the
-/// pre-login scope of a shared installed backend. Then drain the memory
-/// deletions the purge queued, on the backend each was queued on. Returns log
-/// lines for the RPC outcome.
+/// Purges the pre-login conversations and drains the memory deletions queued for them.
 pub(crate) async fn purge_pre_login_threads(
     ctx: &DispatchCtx,
     root_dir: &std::path::Path,
@@ -147,46 +143,45 @@ pub(crate) async fn purge_pre_login_threads(
     let mut logs = Vec::new();
     let layout = pre_login_layout(root_dir);
     let pre_ws = layout.workspace_dir.clone();
-    let mut queues = Vec::new();
-    if crate::storage::config::default_store_exists(&pre_ws) {
-        let purged = conversations::purge_workspace_default_threads(ctx, pre_ws.clone());
-        record_purge(&mut logs, &pre_ws, "default", purged);
-        match crate::storage::local::workspace_default(&pre_ws) {
-            Ok(backend) => queues.push(Some(backend)),
-            Err(error) => tracing::debug!(
-                error = %error,
-                "{LOG_PREFIX} pre-login default store unavailable for its deletion drain"
-            ),
-        }
-    }
-    if conversations::on_shared_backend(&pre_ws) {
-        let purged = conversations::purge_threads(ctx, pre_ws.clone());
-        record_purge(&mut logs, &pre_ws, "shared", purged);
-        queues.push(None);
-    }
-    if queues.is_empty() {
+    let pinned = crate::storage::config::default_store_exists(&pre_ws);
+    let shared = conversations::on_shared_backend(&pre_ws);
+    if !pinned && !shared {
         tracing::debug!("{LOG_PREFIX} no pre-login conversation store to purge");
         return logs;
     }
     let config = match Config::load_from_config_path(&layout.config_path, &pre_ws).await {
-        Ok(config) => config,
+        Ok(config) => Some(config),
         Err(error) => {
             tracing::debug!(
                 error = %error,
                 "{LOG_PREFIX} pre-login config unavailable; its memory deletions stay queued"
             );
-            return logs;
+            None
         }
     };
-    for backend in queues {
-        let shared = backend.is_none();
-        let settled = crate::memory::deletion::drain_workspace_on(&config, backend).await;
-        tracing::info!(
-            settled,
-            shared,
-            "{LOG_PREFIX} drained pre-login memory deletions"
-        );
-        logs.push(format!("pre-login memory deletions settled={settled}"));
+    if pinned {
+        let purged = conversations::purge_workspace_default_threads(ctx, pre_ws.clone());
+        record_purge(&mut logs, &pre_ws, "default", purged);
+        if let (Some(config), Ok(backend)) =
+            (&config, crate::storage::local::workspace_default(&pre_ws))
+        {
+            let settled = crate::memory::deletion::drain_workspace_on(config, Some(backend)).await;
+            tracing::info!(
+                settled,
+                "{LOG_PREFIX} drained pre-login deletions (default store)"
+            );
+        }
+    }
+    if shared {
+        let purged = conversations::purge_threads(ctx, pre_ws.clone());
+        record_purge(&mut logs, &pre_ws, "shared", purged);
+        if let Some(config) = &config {
+            let settled = crate::memory::deletion::drain_workspace_on(config, None).await;
+            tracing::info!(
+                settled,
+                "{LOG_PREFIX} drained pre-login deletions (shared backend)"
+            );
+        }
     }
     logs
 }

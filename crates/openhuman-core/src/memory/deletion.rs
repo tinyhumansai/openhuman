@@ -36,7 +36,7 @@ const STATE: &str = "pending_deletions";
 /// dropped and logged; an empty queue removes the value.
 struct FileStore {
     workspace_dir: PathBuf,
-    /// `None`: the backend installed for `workspace_dir`.
+    /// `None` uses the backend installed for `workspace_dir`.
     backend: Option<Arc<dyn crate::storage::StorageBackend>>,
 }
 
@@ -156,8 +156,7 @@ pub(crate) async fn enqueue_with_state(
 /// Runs queued deletions against the engine.
 struct Executor<'a> {
     config: &'a Config,
-    /// Where a deletion that is still owed goes back; `None`: the
-    /// workspace's shared queue.
+    /// The queue an owed deletion returns to; `None` uses the shared one.
     requeue: Option<&'a Queue>,
 }
 
