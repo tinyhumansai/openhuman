@@ -83,7 +83,11 @@ async fn signing_in_again_to_the_same_profile_keeps_its_parked_requests() {
     });
 
     assert_eq!(
-        gate.list_pending().unwrap().into_iter().map(|row| row.request_id).collect::<Vec<_>>(),
+        gate.list_pending()
+            .unwrap()
+            .into_iter()
+            .map(|row| row.request_id)
+            .collect::<Vec<_>>(),
         [pending.clone()]
     );
     gate.decide(&pending, ApprovalDecision::Deny).unwrap();

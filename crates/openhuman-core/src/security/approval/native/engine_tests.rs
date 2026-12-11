@@ -703,7 +703,12 @@ async fn a_flow_grant_for_a_profile_stays_with_it_after_a_rebind() {
         .expect("the module keeps the flow trust");
 
     assert!(
-        world.engine.flow_trust(&tenant, "flow-1").await.unwrap().is_empty(),
+        world
+            .engine
+            .flow_trust(&tenant, "flow-1")
+            .await
+            .unwrap()
+            .is_empty(),
         "the active profile never approved it"
     );
     ApprovalEngine::rebind(&world.engine, &world.config);

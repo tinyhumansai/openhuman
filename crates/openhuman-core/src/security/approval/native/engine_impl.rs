@@ -434,7 +434,8 @@ impl ApprovalEngine for NativeEngine {
         tool: &str,
     ) -> Result<(), EngineError> {
         let config = self.config();
-        self.grant_flow_trust_in(&config, tenant, flow_id, tool).await
+        self.grant_flow_trust_in(&config, tenant, flow_id, tool)
+            .await
     }
 
     async fn grant_flow_trust_in(

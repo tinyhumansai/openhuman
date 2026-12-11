@@ -12,7 +12,8 @@ async fn a_flow_grant_stays_with_the_profile_it_was_decided_under() {
         ..Config::default()
     });
 
-    gate.insert_flow_trust_for(decided_under, "flow-1", "shell").unwrap();
+    gate.insert_flow_trust_for(decided_under, "flow-1", "shell")
+        .unwrap();
     gate.insert_flow_trust("flow-1", "http_request").unwrap();
 
     assert_eq!(
