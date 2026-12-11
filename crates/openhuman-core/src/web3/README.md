@@ -41,6 +41,18 @@ response values, without deriving chains, rebuilding transactions, or signing
 on the host. Execution requires `confirmed: true`; the module validates quote
 ownership and gives the host the exact intent for approval at the signer seam.
 
+Who may execute is decided in `modules::web3_service` before any key material
+is read. The wallet UI's RPC executes on its own confirmation. An agent tool's
+`confirmed: true` is not a person's, so an agent execute raises a one-time
+approval card in the desktop chat whatever the autonomy setting, showing fixed
+fields of the quoted request (amounts, tokens, chains, and recipients marked
+when they are not this wallet's). Every other agent turn is refused with
+`WALLET_POLICY_REFUSED:`: trusted automation and channel turns before the
+wallet is read, and CLI, direct-chat and approval-workflow turns because the
+card can only be answered in the desktop chat. Every execute is recorded in the spend
+ledger as kind `web3` before it is signed, never counts against the transfer
+caps, and a quote is executed at most once.
+
 The backend deBridge proxy is reached through the wallet-backend hook
 (`modules::wallet_backend`); `openhuman-tinyhumans` answers it over
 `/agent-integrations/crypto/*`, and a core with none registered answers

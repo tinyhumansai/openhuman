@@ -195,6 +195,40 @@ describe('YuanbaoConfig', () => {
     });
   });
 
+  it('keeps the saved access mode when a retry follows a failed reconnect', async () => {
+    vi.mocked(channelConnectionsApi.connectChannel)
+      .mockRejectedValueOnce(new Error('wrong AppSecret'))
+      .mockResolvedValueOnce({ status: 'connected', restart_required: false });
+    const store = createTestStore();
+    store.dispatch(
+      setChannelConnectionStatus({ channel: 'yuanbao', authMode: 'api_key', status: 'connected' })
+    );
+
+    renderWithProviders(<YuanbaoConfig definition={yuanbaoDef} />, { store });
+    fireEvent.change(screen.getByPlaceholderText('元宝开放平台 AppID'), {
+      target: { value: 'app-key-123' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('元宝开放平台 AppSecret'), {
+      target: { value: 'app-secret-xyz' },
+    });
+    fireEvent.click(screen.getByText('Reconnect'));
+    await waitFor(() => {
+      expect(store.getState().channelConnections.connections.yuanbao?.api_key?.status).toBe(
+        'error'
+      );
+    });
+
+    fireEvent.click(screen.getByText('Connect'));
+
+    await waitFor(() => {
+      expect(channelConnectionsApi.connectChannel).toHaveBeenCalledTimes(2);
+    });
+    expect(channelConnectionsApi.connectChannel).toHaveBeenLastCalledWith('yuanbao', {
+      authMode: 'api_key',
+      credentials: { app_key: 'app-key-123', app_secret: 'app-secret-xyz' },
+    });
+  });
+
   it('calls restartCoreProcess and dispatches connected when restart_required=true', async () => {
     vi.mocked(channelConnectionsApi.connectChannel).mockResolvedValue({
       status: 'connected',

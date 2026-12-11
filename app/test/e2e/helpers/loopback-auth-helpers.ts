@@ -28,7 +28,6 @@
 import { buildBypassJwt } from './deep-link-helpers';
 import { dismissBootCheckGateIfVisible } from './shared-flows';
 
-const LOOPBACK_PORT = 53824;
 const LOOPBACK_TIMEOUT_SECS = 60;
 
 interface LoopbackHandle {
@@ -50,9 +49,12 @@ function loopbackDebug(...args: unknown[]): void {
  * alive across the browser.execute boundary — its `awaitCallback()`
  * Promise must not be GC'd before the Node-side fetch fires.
  */
-async function startWebViewListener(port: number, timeoutSecs: number): Promise<LoopbackHandle> {
+async function startWebViewListener(
+  port: number | undefined,
+  timeoutSecs: number
+): Promise<LoopbackHandle> {
   const result = (await browser.executeAsync(
-    (p: number, t: number, done: (r: unknown) => void) => {
+    (p: number | undefined, t: number, done: (r: unknown) => void) => {
       type StartFn = (opts: {
         port?: number;
         timeoutSecs?: number;
@@ -166,7 +168,7 @@ async function dismissBootCheckGateInline(): Promise<void> {
  * Functional replacement for `triggerAuthDeepLinkBypass(userId)`. Identical
  * authentication result (same bypass JWT), but goes through:
  *   - Real `start_loopback_oauth_listener` Tauri command
- *   - Real Rust HTTP server on 127.0.0.1:53824/auth
+ *   - Real Rust HTTP server on the shell's held sign-in port
  *   - Real state nonce validation
  *   - Real `loopback-oauth-callback` Tauri event
  * then forwards into the existing `handleDeepLinkUrls` pipeline.
@@ -176,7 +178,7 @@ export async function triggerAuthLoopbackBypass(userId: string = 'e2e-user'): Pr
   await waitForHookExposed();
 
   const token = buildBypassJwt(userId);
-  const { redirectUri, state } = await startWebViewListener(LOOPBACK_PORT, LOOPBACK_TIMEOUT_SECS);
+  const { redirectUri, state } = await startWebViewListener(undefined, LOOPBACK_TIMEOUT_SECS);
   loopbackDebug('listener started', { redirectUri, state, userId });
 
   // `redirectUri` already carries `?state=…` from the production helper;

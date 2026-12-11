@@ -636,3 +636,50 @@ async fn get_tool_output_sample_missing_slug_is_error() {
     assert!(result.is_error);
     assert!(result.output().contains("Missing 'slug'"));
 }
+
+fn deny_only(matcher: tinytools::ToolMatcher) -> tinytools::ToolRuleSet {
+    crate::tools::rules::single_rule_set(
+        tinytools::ToolRule::new(tinytools::RuleEffect::Deny).matching(matcher),
+    )
+}
+
+#[tokio::test]
+async fn output_sample_probe_reports_the_action_it_calls() {
+    let tmp = TempDir::new().unwrap();
+    let tool = GetToolOutputSampleTool::new(test_config(&tmp));
+    let args = json!({ "slug": "GMAIL_FETCH_EMAILS", "args": { "max_results": 1 } });
+    let call = tool
+        .indirect_target(&args)
+        .expect("an action slug is a target");
+    assert_eq!(call.target.name, "GMAIL_FETCH_EMAILS");
+    assert_eq!(call.target.family.as_deref(), Some("gmail"));
+    assert_eq!(call.arguments, Some(json!({ "max_results": 1 })));
+    assert!(tool.indirect_target(&json!({ "slug": " " })).is_none());
+    assert!(tool.indirect_target(&json!({})).is_none());
+
+    let context = tinytools::RuleContext::new();
+    let by_name = deny_only(tinytools::ToolMatcher {
+        name: Some(tinytools::Patterns::one("GMAIL_*")),
+        ..Default::default()
+    });
+    let by_family = deny_only(tinytools::ToolMatcher {
+        family: Some(tinytools::Patterns::one("gmail")),
+        ..Default::default()
+    });
+    let elsewhere = deny_only(tinytools::ToolMatcher {
+        family: Some(tinytools::Patterns::one("slack")),
+        ..Default::default()
+    });
+    for refusing in [by_name, by_family] {
+        let decision = refusing
+            .evaluate_call_async(&tool, &context, &args)
+            .await
+            .unwrap();
+        assert!(!decision.callable);
+    }
+    let decision = elsewhere
+        .evaluate_call_async(&tool, &context, &args)
+        .await
+        .unwrap();
+    assert!(decision.callable);
+}

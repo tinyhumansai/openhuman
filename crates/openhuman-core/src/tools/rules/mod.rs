@@ -25,6 +25,18 @@ pub use ops::{
     session_rule_set, turn_rule_policy,
 };
 
+/// A one-layer rule set, admitting by default, that holds only `rule`.
+#[cfg(test)]
+pub(crate) fn single_rule_set(rule: tinytools::ToolRule) -> tinytools::ToolRuleSet {
+    let mut set = tinytools::ToolRuleSet::new();
+    set.push(tinytools::ToolRules {
+        name: Some("test".into()),
+        default: tinytools::DefaultEffect::Allow,
+        rules: vec![rule],
+    });
+    set
+}
+
 #[cfg(test)]
 #[path = "ops_tests.rs"]
 mod tests;
