@@ -156,15 +156,22 @@ pub(super) async fn rebind_after_credential_change(
         Some(&config.config_path),
     )
     .map_err(|error| error.to_string())?;
-    if let Some(gate) = crate::security::approval::ApprovalGate::try_global() {
-        gate.rebind_off_the_caller_runtime(config.clone())
-            .await
-            .map_err(|error| error.to_string())?;
-        logs.push("approval gate bound to active workspace".to_string());
-    }
     // The process policy follows the profile too: its Privacy Mode and
-    // autonomy settings, not the ones the previous profile booted with.
-    crate::security::live_policy::install_from_config(config);
+    // autonomy settings, not the ones the previous profile booted with. It is
+    // installed right after the gate's rebind, on the same blocking thread, so
+    // a dropped request cannot leave the previous profile's policy in place.
+    let install_policy = |config: &Config| {
+        crate::security::live_policy::install_from_config(config);
+    };
+    match crate::security::approval::ApprovalGate::try_global() {
+        Some(gate) => {
+            gate.rebind_off_the_caller_runtime(config.clone(), install_policy)
+                .await
+                .map_err(|error| error.to_string())?;
+            logs.push("approval gate bound to active workspace".to_string());
+        }
+        None => install_policy(config),
+    }
     logs.push("security policy loaded from the active profile".to_string());
     if let Err(error) = crate::cron::system_jobs::ensure_memory_jobs(config) {
         logs.push(format!("memory cron jobs not seeded: {error}"));

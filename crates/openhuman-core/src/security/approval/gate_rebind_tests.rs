@@ -115,10 +115,13 @@ fn a_profile_change_does_not_stall_the_runtime_a_parked_call_needs() {
             tokio::spawn(async move { released.notify_one() });
             let next = TempDir::new().unwrap();
             gate.clone()
-                .rebind_off_the_caller_runtime(Config {
-                    workspace_dir: next.path().to_path_buf(),
-                    ..Config::default()
-                })
+                .rebind_off_the_caller_runtime(
+                    Config {
+                        workspace_dir: next.path().to_path_buf(),
+                        ..Config::default()
+                    },
+                    |_| {},
+                )
                 .await
                 .unwrap();
             handle.await.unwrap()
@@ -129,4 +132,33 @@ fn a_profile_change_does_not_stall_the_runtime_a_parked_call_needs() {
         .recv_timeout(Duration::from_secs(30))
         .expect("the profile change stalled the runtime its parked call needs");
     assert!(matches!(outcome, GateOutcome::Deny { .. }), "{outcome:?}");
+}
+
+#[tokio::test]
+async fn a_dropped_caller_still_finishes_the_rebind_and_what_follows_it() {
+    let (gate, _dir) = test_gate();
+    let gate = Arc::new(gate);
+    let next = TempDir::new().unwrap();
+    let (followed, followed_rx) = std::sync::mpsc::channel();
+    let rebind = gate.clone().rebind_off_the_caller_runtime(
+        Config {
+            workspace_dir: next.path().to_path_buf(),
+            ..Config::default()
+        },
+        move |config| {
+            let _ = followed.send(config.workspace_dir.clone());
+        },
+    );
+
+    // Polled once, then dropped, as a disconnected client's request is.
+    let _ = tokio::time::timeout(Duration::ZERO, rebind).await;
+
+    let followed = tokio::task::spawn_blocking(move || {
+        followed_rx.recv_timeout(Duration::from_secs(5))
+    })
+    .await
+    .unwrap()
+    .expect("the step after the rebind runs although its caller was dropped");
+    assert_eq!(followed, next.path());
+    assert_eq!(gate.config_snapshot().workspace_dir, next.path());
 }

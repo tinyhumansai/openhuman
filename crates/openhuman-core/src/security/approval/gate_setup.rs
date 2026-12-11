@@ -83,15 +83,21 @@ impl ApprovalGate {
         );
     }
 
-    /// [`Self::rebind`] from async code. Denying a parked approval blocks on
-    /// the engine, whose cancel can wait for a check only the caller's runtime
-    /// can finish, so the rebind runs on a blocking thread instead.
+    /// [`Self::rebind`] from async code, then `then` for the same profile.
+    /// Denying a parked approval blocks on the engine, whose cancel can wait
+    /// for a check only the caller's runtime can finish, so both run on a
+    /// blocking thread. That thread finishes them even if the caller is
+    /// dropped meanwhile.
     pub(crate) async fn rebind_off_the_caller_runtime(
         self: Arc<Self>,
         config: Config,
+        then: impl FnOnce(&Config) + Send + 'static,
     ) -> anyhow::Result<()> {
         crate::core::runtime::DispatchCtx::ambient()
-            .spawn_blocking(move || self.rebind(&config))
+            .spawn_blocking(move || {
+                self.rebind(&config);
+                then(&config);
+            })
             .await
             .map_err(|error| anyhow::anyhow!("the approval gate rebind worker failed: {error}"))
     }
