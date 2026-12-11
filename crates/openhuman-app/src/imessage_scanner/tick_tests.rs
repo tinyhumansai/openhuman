@@ -33,7 +33,7 @@ impl TickDeps for FakeDeps {
         transcript: String,
     ) -> anyhow::Result<()> {
         if self.fail_keys.iter().any(|k| k == key) {
-            anyhow::bail!("forced failure for key={}", key);
+            anyhow::bail!("forced failure");
         }
         self.calls
             .lock()
@@ -136,4 +136,84 @@ async fn run_single_tick_keeps_cursor_on_group_failure() {
     .unwrap();
     assert!(out.had_group_failure);
     assert_eq!(out.new_rowid, 0, "cursor must stay on failure");
+}
+
+struct CapturedLog(Mutex<Vec<String>>);
+
+impl log::Log for CapturedLog {
+    fn enabled(&self, _: &log::Metadata) -> bool {
+        true
+    }
+    fn log(&self, record: &log::Record) {
+        self.0.lock().push(record.args().to_string());
+    }
+    fn flush(&self) {}
+}
+
+static CAPTURED_LOG: CapturedLog = CapturedLog(Mutex::new(Vec::new()));
+
+fn chat_db_with_one_message(
+    dir: &std::path::Path,
+    chat_identifier: &str,
+    unix_secs: i64,
+) -> PathBuf {
+    let path = dir.join("chat.db");
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT);
+         CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, chat_identifier TEXT, display_name TEXT);
+         CREATE TABLE message (ROWID INTEGER PRIMARY KEY, guid TEXT, text TEXT, attributedBody BLOB,
+                               date INTEGER, is_from_me INTEGER, handle_id INTEGER, service TEXT);
+         CREATE TABLE chat_message_join (chat_id INTEGER, message_id INTEGER);",
+    )
+    .unwrap();
+    conn.execute("INSERT INTO handle VALUES (1, ?1)", [chat_identifier])
+        .unwrap();
+    conn.execute("INSERT INTO chat VALUES (1, ?1, NULL)", [chat_identifier])
+        .unwrap();
+    conn.execute(
+        "INSERT INTO message VALUES (1, 'guid-1', 'hello', NULL, ?1, 0, 1, 'iMessage')",
+        [(unix_secs - 978_307_200) * 1_000_000_000],
+    )
+    .unwrap();
+    conn.execute("INSERT INTO chat_message_join VALUES (1, 1)", [])
+        .unwrap();
+    path
+}
+
+#[tokio::test]
+async fn a_failed_group_is_logged_by_day_without_the_chat_identifier() {
+    let chat_identifier = "+15550100";
+    let unix_secs = 1_700_000_000;
+    let day = seconds_to_ymd(unix_secs);
+    let dir = tempfile::tempdir().unwrap();
+    let db_path = chat_db_with_one_message(dir.path(), chat_identifier, unix_secs);
+    log::set_logger(&CAPTURED_LOG).expect("no other logger is installed in this test binary");
+    log::set_max_level(log::LevelFilter::Trace);
+
+    let mut deps = FakeDeps::new(Some(vec![]));
+    deps.fail_keys = vec![format!("{chat_identifier}:{day}")];
+    let out = run_single_tick(
+        TickInput {
+            db_path,
+            last_rowid: 0,
+            account_id: "test".into(),
+        },
+        &deps,
+    )
+    .await
+    .unwrap();
+
+    assert!(out.had_group_failure);
+    let lines = CAPTURED_LOG.0.lock().clone();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.contains(&format!("day={day}"))),
+        "{lines:?}"
+    );
+    assert!(
+        !lines.iter().any(|line| line.contains(chat_identifier)),
+        "{lines:?}"
+    );
 }

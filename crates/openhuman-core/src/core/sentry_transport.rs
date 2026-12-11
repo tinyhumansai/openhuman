@@ -17,6 +17,7 @@ enum Task {
 /// A bounded, nonblocking Sentry transport using reqwest 0.12.
 pub struct SharedReqwestTransport {
     sender: mpsc::SyncSender<Task>,
+    consent: fn() -> bool,
     shutdown: Arc<AtomicBool>,
     handle: Option<JoinHandle<()>>,
 }
@@ -24,6 +25,11 @@ pub struct SharedReqwestTransport {
 impl SharedReqwestTransport {
     /// Build a transport from the options consumed by Sentry's HTTP transport.
     pub fn new(options: &ClientOptions) -> Self {
+        Self::with_consent(options, crate::core::analytics_consent::granted)
+    }
+
+    /// Like [`Self::new`], sending only while `consent` returns true.
+    pub fn with_consent(options: &ClientOptions, consent: fn() -> bool) -> Self {
         let mut builder = reqwest::blocking::Client::builder();
         if options.accept_invalid_certs {
             builder = builder.danger_accept_invalid_certs(true);
@@ -73,6 +79,11 @@ impl SharedReqwestTransport {
                         }
                         Task::Shutdown => return,
                     };
+                    // Consent can be withdrawn while an envelope waits in the queue.
+                    if !consent() {
+                        sentry_debug!("Sentry envelope dropped: analytics is off");
+                        continue;
+                    }
                     if rate_limiter
                         .is_disabled(RateLimitingCategory::Any)
                         .is_some()
@@ -124,6 +135,7 @@ impl SharedReqwestTransport {
             .ok();
         Self {
             sender,
+            consent,
             shutdown,
             handle,
         }
@@ -132,6 +144,10 @@ impl SharedReqwestTransport {
 
 impl Transport for SharedReqwestTransport {
     fn send_envelope(&self, envelope: Envelope) {
+        if !(self.consent)() {
+            sentry_debug!("Sentry envelope dropped: analytics is off");
+            return;
+        }
         if let Err(error) = self.sender.try_send(Task::Send(envelope)) {
             sentry_debug!("Sentry envelope dropped: {error}");
         }
