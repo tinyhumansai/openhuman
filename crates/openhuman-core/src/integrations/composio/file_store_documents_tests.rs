@@ -164,11 +164,76 @@ fn an_unchanged_update_writes_nothing_and_returns_its_result() {
 fn the_import_marker_is_a_migrations_entry_and_stops_a_second_import() {
     let storage = crate::storage::test_support::sqlite_backend().unwrap();
     let docs = Docs::on_backend(&storage.backend, &Scope::local()).unwrap();
-    assert!(!docs.legacy_imported(path()).unwrap());
+    let workspace = std::path::PathBuf::from("/workspace-a");
+    assert!(!docs.legacy_imported(&workspace, path()).unwrap());
     assert!(docs
-        .import_if_absent(path(), serde_json::json!({ "gmail": 5 }))
+        .import_if_absent(&workspace, path(), serde_json::json!({ "gmail": 5 }))
         .unwrap());
-    assert!(docs.legacy_imported(path()).unwrap());
+    assert!(docs.legacy_imported(&workspace, path()).unwrap());
     let loaded: BTreeMap<String, u32> = docs.load(path()).unwrap();
     assert_eq!(loaded["gmail"], 5);
+}
+
+#[cfg(feature = "storage-sqlite")]
+#[test]
+fn a_second_workspace_on_a_shared_backend_still_imports_its_own_file() {
+    let storage = crate::storage::test_support::sqlite_backend().unwrap();
+    let docs = Docs::on_backend(&storage.backend, &Scope::local()).unwrap();
+    let first = std::path::PathBuf::from("/workspace-a");
+    let second = std::path::PathBuf::from("/workspace-b");
+    docs.finish_legacy(&first, path()).unwrap();
+    assert!(docs.legacy_imported(&first, path()).unwrap());
+    assert!(!docs.legacy_imported(&second, path()).unwrap());
+    assert!(docs
+        .import_if_absent(&second, path(), serde_json::json!({ "gmail": 9 }))
+        .unwrap());
+    let loaded: BTreeMap<String, u32> = docs.load(path()).unwrap();
+    assert_eq!(loaded["gmail"], 9);
+}
+
+#[cfg(feature = "storage-sqlite")]
+#[test]
+fn another_spelling_of_the_same_workspace_shares_its_import_marker() {
+    let storage = crate::storage::test_support::sqlite_backend().unwrap();
+    let docs = Docs::on_backend(&storage.backend, &Scope::local()).unwrap();
+    docs.finish_legacy(&std::path::PathBuf::from("/workspace-a"), path())
+        .unwrap();
+    for spelling in ["/workspace-a/", "/workspace-a/.", "//workspace-a"] {
+        assert!(
+            docs.legacy_imported(&std::path::PathBuf::from(spelling), path())
+                .unwrap(),
+            "{spelling}"
+        );
+    }
+    assert!(!docs
+        .legacy_imported(&std::path::PathBuf::from("/workspace-ab"), path())
+        .unwrap());
+}
+
+#[cfg(feature = "storage-sqlite")]
+#[test]
+fn an_import_after_the_import_finished_writes_nothing() {
+    let storage = crate::storage::test_support::sqlite_backend().unwrap();
+    let docs = Docs::on_backend(&storage.backend, &Scope::local()).unwrap();
+    let workspace = std::path::PathBuf::from("/workspace-a");
+    // A load that found no legacy file finished the import first; a racing
+    // import that passed the marker check earlier must not land afterwards.
+    docs.finish_legacy(&workspace, path()).unwrap();
+    assert!(!docs
+        .import_if_absent(&workspace, path(), serde_json::json!({ "gmail": 4 }))
+        .unwrap());
+    let loaded: BTreeMap<String, u32> = docs.load(path()).unwrap();
+    assert!(loaded.is_empty(), "{loaded:?}");
+}
+
+#[cfg(feature = "storage-sqlite")]
+#[test]
+fn a_name_only_marker_from_an_earlier_install_still_counts_as_imported() {
+    let storage = crate::storage::test_support::sqlite_backend().unwrap();
+    let docs = Docs::on_backend(&storage.backend, &Scope::local()).unwrap();
+    crate::storage::import_state::set_done(&docs.repo, IMPORT_OWNER, &name_only_step(path()))
+        .unwrap();
+    assert!(docs
+        .legacy_imported(&std::path::PathBuf::from("/workspace-a"), path())
+        .unwrap());
 }
