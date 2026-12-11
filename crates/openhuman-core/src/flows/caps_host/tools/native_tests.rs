@@ -47,7 +47,9 @@ async fn an_mcp_tool_call_node_parks_under_its_server_and_tool() {
     let decide = async {
         let row = tokio::time::timeout(Duration::from_secs(30), async {
             loop {
-                let pending = gate.list_pending_for_flow_run("flow-mcp", "run-mcp").unwrap();
+                let pending = gate
+                    .list_pending_for_flow_run("flow-mcp", "run-mcp")
+                    .unwrap();
                 if let Some(row) = pending.into_iter().next() {
                     return row;
                 }
@@ -56,7 +58,8 @@ async fn an_mcp_tool_call_node_parks_under_its_server_and_tool() {
         })
         .await
         .expect("the MCP node parks for approval");
-        gate.decide(&row.request_id, ApprovalDecision::Deny).unwrap();
+        gate.decide(&row.request_id, ApprovalDecision::Deny)
+            .unwrap();
         row
     };
     let (authorized, row) = tokio::join!(

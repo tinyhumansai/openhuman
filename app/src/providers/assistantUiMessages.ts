@@ -398,9 +398,7 @@ function syntheticApprovalPart(approval: PendingApproval): ThreadAssistantMessag
 /** The one unsettled call named `toolName`, or -1 when none or several are. */
 function soleRunningCall(parts: ThreadAssistantMessagePart[], toolName: string): number {
   const running = parts.flatMap((part, at) =>
-    part.type === 'tool-call' && part.toolName === toolName && part.result === undefined
-      ? [at]
-      : []
+    part.type === 'tool-call' && part.toolName === toolName && part.result === undefined ? [at] : []
   );
   return running.length === 1 ? running[0] : -1;
 }

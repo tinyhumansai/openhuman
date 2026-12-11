@@ -153,5 +153,8 @@ async fn an_mcp_call_parks_under_its_server_and_tool_with_its_call_id() {
     assert_eq!(row.tool_call_id.as_deref(), Some("call-mw-9"));
 
     gate.decide(&request_id, ApprovalDecision::Deny).unwrap();
-    assert!(matches!(task.await.unwrap(), ApprovalResolution::Deny { .. }));
+    assert!(matches!(
+        task.await.unwrap(),
+        ApprovalResolution::Deny { .. }
+    ));
 }
