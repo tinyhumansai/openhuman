@@ -32,7 +32,8 @@ pub(crate) use runtime_flags::{
 };
 pub use snapshot::{
     client_config_json, get_config_snapshot, get_dashboard_settings,
-    load_and_get_client_config_snapshot, load_and_get_config_snapshot, snapshot_config_json,
+    load_and_get_client_config_snapshot, load_and_get_config_snapshot, model_view,
+    snapshot_config_json,
 };
 
 #[cfg(test)]

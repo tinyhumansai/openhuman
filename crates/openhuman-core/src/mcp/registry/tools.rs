@@ -171,7 +171,7 @@ impl Tool for McpRegistryInstalledListTool {
 
     async fn execute(&self, _args: serde_json::Value) -> anyhow::Result<ToolResult> {
         emit!(
-            ops::mcp_clients_installed_list(&self.config).await,
+            ops::mcp_clients_installed_list_for_agent(&self.config).await,
             "mcp_registry_installed_list"
         )
     }
