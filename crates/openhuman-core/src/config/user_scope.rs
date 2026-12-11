@@ -181,7 +181,11 @@ pub(crate) async fn purge_pre_login_threads(
     for backend in queues {
         let shared = backend.is_none();
         let settled = crate::memory::deletion::drain_workspace_on(&config, backend).await;
-        tracing::info!(settled, shared, "{LOG_PREFIX} drained pre-login memory deletions");
+        tracing::info!(
+            settled,
+            shared,
+            "{LOG_PREFIX} drained pre-login memory deletions"
+        );
         logs.push(format!("pre-login memory deletions settled={settled}"));
     }
     logs
