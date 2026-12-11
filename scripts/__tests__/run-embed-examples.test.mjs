@@ -92,6 +92,7 @@ test("win32 runs ci-cancel-aware.sh through bash when bash is available", () => 
       if (command === "bash" && args[0] === "-c") {
         bashProbes += 1;
         assert.ok(args[3].endsWith("ci-cancel-aware.sh"));
+        assert.equal(options.timeout, 10000);
         return { status: 0, stdout: "", stderr: "" };
       }
       calls.push({ command, args, options });
@@ -149,4 +150,25 @@ test("cargoInvocation preserves direct wrapper execution on non-win32 platforms"
   const invocation = cargoInvocation(["run", "--quiet"], { platform: "linux", hasBash: false });
   assert.ok(invocation.command.endsWith("ci-cancel-aware.sh"));
   assert.deepEqual(invocation.args, ["cargo", "run", "--quiet"]);
+});
+
+test("win32 falls back to cargo when the bash readability probe times out (ETIMEDOUT)", () => {
+  const calls = [];
+  runExamples({
+    examples: [{ name: "telegram", features: ["channels"] }],
+    environment: { PATH: "C:\\Windows\\System32" },
+    platform: "win32",
+    run(command, args, options) {
+      if (command === "bash" && args[0] === "-c") {
+        assert.equal(options.timeout, 10000);
+        return { error: Object.assign(new Error("spawnSync bash ETIMEDOUT"), { code: "ETIMEDOUT" }), status: null, stdout: "", stderr: "" };
+      }
+      calls.push({ command, args, options });
+      return { status: 0, stdout: "EXAMPLE_OK telegram\n", stderr: "" };
+    },
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].command, "cargo");
+  assert.equal(calls[0].args[0], "run");
+  assert.equal(calls[0].options.timeout, 1800000);
 });
