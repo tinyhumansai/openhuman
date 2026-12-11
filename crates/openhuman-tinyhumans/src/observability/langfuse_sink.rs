@@ -3,10 +3,11 @@
 //!
 //! Spans go to the backend's Langfuse OTLP proxy — the endpoint the host
 //! resolved for the current backend (`resolved_endpoints.tracing_otlp_url`),
-//! authed with the live session bearer (the backend injects the real Langfuse
-//! keys server-side). The deployment-environment gate
-//! ([`super::langfuse_environment`]) runs before the credential is read, so
-//! an unknown origin never receives the bearer.
+//! authed with a usable backend credential (a non-expired session bearer or an
+//! API key; expired sessions are still rejected, and the backend injects the
+//! real Langfuse keys server-side). The deployment-environment gate
+//! ([`super::langfuse_environment`]) runs before the credential is read, so an
+//! unknown origin never receives it.
 
 use std::time::Duration;
 
@@ -44,18 +45,31 @@ impl TraceSink for LangfuseSink {
 }
 
 pub(crate) fn reject_partial_success(response: &serde_json::Value) -> Result<(), String> {
-    if response["partialSuccess"]["errorMessage"]
+    let partial = &response["partialSuccess"];
+    let has_error_message = partial["errorMessage"]
         .as_str()
-        .is_some_and(|message| !message.is_empty())
-    {
+        .is_some_and(|message| !message.is_empty());
+    let has_rejected_spans = partial["rejectedSpans"]
+        .as_f64()
+        .or_else(|| {
+            partial["rejectedSpans"]
+                .as_str()?
+                .trim()
+                .parse::<f64>()
+                .ok()
+        })
+        .is_some_and(|count| count.is_finite() && count > 0.0);
+    if has_error_message || has_rejected_spans {
         Err("Langfuse OTLP proxy reported partial success".to_string())
     } else {
         Ok(())
     }
 }
 
-/// Push `spans` to the Langfuse OTLP proxy. A skipped environment or a missing
-/// session is `Ok(())`: skipping is the configured outcome, not a fault.
+/// Push `spans` to the Langfuse OTLP proxy. A skipped environment or no usable
+/// backend credential (a non-expired session or an API key; expired sessions
+/// are rejected by [`direct_backend_credential`]) is `Ok(())`: skipping is the
+/// configured outcome, not a fault.
 pub(crate) async fn push_spans(config: &Config, spans: &[TraceSpan]) -> Result<(), String> {
     if spans.is_empty() {
         return Ok(());
@@ -68,10 +82,18 @@ pub(crate) async fn push_spans(config: &Config, spans: &[TraceSpan]) -> Result<(
     if !url.starts_with("http") {
         return Err("Langfuse backend proxy URL is unavailable".to_string());
     }
-    let token = match direct_backend_credential(config, "langfuse otlp push").await {
-        Some(BackendCredential::Session(token)) => token,
-        _ => return Ok(()),
-    };
+    let (credential_kind, token) =
+        match direct_backend_credential(config, "langfuse otlp push").await {
+            Some(BackendCredential::Session(token)) => ("session", token),
+            Some(BackendCredential::ApiKey(token)) => ("api_key", token),
+            None => return Ok(()),
+        };
+    tracing::trace!(
+        target: "agent-tracing::langfuse",
+        credential_kind,
+        span_count = spans.len(),
+        "[agent-tracing] pushing Langfuse OTLP spans"
+    );
     let client = LangfuseClient::proxy_with_transport(
         url,
         token,
@@ -79,12 +101,22 @@ pub(crate) async fn push_spans(config: &Config, spans: &[TraceSpan]) -> Result<(
         config.resolved_endpoints.attribution_header_map(),
     )
     .map_err(|_| "Langfuse OTLP proxy client could not be configured".to_string())?;
+    let mut partial_error = None;
     for payload in otlp_requests(spans, environment, &export_brand()) {
-        let response = tokio::time::timeout(PUSH_TIMEOUT, client.send_otlp(payload))
+        let send_result = tokio::time::timeout(PUSH_TIMEOUT, client.send_otlp(payload))
             .await
-            .map_err(|_| "Langfuse OTLP proxy request timed out".to_string())?
-            .map_err(|_| "Langfuse OTLP proxy request failed".to_string())?;
-        reject_partial_success(&response)?;
+            .map_err(|_| "Langfuse OTLP proxy request timed out".to_string())
+            .and_then(|res| res.map_err(|_| "Langfuse OTLP proxy request failed".to_string()));
+        let response = match send_result {
+            Ok(response) => response,
+            Err(err) => return Err(partial_error.unwrap_or(err)),
+        };
+        if let Err(err) = reject_partial_success(&response) {
+            partial_error.get_or_insert(err);
+        }
+    }
+    if let Some(err) = partial_error {
+        return Err(err);
     }
     Ok(())
 }
