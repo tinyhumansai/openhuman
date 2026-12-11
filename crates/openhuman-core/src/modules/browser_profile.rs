@@ -20,7 +20,7 @@ pub(super) fn session_profile(browser: &BrowserConfig, fresh_profile: bool) -> O
 ///
 /// Returns a message without the path when the folder is not a directory or
 /// its permissions cannot be set.
-pub(super) fn ensure_private(path: &Path) -> Result<(), String> {
+pub(in crate::modules) fn ensure_private(path: &Path) -> Result<(), String> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};

@@ -24,7 +24,7 @@ pub(crate) mod never_open;
 #[path = "browser_output.rs"]
 mod output;
 #[path = "browser_profile.rs"]
-mod profile;
+pub(super) mod profile;
 use output::{append_output_chunk, check_output_size, finish_output, ReleaseOnDrop};
 
 pub const MODULE_ID: &str = super::desktop::MODULE_ID;
@@ -260,7 +260,7 @@ impl BrowserClient {
         let Some(profile) = self.session_profile() else {
             return Ok(());
         };
-        super::browser_profile::ensure_private(std::path::Path::new(&profile)).map_err(|error| {
+        profile::ensure_private(std::path::Path::new(&profile)).map_err(|error| {
             tracing::debug!(%error, "[browser] profile folder is not private");
             BrowserCallError::Policy(
                 "browser profile folder must be private to this account".into(),

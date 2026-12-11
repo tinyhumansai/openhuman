@@ -277,7 +277,7 @@ fn ensure_private_profile(request: &StartTaskRequest) -> Result<(), String> {
     let Some(profile) = request.constraints.browser_profile.as_deref() else {
         return Ok(());
     };
-    super::browser_profile::ensure_private(std::path::Path::new(profile)).map_err(|error| {
+    super::browser::profile::ensure_private(std::path::Path::new(profile)).map_err(|error| {
         tracing::debug!(%error, "[browser-task] profile folder is not private");
         "browser profile folder must be private to this account".to_owned()
     })
