@@ -17,9 +17,23 @@ pub(super) async fn installed_tool_target(
         .await
         .into_iter()
         .find(|server| server.server_id == server_id)
-        .ok_or_else(|| anyhow::anyhow!("MCP server is not installed"))?;
-    let client = McpConfiguredClient::for_config(config)
-        .map_err(|_| anyhow::anyhow!("MCP module is unavailable"))?;
+        .ok_or_else(|| {
+            tracing::debug!(
+                server_id,
+                tool_name,
+                "[mcp] call target: server not installed"
+            );
+            anyhow::anyhow!("MCP server is not installed")
+        })?;
+    let client = McpConfiguredClient::for_config(config).map_err(|error| {
+        tracing::debug!(
+            ?error,
+            server_id,
+            tool_name,
+            "[mcp] call target: module unavailable"
+        );
+        anyhow::anyhow!("MCP module is unavailable")
+    })?;
     let presentation = prepare_one_tool(
         &client,
         tinymcp_bus::McpToolSourceSpec {
@@ -32,7 +46,15 @@ pub(super) async fn installed_tool_target(
             direct_tools: Vec::new(),
         },
     )
-    .await?;
+    .await
+    .inspect_err(|error| {
+        tracing::debug!(
+            ?error,
+            server_id,
+            tool_name,
+            "[mcp] call target: tool preparation failed"
+        );
+    })?;
     let mut target = presentation_subject(&presentation);
     target.exposure = Some(if presentation.deferred {
         ToolExposure::Deferred
@@ -46,7 +68,21 @@ pub(super) async fn installed_tool_target(
     let arguments = client
         .normalize_tool_arguments(arguments)
         .await
-        .map_err(|_| anyhow::anyhow!("invalid tool arguments"))?;
+        .map_err(|error| {
+            tracing::debug!(
+                ?error,
+                server_id,
+                tool_name,
+                "[mcp] call target: arguments rejected"
+            );
+            anyhow::anyhow!("invalid tool arguments")
+        })?;
+    tracing::debug!(
+        server_id,
+        tool_name,
+        deferred = presentation.deferred,
+        "[mcp] call target resolved"
+    );
     Ok(Some(
         IndirectCall::new(target).with_arguments(Value::Object(arguments)),
     ))
