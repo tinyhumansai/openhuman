@@ -264,3 +264,25 @@ fn a_qualified_approval_name_is_checked_under_its_registered_tool() {
     .is_ok());
     assert!(verdict_for("composio_execute:X", |_| false, || Ok(()), &[]).is_err());
 }
+
+#[test]
+fn a_placeholder_approval_name_is_never_authorized_by_its_registered_tool() {
+    for placeholder in [
+        "composio_execute:<invalid-action>",
+        "mcp_registry_tool_call:<invalid-target>",
+        "wallet_execute_prepared:<unavailable>",
+    ] {
+        assert!(
+            !crate::security::approval::is_grantable(placeholder),
+            "{placeholder}"
+        );
+        let registered = placeholder
+            .split_once(':')
+            .map_or(placeholder, |(name, _)| name);
+        let names_it = |name: &str| name == registered;
+        assert!(
+            verdict_for(placeholder, names_it, || Ok(()), &SaasToolGroup::ALL).is_err(),
+            "{placeholder}"
+        );
+    }
+}

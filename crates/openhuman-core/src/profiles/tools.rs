@@ -268,14 +268,21 @@ pub fn gate_verdict(ctx: &crate::core::runtime::DispatchCtx, tool: &str) -> Resu
 /// The approval verdict for `tool`. An approval name can carry a target
 /// qualifier (`composio_execute:<action>`, `mcp_registry_tool_call:<server>:<tool>`);
 /// profile scope and the deployment allowlist name the registered tool, so
-/// both are asked about the name before the first `:`.
+/// both are asked about the name before the first `:`. A placeholder for an
+/// unreadable target is asked about as-is.
 pub(crate) fn verdict_for(
     tool: &str,
     profile_authorizes: impl Fn(&str) -> bool,
     hosted: impl FnOnce() -> Result<(), String>,
     groups: &[SaasToolGroup],
 ) -> Result<(), String> {
-    let registered = tool.split_once(':').map_or(tool, |(name, _)| name);
+    // A placeholder for an unreadable target stays qualified, so it is never
+    // authorized by the registered name and keeps its one-time approval.
+    let registered = if crate::security::approval::is_grantable(tool) {
+        tool.split_once(':').map_or(tool, |(name, _)| name)
+    } else {
+        tool
+    };
     if profile_authorizes(registered) {
         hosted()
     } else {
