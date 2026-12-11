@@ -62,6 +62,27 @@ fn sessions_without_event_context_get_distinct_ids() {
 }
 
 #[test]
+fn sessions_on_one_thread_share_their_parent_identity() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let locator = memory_locator();
+    let model = scripted(Vec::new());
+    let mut first = host(root.path(), &locator, &model);
+    let mut second = host(root.path(), &locator, &model);
+    let mut other = host(root.path(), &locator, &model);
+    first.set_thread_id(Some("thread-a"));
+    second.set_thread_id(Some("thread-a"));
+    other.set_thread_id(Some("thread-b"));
+
+    assert_eq!(first.event_session_id(), second.event_session_id());
+    assert_ne!(first.event_session_id(), other.event_session_id());
+
+    let mut explicit = host(root.path(), &locator, &model);
+    explicit.set_event_context("web:session-1", "web");
+    explicit.set_thread_id(Some("thread-a"));
+    assert_eq!(explicit.event_session_id(), "web:session-1");
+}
+
+#[test]
 fn a_threadless_turn_does_not_replay_another_sessions_transcript() {
     run_on_agent_stack(async {
         const EARLIER: &str = "earlier conversation marker pelican";

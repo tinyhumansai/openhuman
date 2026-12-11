@@ -214,6 +214,7 @@ impl SessionHostBuilder {
         // The turn harness is assembled without a config in hand; record the
         // `tool_search` settings here so every later turn ranks as configured.
         crate::agent::tinyagents::discovery::apply_tool_search_config(&config.tool_search);
+        let event_session_generated = self.event_session_id.is_none();
         let event_session_id = self
             .event_session_id
             .clone()
@@ -470,6 +471,7 @@ impl SessionHostBuilder {
             last_memory_context: None,
             post_turn_hooks: self.post_turn_hooks,
             event_session_id,
+            event_session_generated,
             event_channel,
             task_recency_window: None,
             autonomous_iter_cap: None,

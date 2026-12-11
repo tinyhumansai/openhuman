@@ -275,6 +275,9 @@ pub struct OpenHumanSessionHost {
     /// checkpoint/final text, with no other signal for which case occurred.
     pub(super) post_turn_hooks: Vec<Arc<dyn LearningSink>>,
     pub(super) event_session_id: String,
+    /// `event_session_id` was generated because no event context was given;
+    /// binding a thread then gives the session that thread's id instead.
+    pub(super) event_session_generated: bool,
     pub(super) event_channel: String,
     /// Recency window handed to every turn's run context so integration
     /// task-fetch tools only see recently touched tasks (cron morning
