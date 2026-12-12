@@ -81,7 +81,7 @@ fn tinysecurity_registry_matches_the_published_release_manifest() {
 #[test]
 fn tinychannels_registry_matches_scoped_runtime_release() {
     let record = find("tinychannels").expect("compiled TinyChannels module");
-    assert_eq!(record.version, "0.2.1");
+    assert_eq!(record.version, "0.2.2");
     assert_eq!(tinychannels_bus::CONTRACT_VERSION, 33);
     assert_eq!(
         tinychannels_bus::module_relay::MODULE_OPERATION_VERSION,
@@ -90,88 +90,88 @@ fn tinychannels_registry_matches_scoped_runtime_release() {
     let expected = [
         (
             "archlinux-arm64",
-            "tinychannels-module-0.2.1-archlinux-arm64.tar.gz",
-            "2680ef5f51775adcf4d92c4cb228ed7518f8d0ec47fc93830c239569926cf98b",
+            "tinychannels-module-0.2.2-archlinux-arm64.tar.gz",
+            "2895b9570f82d8aba2025a19fae5a88871f78fc0b23d885eb24c3919814b117a",
         ),
         (
             "archlinux-x86_64",
-            "tinychannels-module-0.2.1-archlinux-x86_64.tar.gz",
-            "e8c5d4b98f1177a589f52b88bb0087c77370db37eab8387a177a86a3dab7a577",
+            "tinychannels-module-0.2.2-archlinux-x86_64.tar.gz",
+            "12ca6f9b4db8f082836967bc2114b547e0fc517713a0889f960604e78b13fdd2",
         ),
         (
             "fedora-43-arm64",
-            "tinychannels-module-0.2.1-fedora-43-arm64.tar.gz",
-            "31f1e49213391a5ef3c30d195dc18230305cd7d1096afc1a26d50b1cb1094655",
+            "tinychannels-module-0.2.2-fedora-43-arm64.tar.gz",
+            "792b5721843666043dd6b82e7ca4a2b27ba8a90db4b26581549ff683d2791935",
         ),
         (
             "fedora-43-x86_64",
-            "tinychannels-module-0.2.1-fedora-43-x86_64.tar.gz",
-            "d5c8093c19347f80f371dd192b634d6d1c381098e269a8469a1fb429ef8ed112",
+            "tinychannels-module-0.2.2-fedora-43-x86_64.tar.gz",
+            "eccb18a5a9fa538208fc1e11ad1347fd657c9c5570dc28af2f3806f88563940a",
         ),
         (
             "fedora-44-arm64",
-            "tinychannels-module-0.2.1-fedora-44-arm64.tar.gz",
-            "c09fc5658b3db0d61a41592a0af985e01256ad1e57f4698956cd1aafbc50dbb8",
+            "tinychannels-module-0.2.2-fedora-44-arm64.tar.gz",
+            "a55abc74d4cd71a9063a9a408adc2c401cf1f8693d7b3efe41d1c87f44f0984a",
         ),
         (
             "fedora-44-x86_64",
-            "tinychannels-module-0.2.1-fedora-44-x86_64.tar.gz",
-            "224047a34161dea3918918623a907214ba37243ecd86470a9edd89974f335481",
+            "tinychannels-module-0.2.2-fedora-44-x86_64.tar.gz",
+            "9374e61ca21055d60a7ef06f6fce48a273cd597a3e301c8bfe49e256e2e25eb5",
         ),
         (
             "macos-15-arm64",
-            "tinychannels-module-0.2.1-macos-15-arm64.tar.gz",
-            "a5978525dec30a0179bb25c03dbddb7b188bc383ec609879ef4be2327ce37bfa",
+            "tinychannels-module-0.2.2-macos-15-arm64.tar.gz",
+            "091b98ec7a2a8f758676330e6f790868f43eb51189acfefb60e6ce5540e11bf5",
         ),
         (
             "macos-15-x86_64",
-            "tinychannels-module-0.2.1-macos-15-x86_64.tar.gz",
-            "76080dbcd6c0ff4a0c2eb591f23087bb238520658a19372ff1b5d328e15138e4",
+            "tinychannels-module-0.2.2-macos-15-x86_64.tar.gz",
+            "603c8150554a6119e320ee1d9b0d82844e91cd0cac89bc68c3ac73d4509170c1",
         ),
         (
             "macos-26-arm64",
-            "tinychannels-module-0.2.1-macos-26-arm64.tar.gz",
-            "06722cfb0686534cbdbcc7a07f5613d8e4f692b7df6a4087fffd34669f8735c8",
+            "tinychannels-module-0.2.2-macos-26-arm64.tar.gz",
+            "b23bb86a25261c9e33c85006f050cac6057bffe58f28c0bebdd35c4d3e4293d2",
         ),
         (
             "macos-26-x86_64",
-            "tinychannels-module-0.2.1-macos-26-x86_64.tar.gz",
-            "450e65b3c2db1ad7a95bd2e9a97a90412d35808a55ca882ce2015e8683269704",
+            "tinychannels-module-0.2.2-macos-26-x86_64.tar.gz",
+            "4f771edf8e38c0964ecb4a1952b504640b99c53b44b351aa126b6a1f0788e1f5",
         ),
         (
             "ubuntu-22.04-arm64",
-            "tinychannels-module-0.2.1-ubuntu-22.04-arm64.tar.gz",
-            "aa6fccae1e6762363c205c66be620fee096afabef0adb8652e0efe50b07d40ce",
+            "tinychannels-module-0.2.2-ubuntu-22.04-arm64.tar.gz",
+            "5c3ab9908768f1586eaa41fd7063df698a767c1d391c282a908ba9452150730d",
         ),
         (
             "ubuntu-22.04-x86_64",
-            "tinychannels-module-0.2.1-ubuntu-22.04-x86_64.tar.gz",
-            "30ef63ef849ee8c7f959d1711a8f875629feb1643169ba4a1c5a6e75279ceebe",
+            "tinychannels-module-0.2.2-ubuntu-22.04-x86_64.tar.gz",
+            "72af42b603f6e3ddb98c1e6a9daefdbd023a81cf80da75de932decfbc4318daf",
         ),
         (
             "ubuntu-24.04-arm64",
-            "tinychannels-module-0.2.1-ubuntu-24.04-arm64.tar.gz",
-            "d12dca9a9eee6bd487d45f845e9ee449f035049e8d47da1be26a2b2d5d282ad8",
+            "tinychannels-module-0.2.2-ubuntu-24.04-arm64.tar.gz",
+            "64aa2754b641446c088f26dfd6c1cf8fd0eb3faf1f9f9c98a0f9b41f1e775891",
         ),
         (
             "ubuntu-24.04-x86_64",
-            "tinychannels-module-0.2.1-ubuntu-24.04-x86_64.tar.gz",
-            "c22ab9d0342a7f24e37952665b8fd9ba7e51dbb11397c75f4e242bc228135a29",
+            "tinychannels-module-0.2.2-ubuntu-24.04-x86_64.tar.gz",
+            "fe9e57eaf3ae0fb209acfcd42c8a628205815b8ab6b300aad81adedcadc0c579",
         ),
         (
             "windows-11-arm64",
-            "tinychannels-module-0.2.1-windows-11-arm64.zip",
-            "ce07269fcda05f1ea4798fbf567cd26081d229c503a940981c48fbcd1d77771f",
+            "tinychannels-module-0.2.2-windows-11-arm64.zip",
+            "fe48a46900a74450785886bf9fa498f319e805604ab3fed6273169836c51a3f2",
         ),
         (
             "windows-2022-x86_64",
-            "tinychannels-module-0.2.1-windows-2022-x86_64.zip",
-            "03ce46d2e8e6728a531244d5e771ad26d082f490eab571079b051dc0aa323205",
+            "tinychannels-module-0.2.2-windows-2022-x86_64.zip",
+            "c508c98596b5ac42d0e3cf4132cfaf1fa4b100207b292f1dd73ae964c6e371db",
         ),
         (
             "windows-2025-x86_64",
-            "tinychannels-module-0.2.1-windows-2025-x86_64.zip",
-            "fe8f9aaa89a3993df7c819a7fcdda4298c7f653116990a5355f0f726ba868d62",
+            "tinychannels-module-0.2.2-windows-2025-x86_64.zip",
+            "e773331a87fbe75906fbffeeba6759e1f643efea51e756020ac6ed6158524d16",
         ),
     ];
     assert_eq!(record.assets.len(), expected.len());
