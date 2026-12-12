@@ -80,7 +80,7 @@ impl OpenHumanSecurityGate {
                 // unblock it is an actual approval. Falling back to allow on a
                 // headless host would turn the channel's strictest non-deny
                 // setting into its weakest.
-                if ApprovalGate::try_global().is_none() {
+                if self.approval_gate().is_none() {
                     tracing::warn!(
                         target: "tinyagents",
                         tool = %call.tool_name,
@@ -168,7 +168,7 @@ impl OpenHumanSecurityGate {
         }
         let is_cron_turn = cron_source.is_some() && !scheduled_actions_lifted;
         let is_headless_spawn_control =
-            self.headless_descendant_settlement && call.tool_name == "spawn_subagent";
+            self.headless_descendant_settlement && call.tool_name == SPAWN_TOOL;
         let is_cron_denial = is_cron_turn
             && (call.tool_name == SHELL_TOOL
                 || tool.external_effect_with_args(&call.arguments)
@@ -181,6 +181,13 @@ impl OpenHumanSecurityGate {
                 call.tool_name
             )));
         }
+
+        let origin_review = strict_origin_parks(
+            &DispatchCtx::from_weak(self.dispatch.as_ref()),
+            tool,
+            &call.tool_name,
+            &call.arguments,
+        );
 
         // 3. `shell` is the one tool whose arguments carry a classifiable
         //    command, and `gate_decision` already encodes the autonomy tier —
@@ -227,21 +234,23 @@ impl OpenHumanSecurityGate {
                     "[policy-blocked] Command category is not permitted by TinySecurity.",
                 ),
                 PolicyGateDecision::Prompt => self.park_once(call, channel_approved).await,
-                PolicyGateDecision::Allow => self.settled(channel_approved),
+                PolicyGateDecision::Allow => {
+                    self.finish(call, channel_approved, origin_review).await
+                }
             });
         }
 
         // Disabled autonomy turns off action classification, approval and
         // budget policy. The channel boundary, known-tool requirement,
-        // scheduled-turn restriction and, for shell, TinySecurity's protected
-        // path floor above remain in force. Disabled security
-        // (`crate::security::switch`) skips the same stages: there is no
-        // module to classify the action or keep the budget.
+        // scheduled-turn restriction, the origin's own approval requirement
+        // and, for shell, TinySecurity's protected path floor remain in force.
+        // Disabled security (`crate::security::switch`) skips the same stages:
+        // there is no module to classify the action or keep the budget.
         if policy.unchecked() {
             if !self.share_answers(&policy) {
                 return Ok(GateDecision::deny(STALE_SESSION_SETTINGS));
             }
-            return Ok(self.settled(channel_approved));
+            return Ok(self.finish(call, channel_approved, origin_review).await);
         }
 
         let required = tool.permission_level_with_args(&call.arguments);
@@ -281,8 +290,12 @@ impl OpenHumanSecurityGate {
                 tinytools::status::POLICY_BLOCKED_MARKER
             )));
         }
+        if self.settings_changed(&policy) {
+            return Ok(GateDecision::deny(STALE_SESSION_SETTINGS));
+        }
         let mut approved = channel_approved;
-        if tier_gate == PolicyGateDecision::Prompt && !desktop_approval_disabled {
+        if (tier_gate == PolicyGateDecision::Prompt && !desktop_approval_disabled) || origin_review
+        {
             let decision = self.park_once(call, channel_approved).await;
             if !decision.is_allowed() {
                 return Ok(decision);

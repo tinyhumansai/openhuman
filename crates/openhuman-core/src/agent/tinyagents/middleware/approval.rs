@@ -18,8 +18,9 @@ use tinytools::Tool;
 
 pub(super) fn approval_resolution_without_gate(
     state: Option<crate::security::approval::gate::ApprovalGateBootState>,
+    origin_requires_approval: bool,
 ) -> ApprovalResolution {
-    if state.is_some_and(|state| state.disabled_by_env) {
+    if !origin_requires_approval && state.is_some_and(|state| state.disabled_by_env) {
         ApprovalResolution::Allow { ticket: None }
     } else {
         ApprovalResolution::Deny {
@@ -40,37 +41,37 @@ impl ApprovalSecurityMiddleware {
         Self { tool_sets }
     }
 
-    /// Whether the named tool declares an external effect for these args.
-    pub(crate) fn has_external_effect(&self, name: &str, args: &serde_json::Value) -> bool {
-        self.tool_sets
-            .iter()
-            .flat_map(|set| set.iter())
-            .find(|t| t.name() == name)
-            .map(|t| t.external_effect_with_args(args))
-            .unwrap_or(false)
-    }
-
     pub(crate) async fn requires_approval(
         &self,
         dispatch: &DispatchCtx,
         name: &str,
         args: &serde_json::Value,
     ) -> bool {
-        #[cfg(feature = "modules")]
-        let desktop_approval_disabled = match self
+        let Some(tool) = self
             .tool_sets
             .iter()
             .flat_map(|set| set.iter())
             .find(|tool| tool.name() == name)
-        {
-            Some(tool) => {
-                crate::desktop::control::approvals_disabled_for(dispatch, tool.as_ref()).await
-            }
-            None => false,
+        else {
+            return false;
         };
+        if crate::agent::tinyagents::host::security_gate::strict_origin_parks(
+            dispatch,
+            tool.as_ref(),
+            name,
+            args,
+        ) {
+            return true;
+        }
+        if !tool.external_effect_with_args(args) {
+            return false;
+        }
+        #[cfg(feature = "modules")]
+        {
+            !crate::desktop::control::approvals_disabled_for(dispatch, tool.as_ref()).await
+        }
         #[cfg(not(feature = "modules"))]
-        let desktop_approval_disabled = false;
-        self.has_external_effect(name, args) && !desktop_approval_disabled
+        true
     }
 
     /// Resolve one call against an explicit gate. Tests and embedded runners
@@ -138,17 +139,16 @@ impl ApprovalResolver<crate::agent::tinyagents::host::OpenHumanRunContext>
         ctx: &RunContext<crate::agent::tinyagents::host::OpenHumanRunContext>,
         call: &TaToolCall,
     ) -> bool {
-        // Resolve external-effect up front so no tool borrow is held across the
-        // approval await.
-        let has_ext = self
+        // Resolve up front so no tool borrow is held across the approval await.
+        let required = self
             .requires_approval(&ctx.data.dispatch_ctx(), &call.name, &call.arguments)
             .await;
         tracing::debug!(
             tool = %call.name,
-            has_external_effect = has_ext,
+            requires_approval = required,
             "[tinyagents::mw] checking tool for approval"
         );
-        has_ext
+        required
     }
 
     async fn resolve(
@@ -157,8 +157,12 @@ impl ApprovalResolver<crate::agent::tinyagents::host::OpenHumanRunContext>
         call: &TaToolCall,
     ) -> ApprovalResolution {
         let Some(gate) = ApprovalGate::try_global() else {
-            let resolution =
-                approval_resolution_without_gate(crate::security::approval::gate::try_boot_state());
+            let resolution = approval_resolution_without_gate(
+                crate::security::approval::gate::try_boot_state(),
+                crate::agent::tinyagents::host::security_gate::origin_requires_approval(
+                    &ctx.data.dispatch_ctx(),
+                ),
+            );
             if matches!(resolution, ApprovalResolution::Allow { .. }) {
                 tracing::info!(
                     tool = %call.name,
