@@ -67,6 +67,16 @@ fn config_with_every_secret() -> Config {
         }))
     })
     .collect();
+    config.cloud_providers = vec![crate::config::schema::cloud_providers::CloudProviderCreds {
+        slug: "gateway".into(),
+        endpoint: "https://gateway.example/v1".into(),
+        headers: [
+            ("Authorization".to_string(), format!("Bearer {SENTINEL}")),
+            ("x-tenant".to_string(), SENTINEL.to_string()),
+        ]
+        .into(),
+        ..Default::default()
+    }];
     config.mcp_client.registry_auth.smithery_api_key = Some(SENTINEL.into());
     config.mcp_client.registry_auth.mcp_official_token = Some(SENTINEL.into());
     config.mcp_client.client_identity.capabilities = json!({
@@ -130,6 +140,13 @@ async fn snapshot_carries_no_credential() {
     assert_eq!(server["env"]["AWS_SECRET_ACCESS_KEY"], "");
     assert_eq!(server["args"], json!(["", "", ""]));
     assert_eq!(server["endpoint"], "https://***@mcp.example/rpc?***");
+    // Provider headers keep their names.
+    let headers = &snapshot["config"]["cloud_providers"][0]["headers"];
+    assert_eq!(
+        headers["x-tenant"],
+        crate::config::schema::cloud_providers::REDACTED_HEADER_VALUE
+    );
+    assert!(headers.get("Authorization").is_some());
     assert_eq!(
         snapshot["config"]["proxy"]["http_proxy"],
         "http://***@proxy.example:8080"
@@ -226,4 +243,22 @@ fn agent_metadata_is_blanked_whatever_its_keys() {
     let entry = &value["agent_registry"]["entries"][0];
     assert_eq!(entry["id"], "helper");
     assert_eq!(entry["metadata"]["Authorization"], "");
+}
+
+#[tokio::test]
+async fn snapshot_shows_the_placeholder_for_secret_named_provider_headers() {
+    use crate::config::schema::cloud_providers::REDACTED_HEADER_VALUE;
+    let mut config = config_with_every_secret();
+    config.cloud_providers[0]
+        .headers
+        .insert("x-auth-token".to_string(), SENTINEL.to_string());
+    config.cloud_providers[0]
+        .headers
+        .insert("x-api-secret".to_string(), SENTINEL.to_string());
+    let snapshot = snapshot_config_json(&config).await.unwrap();
+    let headers = &snapshot["config"]["cloud_providers"][0]["headers"];
+    // A blank here would be saved back over the stored credential.
+    assert_eq!(headers["x-auth-token"], REDACTED_HEADER_VALUE);
+    assert_eq!(headers["x-api-secret"], REDACTED_HEADER_VALUE);
+    assert!(!snapshot.to_string().contains(SENTINEL));
 }

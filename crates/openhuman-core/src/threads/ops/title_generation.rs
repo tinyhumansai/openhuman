@@ -6,6 +6,7 @@ use super::support::{
     update_title_unless_renamed,
 };
 use crate::config::Config;
+use crate::core::runtime::turn_origin::AgentTurnOrigin;
 use crate::core::runtime::DispatchCtx;
 use crate::core::Outcome;
 use crate::inference::provider;
@@ -44,6 +45,18 @@ pub(crate) fn is_replaceable_title(
         && first_user_message
             .and_then(title_from_user_message)
             .is_some_and(|interim| interim == title.trim())
+}
+
+/// `ctx` with the thread's own origin bound. The request arrives on a transport
+/// context that names no turn; binding the origin makes the title call part of
+/// its conversation, so a provider that routes by session (OpenCode Go) sees
+/// one session for the title and the thread's turns.
+fn title_dispatch(ctx: &DispatchCtx, thread_id: &str) -> DispatchCtx {
+    ctx.with_turn_origin(AgentTurnOrigin::WebChat {
+        thread_id: thread_id.to_string(),
+        client_id: String::new(),
+        request_id: None,
+    })
 }
 
 /// Generates a durable thread title from the first user message and assistant reply.
@@ -131,8 +144,9 @@ pub async fn thread_generate_title(
     // `_with_model_id` rather than the plain constructor: the debug line below
     // reports the model this call actually dispatches on, and only the factory
     // knows what the `summarization` role resolved to for this configuration.
+    let title_ctx = title_dispatch(ctx, &request.thread_id);
     let (chat_model, resolved_model) = match provider::create_chat_model_with_model_id_in(
-        ctx,
+        &title_ctx,
         "summarization",
         &config,
         0.2,
