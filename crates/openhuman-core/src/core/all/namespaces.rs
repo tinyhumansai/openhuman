@@ -91,9 +91,6 @@ pub fn namespace_description(namespace: &str) -> Option<&'static str> {
             Some("Cross-chain crypto bridges via deBridge DLN, built on the local wallet.")
         }
         "web3_dapp" => Some("Generic EVM dapp contract calls signed by the local wallet."),
-        "provider_surfaces" => {
-            Some("Local-first assistive surfaces for provider events, respond queues, and drafts.")
-        }
         "voice" => Some("Speech-to-text and text-to-speech using local models."),
         "webhooks" => {
             Some("Webhook tunnel registrations and captured request/response debug logs.")

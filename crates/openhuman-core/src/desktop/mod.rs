@@ -7,7 +7,6 @@
 //! - [`app_state`]         — persisted desktop app state
 //! - [`dashboard`]         — dashboard aggregation surface
 //! - [`notifications`]     — user-facing notification delivery
-//! - [`provider_surfaces`] — per-provider UI surface descriptors
 //!
 //! OS accessibility (focus, permissions, paste and Globe listeners) executes
 //! inside TinyComputer through its minimal bus contract. The modules below
@@ -18,4 +17,3 @@ pub mod app_state;
 pub mod control;
 pub mod dashboard;
 pub mod notifications;
-pub mod provider_surfaces;

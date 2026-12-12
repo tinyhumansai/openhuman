@@ -37,8 +37,8 @@ client. `unwrap_rpc` peels `result` and `data` envelopes back off.
 
 Errors travel as `Err(String)`. When a controller needs a typed error, it
 encodes a `StructuredRpcError` ([`structured_error.rs`](./structured_error.rs)) into that string behind
-the `STRUCTURED_RPC_ERROR_SENTINEL` prefix, and the transport decodes it. A
-few surfaces (`threads`, desktop provider surfaces) wrap results in the
+the `STRUCTURED_RPC_ERROR_SENTINEL` prefix, and the transport decodes it. The
+`threads` surface wraps results in the
 `{data, error, meta}` envelope built by [`threads/envelope.rs`](../threads/envelope.rs).
 
 ### Registration

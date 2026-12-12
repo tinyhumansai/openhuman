@@ -85,7 +85,6 @@ const DOMAIN_ALLOWLIST = new Set([
   'memory_goals',
   'people',
   'plan_review',
-  'provider_surfaces',
   'referral',
   'session_import',
   'skill_runtime',

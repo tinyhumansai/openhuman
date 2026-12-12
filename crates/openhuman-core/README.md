@@ -204,7 +204,7 @@ feature-gated by the feature of the same name.
 | Path | What it does |
 | --- | --- |
 | [`src/platform/`](src/platform/README.md) | Health, doctor, cost, connectivity, OS service install, self-restart, self-update, the backend Socket.IO client, startup migrations. |
-| [`src/desktop/`](src/desktop/README.md) | Desktop-shell surfaces: app-state snapshot, notifications, overlay, model-health dashboard, provider respond queue, native desktop control. |
+| [`src/desktop/`](src/desktop/README.md) | Desktop-shell surfaces: app-state snapshot, notifications, overlay, model-health dashboard, native desktop control. |
 
 ## Feature gates
 
