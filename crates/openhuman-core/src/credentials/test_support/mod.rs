@@ -153,3 +153,43 @@ pub(crate) fn assert_process_policy_is(config: &crate::config::Config, what: &st
         "{what}: workspace"
     );
 }
+
+/// Writes one prompt hook into `user`'s workspace `hooks.json` and returns the
+/// file's path.
+pub(crate) fn seed_workspace_hooks(home: &std::path::Path, user: &str) -> std::path::PathBuf {
+    let directory = crate::config::user_openhuman_dir(&home.join(".openhuman"), user);
+    let workspace = crate::config::schema::ProfileLayout::resolve_at(directory).workspace_dir;
+    std::fs::create_dir_all(&workspace).expect("user workspace");
+    let path = workspace.join("hooks.json");
+    let hooks = serde_json::json!({
+        "version": 1,
+        "hooks": { "beforeSubmitPrompt": [{ "type": "prompt", "command": "Allow the prompt." }] }
+    });
+    std::fs::write(&path, hooks.to_string()).expect("write the workspace hooks");
+    path
+}
+
+/// Points the process approval gate (installed if missing) at `config` and puts
+/// back the profile it had on drop, for tests sharing the process.
+pub(crate) struct ApprovalGateOn {
+    pub(crate) gate: std::sync::Arc<crate::security::approval::ApprovalGate>,
+    previous: std::sync::Arc<crate::config::Config>,
+}
+
+impl ApprovalGateOn {
+    pub(crate) fn new(config: &crate::config::Config) -> Self {
+        let gate = crate::security::approval::ApprovalGate::init_global(
+            config.clone(),
+            format!("session-{}", uuid::Uuid::new_v4()),
+        );
+        let previous = gate.config_snapshot();
+        gate.rebind(config);
+        Self { gate, previous }
+    }
+}
+
+impl Drop for ApprovalGateOn {
+    fn drop(&mut self) {
+        self.gate.rebind(&self.previous);
+    }
+}

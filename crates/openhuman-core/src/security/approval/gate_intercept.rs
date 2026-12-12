@@ -185,7 +185,7 @@ impl ApprovalGate {
         tracing::debug!(
             tool = tool_name,
             ?origin,
-            auto_approve_all = self.is_auto_approve_all_enabled(&turn_ctx),
+            auto_approve_all = self.is_auto_approve_all_enabled(&turn_ctx, &self.config()),
             chat_context = turn.chat.is_some(),
             "[approval::gate] evaluating approval request"
         );
@@ -367,6 +367,13 @@ impl ApprovalGate {
         let scope = turn_ctx
             .host_overrides()
             .and_then(|overrides| overrides.approval_scope());
+        let Some((profile_generation, profile, posture, legacy_tool_grants)) =
+            self.call_profile(&turn_ctx, variant)
+        else {
+            let error = EngineError::Unavailable(PROFILE_CHANGED.into());
+            let reason = engine_denial(&origin, tool_name, &error);
+            return (GateOutcome::Deny { reason }, None);
+        };
         let (waiter, decision) = oneshot::channel::<ApprovalDecision>();
         let surface = Arc::new(Surface {
             parked: Arc::clone(&self.parked),
@@ -385,6 +392,7 @@ impl ApprovalGate {
             },
             waiter: Mutex::new(Some(waiter)),
             delivered: Mutex::new(None),
+            profile_generation,
         });
         // Armed before the engine is asked: it delivers the prompt while the
         // check is still in flight, and a turn torn down right then must not
@@ -398,12 +406,8 @@ impl ApprovalGate {
         let input = CheckInput {
             tenant: route_tenant,
             variant,
-            posture: self.posture(&turn_ctx, variant),
-            legacy_tool_grants: if variant == Variant::Standard {
-                self.live_auto_approve(&turn_ctx)
-            } else {
-                Vec::new()
-            },
+            posture,
+            legacy_tool_grants,
             call_id: fresh_call_id(),
             tool: tool_name.to_string(),
             args: object_arguments(args_redacted),
@@ -423,6 +427,7 @@ impl ApprovalGate {
             },
             ttl: requested_ttl,
             prompt: Arc::clone(&surface) as Arc<dyn PromptSurface>,
+            profile,
         };
         let checked = match self.engine.check(input).await {
             Ok(checked) => checked,
@@ -530,7 +535,7 @@ impl ApprovalGate {
         args: serde_json::Value,
     ) -> Result<serde_json::Value, String> {
         // Security disabled: the arguments are stored as given, unredacted.
-        if crate::security::switch::disabled_for(Some(&self.config)).is_some() {
+        if crate::security::switch::disabled_for(Some(&self.config())).is_some() {
             return Ok(args);
         }
         let encoded = serde_json::to_string(&args)
@@ -540,7 +545,7 @@ impl ApprovalGate {
         }
         #[cfg(feature = "security-module")]
         {
-            let client = crate::modules::security::client(&self.config)
+            let client = crate::modules::security::client(&self.config())
                 .await
                 .map_err(|error| error.to_string())?;
             let response = client
@@ -590,6 +595,7 @@ impl ApprovalGate {
             },
             ttl: self.effective_ttl(),
             prompt: Arc::new(NoApprovalSurface),
+            profile: self.config(),
         };
         match self.engine.check(input).await {
             Ok(Checked::Approved { request_id }) => {

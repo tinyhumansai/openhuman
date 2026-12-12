@@ -35,12 +35,7 @@ impl ApprovalGate {
         variant: Variant,
         tool: &str,
     ) -> anyhow::Result<()> {
-        let tenant = tenant.clone();
-        let tool = tool.to_owned();
-        self.run_engine(|engine| async move {
-            engine.grant_tool_trust(&tenant, variant, &tool).await
-        })?
-        .map_err(|error| anyhow::anyhow!("could not save the whole-tool grant: {error}"))
+        self.grant_tool_trust_for(self.config(), tenant, variant, tool)
     }
 
     /// List whole-tool grants in the exact standard approval scope.
@@ -83,7 +78,7 @@ impl ApprovalGate {
     /// harness's record hook), so the engine's async call runs on the shared
     /// blocking bridge instead of the caller's runtime, which cannot be blocked
     /// on a current-thread runtime.
-    fn run_engine<T, F, Fut>(&self, op: F) -> anyhow::Result<T>
+    pub(super) fn run_engine<T, F, Fut>(&self, op: F) -> anyhow::Result<T>
     where
         F: FnOnce(SharedEngine) -> Fut,
         Fut: std::future::Future<Output = T> + Send + 'static,
@@ -305,12 +300,29 @@ impl ApprovalGate {
         agent: &str,
         resolution: &str,
     ) -> anyhow::Result<usize> {
+        let denied = self.deny_parked(|route| route.agent_id.as_deref() == Some(agent), resolution);
+        tracing::info!(
+            agent_id = %agent,
+            denied,
+            resolution,
+            "[approval::gate] denied every pending request of the agent"
+        );
+        Ok(denied)
+    }
+
+    /// Cancel every request parked in this process whose route `matches` and
+    /// resolve its waiter as denied. Returns how many were denied.
+    fn deny_parked(
+        &self,
+        matches: impl Fn(&RequestRoute) -> bool,
+        resolution: &str,
+    ) -> usize {
         let request_ids: Vec<String> = self
             .parked
             .request_routes
             .lock()
             .iter()
-            .filter(|(_, route)| route.agent_id.as_deref() == Some(agent))
+            .filter(|(_, route)| matches(route))
             .map(|(id, _)| id.clone())
             .collect();
         let mut denied = 0;
@@ -324,12 +336,12 @@ impl ApprovalGate {
                 Ok(Err(error)) => tracing::debug!(
                     request_id = %request_id,
                     error = %error,
-                    "[approval::gate] the engine did not cancel a removed agent's request"
+                    "[approval::gate] the engine did not cancel a denied parked request"
                 ),
                 Err(error) => tracing::debug!(
                     request_id = %request_id,
                     error = %error,
-                    "[approval::gate] cancelling a removed agent's request could not run"
+                    "[approval::gate] cancelling a parked request could not run"
                 ),
             }
             denied += 1;
@@ -348,16 +360,10 @@ impl ApprovalGate {
                 client_id: route.client_id.clone(),
                 tool_call_id: route.tool_call_id.clone(),
                 resolution: Some(resolution.to_string()),
-                agent_id: Some(agent.to_string()),
+                agent_id: route.agent_id.clone(),
             });
         }
-        tracing::info!(
-            agent_id = %agent,
-            denied,
-            resolution,
-            "[approval::gate] denied every pending request of the agent"
-        );
-        Ok(denied)
+        denied
     }
 
     /// Classify a [`Self::decide`] miss — i.e. when `decide` returned
@@ -493,21 +499,31 @@ impl ApprovalGate {
             .collect())
     }
 
-    /// Grant "approve always for this flow" trust to `(flow_id, tool_name)`.
-    /// Called by the `approval_decide` RPC handler after an
-    /// [`ApprovalDecision::ApproveAlwaysForFlow`] decides a flow-origin row —
-    /// mirrors the RPC-owns-persistence split documented on
-    /// [`Self::decide`] for `ApproveAlwaysForTool`. The engine keeps the grant
-    /// durably and approves that exact tool in that exact flow from then on.
+    /// Grant "approve always for this flow" trust to `(flow_id, tool_name)`, after
+    /// `approval_decide` decides a flow-origin row with
+    /// [`ApprovalDecision::ApproveAlwaysForFlow`] (the RPC owns persistence, as for
+    /// `ApproveAlwaysForTool`). The engine then approves that tool in that flow.
     pub fn insert_flow_trust(&self, flow_id: &str, tool_name: &str) -> anyhow::Result<()> {
+        self.insert_flow_trust_for(self.config(), flow_id, tool_name)
+    }
+
+    /// [`Self::insert_flow_trust`] for `profile`, the profile it was decided under.
+    pub(crate) fn insert_flow_trust_for(
+        &self,
+        profile: Arc<Config>,
+        flow_id: &str,
+        tool_name: &str,
+    ) -> anyhow::Result<()> {
         if !super::is_grantable(tool_name) {
             anyhow::bail!("'{tool_name}' cannot be trusted for a flow");
         }
         let tenant = current_route_tenant();
         let (flow, tool) = (flow_id.to_owned(), tool_name.to_owned());
-        self.run_engine(
-            |engine| async move { engine.grant_flow_trust(&tenant, &flow, &tool).await },
-        )?
+        self.run_engine(|engine| async move {
+            engine
+                .grant_flow_trust_in(&profile, &tenant, &flow, &tool)
+                .await
+        })?
         .map_err(|error| anyhow::anyhow!("could not save the flow trust: {error}"))
     }
 

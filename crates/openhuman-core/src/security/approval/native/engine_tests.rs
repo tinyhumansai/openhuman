@@ -74,6 +74,7 @@ pub(super) fn input(tool: &str, surface: &Arc<Shown>) -> CheckInput {
         origin: CallOrigin::Operator,
         ttl: Some(Duration::from_secs(600)),
         prompt: Arc::clone(surface) as Arc<dyn PromptSurface>,
+        profile: Arc::new(Config::default()),
     }
 }
 
@@ -609,7 +610,7 @@ async fn the_legacy_history_and_flow_trust_are_carried_into_the_module_once() {
     })
     .unwrap();
 
-    let report = history_import::run(&world.engine, &world.fixture.proxy)
+    let report = history_import::run(&world.engine, &world.fixture.proxy, &world.engine.config())
         .await
         .expect("the module takes the import")
         .expect("there was a legacy file");
@@ -635,7 +636,7 @@ async fn the_legacy_history_and_flow_trust_are_carried_into_the_module_once() {
 
     // The legacy import can be replayed after restart; the module returns its
     // existing rows and unchanged grants without duplicating durable state.
-    let repeated = history_import::run(&world.engine, &world.fixture.proxy)
+    let repeated = history_import::run(&world.engine, &world.fixture.proxy, &world.engine.config())
         .await
         .unwrap()
         .expect("the legacy file is still present");
@@ -682,6 +683,40 @@ async fn a_flow_trust_the_module_holds_approves_that_tool_in_that_flow_after_a_r
         again.check(revoked).await.unwrap(),
         Checked::Pending { .. }
     ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[cfg(feature = "native-security-tests")]
+async fn a_flow_grant_for_a_profile_stays_with_it_after_a_rebind() {
+    let world = world().await;
+    let tenant = crate::core::runtime::Tenant::default();
+    let other_dir = tempfile::tempdir().unwrap();
+    let other_config = Config {
+        workspace_dir: other_dir.path().to_path_buf(),
+        ..Config::default()
+    };
+    ApprovalEngine::rebind(&world.engine, &other_config);
+
+    world
+        .engine
+        .grant_flow_trust_in(&world.config, &tenant, "flow-1", "http_request")
+        .await
+        .expect("the module keeps the flow trust");
+
+    assert!(
+        world
+            .engine
+            .flow_trust(&tenant, "flow-1")
+            .await
+            .unwrap()
+            .is_empty(),
+        "the active profile never approved it"
+    );
+    ApprovalEngine::rebind(&world.engine, &world.config);
+    assert_eq!(
+        world.engine.flow_trust(&tenant, "flow-1").await.unwrap(),
+        ["http_request"]
+    );
 }
 
 #[path = "engine_origin_tests.rs"]

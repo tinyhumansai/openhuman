@@ -122,6 +122,9 @@ pub(crate) struct CheckInput {
     pub ttl: Option<Duration>,
     /// Where the engine shows the prompt when a human must decide.
     pub prompt: Arc<dyn PromptSurface>,
+    /// The profile the gate read when the call started: the engine scopes the
+    /// call to it, so a profile change mid-check cannot mix two profiles.
+    pub profile: Arc<crate::config::Config>,
 }
 
 /// What the engine answered for a gated call.
@@ -176,6 +179,9 @@ pub(crate) enum EngineError {
 /// The part of the approval lifecycle the gate drives.
 #[async_trait]
 pub(crate) trait ApprovalEngine: sealed::Sealed + std::fmt::Debug + Send + Sync {
+    /// Answer for the profile `config` belongs to from the next call on.
+    fn rebind(&self, _config: &crate::config::Config) {}
+
     /// Evaluate a gated call: register or refresh its subject, then ask the
     /// engine.
     async fn check(&self, input: CheckInput) -> Result<Checked, EngineError>;
@@ -245,6 +251,19 @@ pub(crate) trait ApprovalEngine: sealed::Sealed + std::fmt::Debug + Send + Sync 
         tool: &str,
     ) -> Result<(), EngineError>;
 
+    /// [`Self::grant_tool_trust`] for `config`'s profile rather than the
+    /// engine's current one, so a grant stays with the profile it was made in.
+    /// Engines with no profile state grant as usual.
+    async fn grant_tool_trust_in(
+        &self,
+        _config: &crate::config::Config,
+        tenant: &Tenant,
+        variant: Variant,
+        tool: &str,
+    ) -> Result<(), EngineError> {
+        self.grant_tool_trust(tenant, variant, tool).await
+    }
+
     /// Read the live whole-tool grants of a registered standard approval scope.
     async fn tool_trust(
         &self,
@@ -272,6 +291,19 @@ pub(crate) trait ApprovalEngine: sealed::Sealed + std::fmt::Debug + Send + Sync 
         flow_id: &str,
         tool: &str,
     ) -> Result<(), EngineError>;
+
+    /// [`Self::grant_flow_trust`] under the profile `config` belongs to, not the
+    /// engine's current one, so a decision's grant stays with the profile its
+    /// request was parked under. Engines with no profile state grant as usual.
+    async fn grant_flow_trust_in(
+        &self,
+        _config: &crate::config::Config,
+        tenant: &Tenant,
+        flow_id: &str,
+        tool: &str,
+    ) -> Result<(), EngineError> {
+        self.grant_flow_trust(tenant, flow_id, tool).await
+    }
 
     /// Withdraw the trust of `tool` inside `flow_id`; `Ok(false)` when there was
     /// none.

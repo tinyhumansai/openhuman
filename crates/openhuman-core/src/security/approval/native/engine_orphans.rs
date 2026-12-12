@@ -18,7 +18,9 @@ impl NativeEngine {
         let proxy = self.proxy().await?;
         // The import files every legacy row under the default tenant's
         // standard subject, so that is the only scope an orphan lives in.
-        let scope = self.history_scope(&proxy, &Tenant::default()).await?;
+        let scope = self
+            .history_scope(&self.config(), &proxy, &Tenant::default())
+            .await?;
         let row = scope
             .rows
             .row(request_id)

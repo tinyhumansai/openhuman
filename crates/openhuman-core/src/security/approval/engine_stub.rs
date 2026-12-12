@@ -21,7 +21,7 @@ use async_trait::async_trait;
 
 use super::engine::{
     ApprovalEngine, CallOrigin, CheckInput, Checked, Choice, Decided, Delivery, EngineError,
-    Posture, PromptSurface, Sealed, Variant,
+    Posture, Sealed, Variant,
 };
 use super::types::{ApprovalAuditEntry, ApprovalDecision, ExecutionOutcome};
 use crate::core::runtime::Tenant;
@@ -78,11 +78,13 @@ pub(crate) struct StubEngine {
     /// answers, so a test can drop the caller while either is in flight.
     hold_after_delivery: AtomicBool,
     hold_decides: AtomicBool,
-    /// Make `decide` wait for this signal, as the native engine waits for the
-    /// parked call's check to release its subject's stream.
+    /// Make `decide` and `cancel` wait for this signal, as the native engine
+    /// waits for the parked call's check to release its subject's stream.
     decide_waits_for: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// The durable flow trust the module keeps: `(flow, tool)` pairs.
     trust: Mutex<std::collections::BTreeSet<(String, String)>>,
+    /// The workspace of the profile each flow or tool grant was made for, in order.
+    grant_workspaces: Mutex<Vec<std::path::PathBuf>>,
     /// Durable whole-tool trust keyed by the exact tenant and posture variant.
     tool_trust: Mutex<HashSet<(Tenant, Variant, String)>>,
     /// Legacy `auto_approve` entries already imported, per tenant. The module
@@ -168,42 +170,12 @@ impl StubEngine {
             .remove(&(tenant.clone(), variant, tool.to_owned()));
     }
 
-    /// Make every later `check` fail, as a module that cannot answer does.
-    pub(crate) fn refuse_checks(&self, refuse: bool) {
-        self.refuse.store(refuse, Ordering::SeqCst);
-    }
-
-    /// Make every later `check` ask for a person, whatever the posture says.
-    pub(crate) fn always_pending(&self, pending: bool) {
-        self.always_pending.store(pending, Ordering::SeqCst);
-    }
-
-    /// Make every later `reserve` fail.
-    /// Hold every `check` after its prompt is delivered until the caller drops it.
-    pub(crate) fn hold_after_delivery(&self, hold: bool) {
-        self.hold_after_delivery.store(hold, Ordering::SeqCst);
-    }
-
-    /// Hold every `decide` until the caller drops it.
-    pub(crate) fn hold_decides(&self, hold: bool) {
-        self.hold_decides.store(hold, Ordering::SeqCst);
-    }
-
-    /// Make every later `decide` wait until `signal` is notified.
-    pub(crate) fn decide_waits_for(&self, signal: Arc<tokio::sync::Notify>) {
-        *self
-            .decide_waits_for
+    /// The workspace of the profile each flow or tool grant was made for, in order.
+    pub(crate) fn grant_workspaces(&self) -> Vec<std::path::PathBuf> {
+        self.grant_workspaces
             .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(signal);
-    }
-
-    pub(crate) fn fail_reserve(&self, fail: bool) {
-        self.fail_reserve.store(fail, Ordering::SeqCst);
-    }
-
-    /// Make every terminal audit write fail.
-    pub(crate) fn fail_record_execution(&self, fail: bool) {
-        self.fail_record_execution.store(fail, Ordering::SeqCst);
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     /// Put a request in the store as an earlier launch left it: pending, with
@@ -509,6 +481,14 @@ impl ApprovalEngine for StubEngine {
     fn release(&self, _request_id: &str) {}
 
     async fn cancel(&self, request_id: &str) -> Result<(), EngineError> {
+        let signal = self
+            .decide_waits_for
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        if let Some(signal) = signal {
+            signal.notified().await;
+        }
         self.with(request_id, |row| {
             if matches!(row.state, State::Pending | State::Approved) {
                 row.state = State::Cancelled;
@@ -597,6 +577,36 @@ impl ApprovalEngine for StubEngine {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert((flow_id.to_owned(), tool.to_owned()));
+        Ok(())
+    }
+
+    async fn grant_flow_trust_in(
+        &self,
+        config: &crate::config::Config,
+        tenant: &Tenant,
+        flow_id: &str,
+        tool: &str,
+    ) -> Result<(), EngineError> {
+        self.grant_flow_trust(tenant, flow_id, tool).await?;
+        self.grant_workspaces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(config.workspace_dir.clone());
+        Ok(())
+    }
+
+    async fn grant_tool_trust_in(
+        &self,
+        config: &crate::config::Config,
+        tenant: &Tenant,
+        variant: Variant,
+        tool: &str,
+    ) -> Result<(), EngineError> {
+        self.grant_tool_trust(tenant, variant, tool).await?;
+        self.grant_workspaces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(config.workspace_dir.clone());
         Ok(())
     }
 
@@ -710,19 +720,5 @@ impl ApprovalEngine for StubEngine {
     }
 }
 
-/// A prompt surface that records what it was shown, for the tests of an engine.
-#[derive(Default)]
-pub(crate) struct Recording {
-    pub(crate) shown: Mutex<Vec<Delivery>>,
-}
-
-#[async_trait]
-impl PromptSurface for Recording {
-    async fn deliver(&self, delivery: Delivery) -> Result<(), String> {
-        self.shown
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(delivery);
-        Ok(())
-    }
-}
+#[path = "engine_stub_controls.rs"]
+mod controls;

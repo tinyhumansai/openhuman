@@ -262,12 +262,28 @@ pub(crate) async fn reload_config_or(
 
 /// Point every process-global store at `config`'s workspace after a
 /// credential change: cron seeds (including memory's cron jobs), the core
-/// context, conversation persistence, and the process-global cost tracker. Returns log lines for
-/// the RPC outcome.
-pub(crate) fn rebind_after_credential_change(
+/// context, the security policy, the approval gate, conversation persistence,
+/// the process-global cost tracker and the workspace hooks. Returns log lines
+/// for the RPC outcome.
+pub(crate) async fn rebind_after_credential_change(
+    ctx: &DispatchCtx,
     config: &Config,
     _reason: &str,
 ) -> Result<Vec<String>, String> {
+    // On a task of its own and in order with every other credential change, so a
+    // dropped request still finishes it and an older change never lands last.
+    let (task_ctx, profile) = (ctx.clone(), config.clone());
+    crate::config::profile_apply::ProfileApplier::global()
+        .apply(ctx, async move { apply_profile(&task_ctx, &profile).await })
+        .await?
+        .unwrap_or_else(|| {
+            Ok(vec![
+                "a later credential change was applied instead".to_owned()
+            ])
+        })
+}
+
+async fn apply_profile(ctx: &DispatchCtx, config: &Config) -> Result<Vec<String>, String> {
     let mut logs = Vec::new();
     // Storage first: the default backend belongs to the workspace, and every
     // store below reaches it through the installed slot, so a different user's
@@ -294,8 +310,21 @@ pub(crate) fn rebind_after_credential_change(
     )
     .map_err(|error| error.to_string())?;
     // The process policy follows the profile too: its Privacy Mode and
-    // autonomy settings, not the ones the previous profile booted with.
-    crate::security::live_policy::install_from_config(config);
+    // autonomy settings, not the ones the previous profile booted with. It is
+    // installed right after the gate's rebind, on the same blocking thread, so
+    // a dropped request cannot leave the previous profile's policy in place.
+    let install_policy = |config: &Config| {
+        crate::security::live_policy::install_from_config(config);
+    };
+    match crate::security::approval::ApprovalGate::try_global() {
+        Some(gate) => {
+            gate.rebind_off_the_caller_runtime(config.clone(), install_policy)
+                .await
+                .map_err(|error| error.to_string())?;
+            logs.push("approval gate bound to active workspace".to_string());
+        }
+        None => install_policy(config),
+    }
     logs.push("security policy loaded from the active profile".to_string());
     if let Err(error) = crate::cron::system_jobs::ensure_memory_jobs(config) {
         logs.push(format!("memory cron jobs not seeded: {error}"));
@@ -308,5 +337,7 @@ pub(crate) fn rebind_after_credential_change(
     logs.push("conversation persistence bound to active workspace".to_string());
     crate::platform::cost::rebind_global(config.cost.clone(), &config.workspace_dir);
     logs.push("cost tracker bound to active workspace".to_string());
+    crate::hooks::init(ctx, config).await;
+    logs.push("hooks loaded from the active profile".to_string());
     Ok(logs)
 }

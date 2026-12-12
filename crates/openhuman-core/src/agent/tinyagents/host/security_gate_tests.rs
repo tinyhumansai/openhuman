@@ -713,6 +713,10 @@ async fn security_configured_off_keeps_local_only_for_the_shell_tool() {
 #[path = "security_gate_jailed_shell_tests.rs"]
 mod jailed_shell;
 
+#[cfg(feature = "modules")]
+#[path = "security_gate_stale_shell_tests.rs"]
+mod stale_shell;
+
 #[path = "security_gate_origin_approval_tests.rs"]
 mod origin_approval;
 

@@ -56,6 +56,68 @@ impl ApprovalGate {
         ))
     }
 
+    fn config(&self) -> Arc<Config> {
+        Arc::clone(&self.config.read())
+    }
+
+    /// The profile the gate answers for right now.
+    pub(crate) fn config_snapshot(&self) -> Arc<Config> {
+        self.config()
+    }
+
+    /// Point the gate and its engine at the profile `config` belongs to.
+    /// Approvals parked under a different profile (another workspace) are
+    /// denied; signing in again to the same one keeps them.
+    pub(crate) fn rebind(&self, config: &Config) {
+        self.rebind_then(config, |_| {});
+    }
+
+    /// [`Self::rebind`], running `then` once the new profile is in place and
+    /// before what the previous one parked is denied. A change of profile makes
+    /// the generation odd while the profile, the engine and `then` change it,
+    /// and even again after: a call reads its whole profile within one even
+    /// generation ([`Self::call_profile`]), and a prompt from an earlier one is
+    /// refused, so the denial below cannot miss it.
+    fn rebind_then(&self, config: &Config, then: impl FnOnce(&Config)) {
+        let changed = self.config().workspace_dir != config.workspace_dir;
+        if changed {
+            *self.parked.profile_generation.lock() += 1;
+        }
+        // Settles the generation (even again) when dropped, also if a step below
+        // panics, so calls are never refused for good.
+        let settle = changed.then(|| Settle(&self.parked.profile_generation));
+        *self.config.write() = Arc::new(config.clone());
+        self.engine.rebind(config);
+        then(config);
+        drop(settle);
+        let denied = if changed {
+            self.deny_parked(|_| true, "profile changed")
+        } else {
+            0
+        };
+        tracing::debug!(
+            workspace = %config.workspace_dir.display(),
+            denied,
+            "[approval::gate] rebound to the active profile"
+        );
+    }
+
+    /// [`Self::rebind_then`] from async code.
+    /// Denying a parked approval blocks on the engine, whose cancel can wait
+    /// for a check only the caller's runtime can finish, so both run on a
+    /// blocking thread. That thread finishes them even if the caller is
+    /// dropped meanwhile.
+    pub(crate) async fn rebind_off_the_caller_runtime(
+        self: Arc<Self>,
+        config: Config,
+        then: impl FnOnce(&Config) + Send + 'static,
+    ) -> anyhow::Result<()> {
+        crate::core::runtime::DispatchCtx::ambient()
+            .spawn_blocking(move || self.rebind_then(&config, then))
+            .await
+            .map_err(|error| anyhow::anyhow!("the approval gate rebind worker failed: {error}"))
+    }
+
     /// The engine this build asks: the TinySecurity module, or, in a build
     /// without it, one that refuses every gated call.
     fn engine_for(config: &Config) -> SharedEngine {
@@ -95,7 +157,7 @@ impl ApprovalGate {
             "ApprovalGate session_id must be a per-launch UUID prefix, not a credential",
         );
         Self {
-            config,
+            config: parking_lot::RwLock::new(Arc::new(config)),
             session_id,
             ttl,
             engine,
@@ -146,14 +208,12 @@ impl ApprovalGate {
 
     /// The user's "Always allow" tool list. Prefers the agent or process-global
     /// live policy (so a grant made this session is seen immediately) and falls
-    /// back to the gate's boot-time config snapshot.
-    fn live_auto_approve(&self, ctx: &crate::core::runtime::DispatchCtx) -> Vec<String> {
+    /// back to `profile`, the gate's config the call was read with.
+    fn live_auto_approve(&self, ctx: &DispatchCtx, profile: &Config) -> Vec<String> {
         let policy = crate::security::live_policy::effective_in(ctx);
         policy
             .as_ref()
-            .map_or(&self.config.autonomy.auto_approve, |policy| {
-                &policy.auto_approve
-            })
+            .map_or(&profile.autonomy.auto_approve, |policy| &policy.auto_approve)
             .iter()
             .filter(|tool| super::is_grantable(tool))
             .cloned()
@@ -169,17 +229,22 @@ impl ApprovalGate {
     /// Callers MUST still exclude `AgentTurnOrigin::Unknown` before trusting
     /// this flag — an unlabelled call never reaches the engine. This method only
     /// reports the user's setting; it does not know about origin.
-    fn is_auto_approve_all_enabled(&self, ctx: &crate::core::runtime::DispatchCtx) -> bool {
+    fn is_auto_approve_all_enabled(&self, ctx: &DispatchCtx, profile: &Config) -> bool {
         if let Some(policy) = crate::security::live_policy::effective_in(ctx) {
             return policy.auto_approve_all;
         }
-        self.config.autonomy.auto_approve_all
+        profile.autonomy.auto_approve_all
     }
 
     /// What the user configured for a call under `variant`, read live: the
     /// engine converts a required approval into an audited automatic one only
     /// as far as this allows. A forced call has no shortcut at all.
-    fn posture(&self, ctx: &crate::core::runtime::DispatchCtx, variant: Variant) -> Posture {
+    fn posture(&self, ctx: &DispatchCtx, variant: Variant) -> Posture {
+        self.posture_in(ctx, variant, &self.config())
+    }
+
+    /// [`Self::posture`], falling back to `profile` where no policy is live.
+    fn posture_in(&self, ctx: &DispatchCtx, variant: Variant, profile: &Config) -> Posture {
         if variant == Variant::Forced {
             return Posture {
                 require_approval: true,
@@ -188,8 +253,36 @@ impl ApprovalGate {
         }
         Posture {
             require_approval: !ctx.approvals_disabled(),
-            auto_approve_all: self.is_auto_approve_all_enabled(ctx),
+            auto_approve_all: self.is_auto_approve_all_enabled(ctx, profile),
         }
+    }
+
+    /// One profile's view for a call: the generation, the gate's config, and the
+    /// posture and legacy grants read with it, all within one settled (even)
+    /// generation. `None` when a profile change was under way or ran meanwhile,
+    /// so a call never pairs one profile's settings with another's scope.
+    fn call_profile(
+        &self,
+        ctx: &DispatchCtx,
+        variant: Variant,
+    ) -> Option<(u64, Arc<Config>, Posture, Vec<String>)> {
+        let generation = *self.parked.profile_generation.lock();
+        if generation % 2 == 1 {
+            return None;
+        }
+        let profile = self.config();
+        let posture = self.posture_in(ctx, variant, &profile);
+        let legacy_tool_grants = if variant == Variant::Standard {
+            self.live_auto_approve(ctx, &profile)
+        } else {
+            Vec::new()
+        };
+        (*self.parked.profile_generation.lock() == generation).then_some((
+            generation,
+            profile,
+            posture,
+            legacy_tool_grants,
+        ))
     }
 
     /// Intercept a tool call. Blocks until the user decides or the
@@ -399,6 +492,18 @@ impl ApprovalGate {
             None
         } else {
             Some(resolved)
+        }
+    }
+}
+
+/// Makes an odd (changing) profile generation even again when dropped.
+struct Settle<'a>(&'a Mutex<u64>);
+
+impl Drop for Settle<'_> {
+    fn drop(&mut self) {
+        let mut generation = self.0.lock();
+        if *generation % 2 == 1 {
+            *generation += 1;
         }
     }
 }

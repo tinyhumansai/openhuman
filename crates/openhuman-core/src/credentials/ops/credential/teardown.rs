@@ -73,10 +73,10 @@ async fn clear_session_credential_after_pairing_lock(
     // context until the process restarts.
     match ctx.load_config().await {
         Ok(signed_out_config) => {
-            logs.extend(rebind_after_credential_change(
-                &signed_out_config,
-                "credential cleared",
-            )?);
+            logs.extend(
+                rebind_after_credential_change(ctx, &signed_out_config, "credential cleared")
+                    .await?,
+            );
             logs.push(format!(
                 "process globals rebound to signed-out workspace {}",
                 signed_out_config.workspace_dir.display()

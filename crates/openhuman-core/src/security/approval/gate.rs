@@ -330,6 +330,10 @@ pub(crate) struct Parked {
     /// `ApprovalDecided` can mirror the same thread/client/tool_call_id the
     /// original `ApprovalRequested` carried.
     request_routes: Mutex<HashMap<String, RequestRoute>>,
+    /// Counts profile changes. A prompt registers only under the generation its
+    /// call started in, holding this lock, so a rebind (which advances it before
+    /// denying what is parked) never misses a request registering meanwhile.
+    profile_generation: Mutex<u64>,
 }
 
 /// Coordinator for pending approvals.
@@ -338,7 +342,7 @@ pub(crate) struct Parked {
 /// gate owns the verified origin, the user's configured posture, the parked
 /// tool-call future, chat routing and the product events.
 pub struct ApprovalGate {
-    config: Config,
+    config: parking_lot::RwLock<Arc<Config>>,
     session_id: String,
     /// A park window shorter than the module's own, when configured
     /// (`security.approval.ttl_secs`). The module owns the default window.
@@ -373,6 +377,8 @@ struct Surface {
     waiter: Mutex<Option<oneshot::Sender<ApprovalDecision>>>,
     /// The request the engine delivered for this call, once it did.
     delivered: Mutex<Option<String>>,
+    /// The profile generation the call started in.
+    profile_generation: u64,
 }
 
 /// Tears the parked waiter down even when the surrounding turn future is
