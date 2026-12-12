@@ -60,7 +60,10 @@ async fn a_dropped_change_arriving_after_a_later_one_applied_is_skipped() {
     }));
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    assert!(applied_rx.try_recv().is_err(), "the stale sign-out did not apply");
+    assert!(
+        applied_rx.try_recv().is_err(),
+        "the stale sign-out did not apply"
+    );
     assert_eq!(*applier.applied.lock().await, 2);
 }
 

@@ -219,7 +219,10 @@ async fn a_prompt_from_before_a_profile_change_is_refused_not_registered() {
     *parked.profile_generation.lock() += 1;
 
     assert!(stale.deliver(delivery("req-stale")).await.is_err());
-    assert!(stale_decision.await.is_err(), "the stale call's waiter is dropped");
+    assert!(
+        stale_decision.await.is_err(),
+        "the stale call's waiter is dropped"
+    );
     assert!(parked.request_routes.lock().is_empty());
     assert!(parked.waiters.lock().is_empty());
 

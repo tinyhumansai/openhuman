@@ -41,7 +41,10 @@ impl ProfileApplier {
         let task = ctx.spawn(async move {
             let mut applied = this.applied.lock().await;
             if *applied > ticket && dropped.load(Ordering::SeqCst) {
-                tracing::debug!(ticket, "[credentials] a later profile change was applied first");
+                tracing::debug!(
+                    ticket,
+                    "[credentials] a later profile change was applied first"
+                );
                 return None;
             }
             let applied_now = apply.await;

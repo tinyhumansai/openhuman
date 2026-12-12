@@ -276,7 +276,11 @@ pub(crate) async fn rebind_after_credential_change(
     crate::config::profile_apply::ProfileApplier::global()
         .apply(ctx, async move { apply_profile(&task_ctx, &profile).await })
         .await?
-        .unwrap_or_else(|| Ok(vec!["a later credential change was applied instead".to_owned()]))
+        .unwrap_or_else(|| {
+            Ok(vec![
+                "a later credential change was applied instead".to_owned()
+            ])
+        })
 }
 
 async fn apply_profile(ctx: &DispatchCtx, config: &Config) -> Result<Vec<String>, String> {
