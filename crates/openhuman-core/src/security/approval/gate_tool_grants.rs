@@ -36,7 +36,12 @@ impl ApprovalGate {
 
     /// [`Self::grant_tools`] in `profile`, the profile whose settings listed
     /// them, even if the active profile changes before the grants are saved.
-    pub(crate) fn grant_tools_for(&self, ctx: &DispatchCtx, profile: Arc<Config>, tools: &[String]) {
+    pub(crate) fn grant_tools_for(
+        &self,
+        ctx: &DispatchCtx,
+        profile: Arc<Config>,
+        tools: &[String],
+    ) {
         if !HOLDS_GRANTS {
             return;
         }
