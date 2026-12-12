@@ -211,7 +211,7 @@ async fn a_workspace_with_no_legacy_history_has_nothing_to_import() {
     let (_host, proxy, object) = absent_module().await;
     let engine = NativeEngine::on(config.clone(), proxy);
     let object = crate::modules::security::SecurityProxy::module(object);
-    assert_eq!(run(&engine, &object).await, Ok(None));
+    assert_eq!(run(&engine, &object, &config).await, Ok(None));
     assert!(read(config).await.unwrap().is_none());
 }
 
@@ -222,7 +222,7 @@ async fn a_legacy_import_that_cannot_reach_the_module_remains_retryable() {
     let (_host, proxy, object) = absent_module().await;
     let engine = NativeEngine::on(config.clone(), proxy);
     let object = crate::modules::security::SecurityProxy::module(object);
-    let result = run(&engine, &object).await;
+    let result = run(&engine, &object, &config).await;
     assert!(
         matches!(result, Err(EngineError::Unavailable(_))),
         "{result:?}"
@@ -231,6 +231,20 @@ async fn a_legacy_import_that_cannot_reach_the_module_remains_retryable() {
         read(config.clone()).await.unwrap().unwrap().approvals.len(),
         1
     );
+}
+
+/// The import keeps to the profile it started for, even when the engine has
+/// been rebound to another profile since: it reads that profile's history, not
+/// the next one's.
+#[tokio::test]
+async fn a_legacy_import_keeps_to_the_profile_it_started_for() {
+    let (_dir, started) = workspace();
+    let (_next_dir, next) = workspace();
+    seed_legacy(&next);
+    let (_host, proxy, object) = absent_module().await;
+    let engine = NativeEngine::on(next, proxy);
+    let object = crate::modules::security::SecurityProxy::module(object);
+    assert_eq!(run(&engine, &object, &started).await, Ok(None));
 }
 
 /// The gate reaches the engine from the storage bridge's runtime
