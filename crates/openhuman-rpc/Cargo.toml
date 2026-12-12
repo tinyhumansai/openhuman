@@ -87,7 +87,7 @@ e2e-test-support = ["openhuman-tinyhumans/e2e-test-support"]
 
 [dependencies]
 keyring = { version = "3", features = ["apple-native", "windows-native", "linux-native"], optional = true }
-tinystoragedrivers = { git = "https://github.com/tinyhumansai/tinystoragedrivers", rev = "773d7d617c6303718995d60264df50f1cdf21004", default-features = false, features = ["keyring"], optional = true }
+tinystoragedrivers = { git = "https://github.com/tinyhumansai/tinystoragedrivers", rev = "f05fbd230c2c403c8dcdef57316fa55265379039", default-features = false, features = ["keyring"], optional = true }
 zeroize = { version = "1", optional = true }
 hex = { version = "0.4", optional = true }
 # The SaaS gateway's user signature (HMAC-SHA256).
