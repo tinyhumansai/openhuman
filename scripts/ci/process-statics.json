@@ -1008,5 +1008,15 @@
     "category": "B",
     "reason": "Maps a browser task id to the key of the conversation that started it, and every continue, answer or cancel must present that same key, so one conversation or profile cannot act on another's task; entries are bounded and released when a task finishes.",
     "verification": "tools/impl/browser/browser_task_owner_tests.rs: another_conversation_cannot_continue_or_cancel_a_task, threadless_tools_do_not_share_an_owner"
+  },
+  {
+    "file": "crates/openhuman-core/src/config/profile_apply.rs",
+    "scope": "",
+    "name": "GLOBAL",
+    "type": "OnceLock<Arc<ProfileApplier>>",
+    "count": 1,
+    "category": "A",
+    "reason": "Process infrastructure: it orders how the process-wide profile (storage slot, default context, approval gate, policy, hooks) follows credential changes. It holds only two ticket counters, never a credential, profile or tenant data; the profile each change applies travels with that change's own task.",
+    "verification": "config/profile_apply_tests.rs: changes_apply_one_at_a_time_in_order"
   }
 ]
