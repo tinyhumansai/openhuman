@@ -68,10 +68,11 @@ impl HostAgent {
         config: Config,
         agent_id: &str,
     ) -> anyhow::Result<Self> {
-        let definition = AgentDefinitionRegistry::load(&config.workspace_dir)
+        let mut definition = AgentDefinitionRegistry::load(&config.workspace_dir)
             .ok()
             .and_then(|registry| registry.get(agent_id).cloned())
             .ok_or_else(|| anyhow::anyhow!("agent definition `{agent_id}` is unavailable"))?;
+        crate::agent_registry::apply_saved_override(&config, &mut definition);
         let context = dispatch
             .core()
             .cloned()

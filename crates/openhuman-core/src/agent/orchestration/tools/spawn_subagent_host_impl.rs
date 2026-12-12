@@ -560,13 +560,12 @@ impl SpawnSubagentTool {
             reused_session_history(reusable.as_ref(), &follow_up_prompt);
 
         log::info!(
-            "[subagent_reuse] parent_thread_id={} subagent_session_id={} task_id={} agent_id={} reuse_decision={} task_key={}",
+            "[subagent_reuse] parent_thread_id={} subagent_session_id={} task_id={} agent_id={} reuse_decision={}",
             parent_thread_id.as_deref().unwrap_or("none"),
             durable_session.subagent_session_id,
             task_id,
             definition.id,
-            reuse_decision.as_str(),
-            task_key
+            reuse_decision.as_str()
         );
 
         if let Some(thread_id) = parent_thread_id.as_deref() {

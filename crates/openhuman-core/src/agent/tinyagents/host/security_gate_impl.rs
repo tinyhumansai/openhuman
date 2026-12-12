@@ -20,7 +20,9 @@ impl SecurityGate for OpenHumanSecurityGate {
     ///    tool because it is strictly finer-grained,
     /// 4. the autonomy tier for acting tools (`can_act`) plus the non-mutating
     ///    rate-limit read, and
-    /// 5. the approval park for anything the tier prompts on.
+    /// 5. the approval park for anything the tier prompts on, and for every
+    ///    acting call in a turn whose origin requires approval, whatever the
+    ///    tier (or a disabled policy) would have allowed.
     ///
     /// **A human approval never short-circuits the remaining stages.** Approving
     /// at stage 1 settles the *channel* restriction and nothing else; the call

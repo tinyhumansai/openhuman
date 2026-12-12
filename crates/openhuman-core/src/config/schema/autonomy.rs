@@ -17,8 +17,10 @@ pub struct AutonomyConfig {
     /// So the policy is opt-in rather than opt-out.
     ///
     /// When `false`, every field below is inert: command classification, the
-    /// allowlist, the approval gate, the hourly action budget, `workspace_only`,
-    /// `forbidden_paths` and the workspace-internal boundary are all skipped.
+    /// allowlist, the tier's approval prompts, the hourly action budget,
+    /// `workspace_only`, `forbidden_paths` and the workspace-internal boundary
+    /// are all skipped. A turn whose origin requires approval (a flow with
+    /// `require_approval`) still parks its acting calls.
     ///
     /// TinySecurity's protected-path floor still applies either way —
     /// credential stores (`~/.ssh`, `~/.gnupg`, `~/.aws`) and system roots stay

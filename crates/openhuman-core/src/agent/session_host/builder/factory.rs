@@ -181,7 +181,9 @@ pub(super) fn resolve_target_definition(
 
     if let Some(reg) = registry.as_deref() {
         if let Some(def) = reg.get(agent_id) {
-            return Ok(Some(def.clone()));
+            let mut def = def.clone();
+            crate::agent_registry::apply_saved_override(config, &mut def);
+            return Ok(Some(def));
         }
     }
 
