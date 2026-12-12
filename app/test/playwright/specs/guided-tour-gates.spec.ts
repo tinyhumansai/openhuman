@@ -62,6 +62,33 @@ test.describe('Guided tour gates', () => {
       await expect(panel).toContainText(`${index + 1} of 7`);
       await expect.poll(() => page.evaluate(() => window.location.hash)).toMatch(step.hash);
       await expect(page.locator(`[data-walkthrough="${step.target}"]`)).toBeVisible();
+      if (
+        step.target === 'settings-menu' ||
+        step.target === 'tab-chat' ||
+        step.target === 'tab-connections'
+      ) {
+        await expect(page.locator('.react-joyride__floater')).toHaveCSS('opacity', '1');
+        const viewport = page.viewportSize();
+        expect(viewport).not.toBeNull();
+        const box = await panel.boundingBox();
+        expect(box).not.toBeNull();
+        if (viewport && box) {
+          expect(box.x).toBeGreaterThanOrEqual(0);
+          expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
+          expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
+          if (step.target === 'settings-menu') {
+            const targetBox = await page
+              .locator(`[data-walkthrough="${step.target}"]`)
+              .boundingBox();
+            expect(targetBox).not.toBeNull();
+            if (targetBox) {
+              // Tooltip must sit to the right of the Settings rail, clearing top-left native window controls.
+              expect(box.x).toBeGreaterThanOrEqual(targetBox.x + targetBox.width);
+            }
+          }
+        }
+      }
       if (index < steps.length - 1) await clickTourNext(page, index);
     }
     const finalPanel = await tooltip(page);
