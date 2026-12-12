@@ -423,7 +423,7 @@ impl BrowserTool {
             "confirm_pending" => return self.confirm_pending(args, origin).await,
             "task" => return self.task(args, origin).await,
             "task_continue" => return self.task_continue(args, origin).await,
-            "task_cancel" => return self.task_cancel(args).await,
+            "task_cancel" => return self.task_cancel(args, origin).await,
             _ => {}
         }
         let starting_url = match verb {
