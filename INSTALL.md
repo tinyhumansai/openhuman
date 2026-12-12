@@ -12,6 +12,11 @@ Download the desktop app from [tinyhumans.ai/openhuman](https://tinyhumans.ai/op
 | Debian / Ubuntu | `OpenHuman_<version>_amd64.deb` or `_arm64.deb` |
 | Other Linux | `OpenHuman_<version>_amd64.AppImage` or `_aarch64.AppImage` |
 
+The OpenHuman 0.64.15 desktop `amd64.deb` requires glibc 2.39 or later.
+Run `getconf GNU_LIBC_VERSION` before installing this build. On Ubuntu 22.04
+(glibc 2.35), apt can install the package, but the system loader stops the app
+before it opens. Ubuntu 24.04 provides glibc 2.39.
+
 On Debian and Ubuntu, install the `.deb` with `apt-get` so it pulls in the system libraries it needs:
 
 ```bash
