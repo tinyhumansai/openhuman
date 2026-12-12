@@ -83,8 +83,8 @@ pub(crate) struct StubEngine {
     decide_waits_for: Mutex<Option<Arc<tokio::sync::Notify>>>,
     /// The durable flow trust the module keeps: `(flow, tool)` pairs.
     trust: Mutex<std::collections::BTreeSet<(String, String)>>,
-    /// The workspace of the profile each flow grant was made for, in order.
-    flow_grant_workspaces: Mutex<Vec<std::path::PathBuf>>,
+    /// The workspace of the profile each flow or tool grant was made for, in order.
+    grant_workspaces: Mutex<Vec<std::path::PathBuf>>,
     /// Durable whole-tool trust keyed by the exact tenant and posture variant.
     tool_trust: Mutex<HashSet<(Tenant, Variant, String)>>,
     /// Legacy `auto_approve` entries already imported, per tenant. The module
@@ -170,50 +170,12 @@ impl StubEngine {
             .remove(&(tenant.clone(), variant, tool.to_owned()));
     }
 
-    /// The workspace of the profile each flow grant was made for, in order.
-    pub(crate) fn flow_grant_workspaces(&self) -> Vec<std::path::PathBuf> {
-        self.flow_grant_workspaces
+    /// The workspace of the profile each flow or tool grant was made for, in order.
+    pub(crate) fn grant_workspaces(&self) -> Vec<std::path::PathBuf> {
+        self.grant_workspaces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
-    }
-
-    /// Make every later `check` fail, as a module that cannot answer does.
-    pub(crate) fn refuse_checks(&self, refuse: bool) {
-        self.refuse.store(refuse, Ordering::SeqCst);
-    }
-
-    /// Make every later `check` ask for a person, whatever the posture says.
-    pub(crate) fn always_pending(&self, pending: bool) {
-        self.always_pending.store(pending, Ordering::SeqCst);
-    }
-
-    /// Make every later `reserve` fail.
-    /// Hold every `check` after its prompt is delivered until the caller drops it.
-    pub(crate) fn hold_after_delivery(&self, hold: bool) {
-        self.hold_after_delivery.store(hold, Ordering::SeqCst);
-    }
-
-    /// Hold every `decide` until the caller drops it.
-    pub(crate) fn hold_decides(&self, hold: bool) {
-        self.hold_decides.store(hold, Ordering::SeqCst);
-    }
-
-    /// Make every later `decide` and `cancel` wait until `signal` is notified.
-    pub(crate) fn decide_waits_for(&self, signal: Arc<tokio::sync::Notify>) {
-        *self
-            .decide_waits_for
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(signal);
-    }
-
-    pub(crate) fn fail_reserve(&self, fail: bool) {
-        self.fail_reserve.store(fail, Ordering::SeqCst);
-    }
-
-    /// Make every terminal audit write fail.
-    pub(crate) fn fail_record_execution(&self, fail: bool) {
-        self.fail_record_execution.store(fail, Ordering::SeqCst);
     }
 
     /// Put a request in the store as an earlier launch left it: pending, with
@@ -626,7 +588,22 @@ impl ApprovalEngine for StubEngine {
         tool: &str,
     ) -> Result<(), EngineError> {
         self.grant_flow_trust(tenant, flow_id, tool).await?;
-        self.flow_grant_workspaces
+        self.grant_workspaces
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(config.workspace_dir.clone());
+        Ok(())
+    }
+
+    async fn grant_tool_trust_in(
+        &self,
+        config: &crate::config::Config,
+        tenant: &Tenant,
+        variant: Variant,
+        tool: &str,
+    ) -> Result<(), EngineError> {
+        self.grant_tool_trust(tenant, variant, tool).await?;
+        self.grant_workspaces
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(config.workspace_dir.clone());
@@ -742,3 +719,6 @@ impl ApprovalEngine for StubEngine {
             .collect())
     }
 }
+
+#[path = "engine_stub_controls.rs"]
+mod controls;

@@ -8,6 +8,7 @@
 //! that fails to spawn, so a hook never silently runs under a different shell.
 
 use crate::core::runtime::DispatchCtx;
+use std::path::{Path, PathBuf};
 use std::sync::{OnceLock, RwLock};
 
 use tinybox_bus::ShellInvocation;
@@ -19,14 +20,16 @@ const PLACEHOLDER: &str = "__OPENHUMAN_HOOK_COMMAND__";
 /// A program that does not exist, so an unresolved selection fails the spawn.
 const UNAVAILABLE: &str = "openhuman-hook-shell-unavailable";
 
-fn slot() -> &'static RwLock<Option<ShellInvocation>> {
-    static SLOT: OnceLock<RwLock<Option<ShellInvocation>>> = OnceLock::new();
+/// The selection, with the workspace of the profile whose reload resolved it.
+fn slot() -> &'static RwLock<Option<(PathBuf, ShellInvocation)>> {
+    static SLOT: OnceLock<RwLock<Option<(PathBuf, ShellInvocation)>>> = OnceLock::new();
     SLOT.get_or_init(|| RwLock::new(None))
 }
 
 /// Ask TinyBox which shell it selects and remember it for [`command`].
 ///
-/// A failure is logged and leaves any earlier selection in place.
+/// A failure is logged. It keeps an earlier selection of the same profile, but
+/// drops one another profile resolved, so a hook never runs under that shell.
 pub(super) async fn resolve(ctx: &DispatchCtx) {
     #[cfg(feature = "modules")]
     {
@@ -44,16 +47,24 @@ pub(super) async fn resolve(ctx: &DispatchCtx) {
             python_utf8: false,
         };
         match crate::modules::tinybox::select_shell(&config, request).await {
-            Ok(selection) if embeds_placeholder_once(&selection) => install(selection),
-            Ok(_) => log::warn!("[hooks] TinyBox shell selection did not embed the hook command"),
-            Err(error) => log::warn!("[hooks] TinyBox shell selection failed: {error}"),
+            Ok(selection) if embeds_placeholder_once(&selection) => {
+                install(&config.workspace_dir, selection)
+            }
+            Ok(_) => {
+                log::warn!("[hooks] TinyBox shell selection did not embed the hook command");
+                forget_other_profile(&config.workspace_dir);
+            }
+            Err(error) => {
+                log::warn!("[hooks] TinyBox shell selection failed: {error}");
+                forget_other_profile(&config.workspace_dir);
+            }
         }
     }
     #[cfg(not(feature = "modules"))]
     log::warn!("[hooks] built without `modules`; hook commands cannot select a shell");
 }
 
-fn install(selection: ShellInvocation) {
+fn install(workspace: &Path, selection: ShellInvocation) {
     log::debug!(
         "[hooks] hook shell selected flavor={:?} program_set={}",
         selection.flavor,
@@ -61,7 +72,19 @@ fn install(selection: ShellInvocation) {
     );
     *slot()
         .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(selection);
+        .unwrap_or_else(std::sync::PoisonError::into_inner) =
+        Some((workspace.to_path_buf(), selection));
+}
+
+/// Drop a selection another profile resolved; keep one `workspace` resolved.
+fn forget_other_profile(workspace: &Path) {
+    let mut slot = slot()
+        .write()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if slot.as_ref().is_some_and(|(owner, _)| owner != workspace) {
+        log::warn!("[hooks] dropping the hook shell the previous profile selected");
+        *slot = None;
+    }
 }
 
 fn embeds_placeholder_once(selection: &ShellInvocation) -> bool {
@@ -80,7 +103,8 @@ pub(super) fn command(command: &str) -> tokio::process::Command {
     let selection = slot()
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
+        .as_ref()
+        .map(|(_, selection)| selection.clone());
     let process = match selection {
         Some(selection) => from_selection(&selection, command),
         None => {

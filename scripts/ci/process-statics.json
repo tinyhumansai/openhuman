@@ -1018,5 +1018,15 @@
     "category": "A",
     "reason": "Process infrastructure: it orders how the process-wide profile (storage slot, default context, approval gate, policy, hooks) follows credential changes. It holds only two ticket counters, never a credential, profile or tenant data; the profile each change applies travels with that change's own task.",
     "verification": "config/profile_apply_tests.rs: changes_apply_one_at_a_time_in_order"
+  },
+  {
+    "file": "crates/openhuman-core/src/hooks/shell.rs",
+    "scope": "",
+    "name": "SLOT",
+    "type": "OnceLock<RwLock<Option<(PathBuf,ShellInvocation)>>>",
+    "count": 1,
+    "category": "A",
+    "reason": "Process infrastructure: the shell TinyBox selected for command hooks, which the hook engine's synchronous factory reads. It holds a program, arguments and environment names, never tenant data; the workspace it records only marks which profile's reload resolved it, so a failed selection for another profile drops it instead of reusing it.",
+    "verification": "hooks/shell_tests.rs: a_failed_selection_drops_only_another_profiles_shell"
   }
 ]

@@ -35,12 +35,7 @@ impl ApprovalGate {
         variant: Variant,
         tool: &str,
     ) -> anyhow::Result<()> {
-        let tenant = tenant.clone();
-        let tool = tool.to_owned();
-        self.run_engine(|engine| async move {
-            engine.grant_tool_trust(&tenant, variant, &tool).await
-        })?
-        .map_err(|error| anyhow::anyhow!("could not save the whole-tool grant: {error}"))
+        self.grant_tool_trust_for(self.config(), tenant, variant, tool)
     }
 
     /// List whole-tool grants in the exact standard approval scope.
@@ -83,7 +78,7 @@ impl ApprovalGate {
     /// harness's record hook), so the engine's async call runs on the shared
     /// blocking bridge instead of the caller's runtime, which cannot be blocked
     /// on a current-thread runtime.
-    fn run_engine<T, F, Fut>(&self, op: F) -> anyhow::Result<T>
+    pub(super) fn run_engine<T, F, Fut>(&self, op: F) -> anyhow::Result<T>
     where
         F: FnOnce(SharedEngine) -> Fut,
         Fut: std::future::Future<Output = T> + Send + 'static,

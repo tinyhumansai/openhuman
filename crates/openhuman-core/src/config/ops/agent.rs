@@ -220,9 +220,11 @@ pub(super) async fn apply_autonomy_with_tool_grants(
     }
     let outcome = save_autonomy(config).await?;
     if let Some(gate) = gate.filter(|_| !added.is_empty() && !crate::core::runtime::is_saas()) {
-        let grant_ctx = ctx.clone();
+        // Granted in the profile whose settings were just saved, even if the
+        // active profile changes before the grants are written.
+        let (grant_ctx, profile) = (ctx.clone(), std::sync::Arc::new(config.clone()));
         if let Err(error) = ctx
-            .spawn_blocking(move || gate.grant_tools(&grant_ctx, &added))
+            .spawn_blocking(move || gate.grant_tools_for(&grant_ctx, profile, &added))
             .await
         {
             log::warn!("[config][autonomy] tool grant task failed: {error}");

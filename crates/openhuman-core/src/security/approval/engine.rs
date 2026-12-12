@@ -251,6 +251,19 @@ pub(crate) trait ApprovalEngine: sealed::Sealed + std::fmt::Debug + Send + Sync 
         tool: &str,
     ) -> Result<(), EngineError>;
 
+    /// [`Self::grant_tool_trust`] for `config`'s profile rather than the
+    /// engine's current one, so a grant stays with the profile it was made in.
+    /// Engines with no profile state grant as usual.
+    async fn grant_tool_trust_in(
+        &self,
+        _config: &crate::config::Config,
+        tenant: &Tenant,
+        variant: Variant,
+        tool: &str,
+    ) -> Result<(), EngineError> {
+        self.grant_tool_trust(tenant, variant, tool).await
+    }
+
     /// Read the live whole-tool grants of a registered standard approval scope.
     async fn tool_trust(
         &self,

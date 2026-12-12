@@ -216,7 +216,7 @@ fn delivery(request_id: &str) -> Delivery {
 async fn a_prompt_from_before_a_profile_change_is_refused_not_registered() {
     let parked = Arc::new(Parked::default());
     let (stale, stale_decision) = surface_started_in(&parked, 0);
-    *parked.profile_generation.lock() += 1;
+    *parked.profile_generation.lock() += 2;
 
     assert!(stale.deliver(delivery("req-stale")).await.is_err());
     assert!(
@@ -226,7 +226,7 @@ async fn a_prompt_from_before_a_profile_change_is_refused_not_registered() {
     assert!(parked.request_routes.lock().is_empty());
     assert!(parked.waiters.lock().is_empty());
 
-    let (current, _decision) = surface_started_in(&parked, 1);
+    let (current, _decision) = surface_started_in(&parked, 2);
     current.deliver(delivery("req-current")).await.unwrap();
     assert!(parked.request_routes.lock().contains_key("req-current"));
 }
@@ -245,43 +245,42 @@ async fn only_a_change_of_profile_advances_the_generation() {
         workspace_dir: next.path().to_path_buf(),
         ..Config::default()
     });
-    assert_eq!(*gate.parked.profile_generation.lock(), 1);
+    assert_eq!(*gate.parked.profile_generation.lock(), 2);
 }
 
-/// While a profile change denies what is parked, a call that sees the new
-/// generation reads the new profile, so it is checked under it and its prompt
-/// is not refused or left behind as the old profile's.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_call_seeing_the_new_generation_reads_the_new_profile() {
+/// While a profile change puts the new profile in place, the generation is odd,
+/// and it is even again, one past, once everything is in place.
+#[tokio::test]
+async fn a_profile_change_is_odd_while_the_profile_is_replaced() {
     let (gate, _dir) = test_gate();
-    let gate = Arc::new(gate);
-    let (handle, _pending) = park(&gate).await;
-    // Hold the denial of the parked request inside the rebind.
-    let released = Arc::new(tokio::sync::Notify::new());
-    stub_of(&gate).decide_waits_for(released.clone());
     let next = TempDir::new().unwrap();
-    let rebinding = {
-        let (gate, workspace_dir) = (gate.clone(), next.path().to_path_buf());
-        tokio::task::spawn_blocking(move || {
-            gate.rebind(&Config {
-                workspace_dir,
-                ..Config::default()
-            })
-        })
-    };
+    let mut seen = None;
 
-    tokio::time::timeout(Duration::from_secs(10), async {
-        while *gate.parked.profile_generation.lock() == 0 {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    })
-    .await
-    .expect("the rebind reached its denial");
-    let profile_seen = gate.config_snapshot().workspace_dir.clone();
-    // Released before asserting, so a failure reports at once instead of
-    // leaving the rebind blocked.
-    released.notify_one();
-    rebinding.await.unwrap();
-    assert_eq!(profile_seen, next.path());
-    assert!(matches!(handle.await.unwrap(), GateOutcome::Deny { .. }));
+    gate.rebind_then(
+        &Config {
+            workspace_dir: next.path().to_path_buf(),
+            ..Config::default()
+        },
+        |_| {
+            seen = Some((
+                *gate.parked.profile_generation.lock(),
+                gate.config_snapshot().workspace_dir.clone(),
+            ))
+        },
+    );
+
+    assert_eq!(seen, Some((1, next.path().to_path_buf())));
+    assert_eq!(*gate.parked.profile_generation.lock(), 2);
+}
+
+/// A call reads no profile while one is being replaced, so it cannot pair the
+/// previous profile's posture with the next one's scope.
+#[tokio::test]
+async fn a_call_reads_no_profile_while_a_change_is_under_way() {
+    let (gate, _dir) = test_gate();
+    let ctx = crate::core::runtime::DispatchCtx::ambient();
+    assert!(gate.call_profile(&ctx, Variant::Standard).is_some());
+
+    *gate.parked.profile_generation.lock() = 1;
+    assert!(gate.call_profile(&ctx, Variant::Standard).is_none());
 }

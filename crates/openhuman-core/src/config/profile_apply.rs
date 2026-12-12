@@ -15,7 +15,8 @@ use crate::core::runtime::DispatchCtx;
 #[derive(Default)]
 pub(crate) struct ProfileApplier {
     issued: AtomicU64,
-    /// The ticket of the last change applied. Held while a change applies.
+    /// The ticket of the last change applied successfully. Held while a change
+    /// applies.
     applied: tokio::sync::Mutex<u64>,
 }
 
@@ -28,12 +29,13 @@ impl ProfileApplier {
 
     /// Apply a change made now with `apply`, under `ctx`. The work starts at
     /// once and finishes even if the returned future is dropped. `Ok(None)`
-    /// means the change was dropped and a later one was applied first.
-    pub(crate) fn apply<T: Send + 'static>(
+    /// means the change was dropped and a later one was applied first. A change
+    /// that fails is not recorded as applied.
+    pub(crate) fn apply<T: Send + 'static, E: Send + 'static>(
         self: &Arc<Self>,
         ctx: &DispatchCtx,
-        apply: impl Future<Output = T> + Send + 'static,
-    ) -> impl Future<Output = Result<Option<T>, String>> + Send + 'static {
+        apply: impl Future<Output = Result<T, E>> + Send + 'static,
+    ) -> impl Future<Output = Result<Option<Result<T, E>>, String>> + Send + 'static {
         let ticket = self.issued.fetch_add(1, Ordering::SeqCst) + 1;
         let this = Arc::clone(self);
         let dropped = Arc::new(AtomicBool::new(false));
@@ -48,7 +50,9 @@ impl ProfileApplier {
                 return None;
             }
             let applied_now = apply.await;
-            *applied = (*applied).max(ticket);
+            if applied_now.is_ok() {
+                *applied = (*applied).max(ticket);
+            }
             Some(applied_now)
         });
         async move {

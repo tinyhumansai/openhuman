@@ -478,15 +478,25 @@ impl ApprovalEngine for NativeEngine {
         variant: Variant,
         tool: &str,
     ) -> Result<(), EngineError> {
+        self.grant_tool_trust_in(&self.config(), tenant, variant, tool)
+            .await
+    }
+
+    async fn grant_tool_trust_in(
+        &self,
+        config: &Config,
+        tenant: &crate::core::runtime::Tenant,
+        variant: Variant,
+        tool: &str,
+    ) -> Result<(), EngineError> {
         if !is_host_tool_name2(tool) {
             return Err(unavailable("TinySecurity refuses this tool name"));
         }
         let proxy = self.proxy().await?;
-        let config = self.config();
-        let subject = Self::subject(&config, tenant, variant)?;
+        let subject = Self::subject(config, tenant, variant)?;
         let generation = Self::generation(&proxy).await?;
         let scope = scopes::ensure(
-            &config,
+            config,
             &proxy,
             subject,
             &Posture {

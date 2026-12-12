@@ -126,7 +126,7 @@ impl PromptSurface for Surface {
         let register = |workspace| {
             let generation = parked.profile_generation.lock();
             if *generation != started_in {
-                return Err("the active profile changed before this request was shown".to_owned());
+                return Err(PROFILE_CHANGED.to_owned());
             }
             parked.waiters.lock().insert(request_id.clone(), waiter);
             // Record the thread → request mapping so an inbound chat reply on this
@@ -242,6 +242,9 @@ impl PromptSurface for Surface {
     }
 }
 
+
+/// Why a call is refused when the active profile changes while it is checked.
+const PROFILE_CHANGED: &str = "the active profile changed while this call was checked";
 
 /// The prompt surface of a tenant that has none: any request that reaches it is
 /// refused, so the engine can never park a call nobody can answer.
