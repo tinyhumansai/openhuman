@@ -277,9 +277,11 @@ async fn a_call_seeing_the_new_generation_reads_the_new_profile() {
     })
     .await
     .expect("the rebind reached its denial");
-    assert_eq!(gate.config_snapshot().workspace_dir, next.path());
-
+    let profile_seen = gate.config_snapshot().workspace_dir.clone();
+    // Released before asserting, so a failure reports at once instead of
+    // leaving the rebind blocked.
     released.notify_one();
     rebinding.await.unwrap();
+    assert_eq!(profile_seen, next.path());
     assert!(matches!(handle.await.unwrap(), GateOutcome::Deny { .. }));
 }
