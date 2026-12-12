@@ -478,6 +478,9 @@ impl OpenHumanTurnPrelude {
         let previous: std::collections::HashSet<_> = mutable.workflows.iter().map(&id).collect();
         let current: std::collections::HashSet<_> = latest.iter().map(&id).collect();
         for id in current.difference(&previous) {
+            mutable
+                .pending_skill_retraction
+                .retain(|retracted| retracted != id);
             if mutable.announced_skills.insert((*id).clone())
                 && !mutable.pending_skill_announcement.contains(id)
             {

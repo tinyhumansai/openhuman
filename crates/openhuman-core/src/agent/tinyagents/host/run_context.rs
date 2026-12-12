@@ -425,6 +425,13 @@ pub struct OpenHumanRunContext {
     /// binding the compaction summarizer recalls under. A child run has its
     /// own and does not inherit it.
     pub(crate) memory_turn: Option<Arc<crate::memory::lifecycle::hooks::MemoryTurn>>,
+    /// Mid-conversation capability announcements (newly connected integrations,
+    /// MCP servers, or installed/uninstalled skills) drained for this turn.
+    /// [`crate::agent::tinyagents::middleware::availability_notes`] adds them
+    /// to every model request of the turn as an ephemeral context segment
+    /// rather than splicing them into the user's message (#6663). A child run
+    /// starts empty and does not inherit them.
+    pub(crate) availability_notes: Vec<String>,
     /// Shell commands this turn left running past their yield point. Each run,
     /// including child runs, has its own registry; dropping the last copy stops them.
     pub(crate) shell_processes: Arc<crate::sandbox::shell_processes::ShellProcesses>,
