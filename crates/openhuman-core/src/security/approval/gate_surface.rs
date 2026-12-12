@@ -233,7 +233,11 @@ impl PromptSurface for Surface {
         .await;
         match registered {
             Err(resolution) => Err(format!("Agent approval registration closed: {resolution}")),
-            Ok(Err(stale)) => Err(stale),
+            Ok(Err(stale)) => {
+                // Kept so the call's teardown cancels the engine's request.
+                *self.delivered.lock() = Some(delivery.request_id.clone());
+                Err(stale)
+            }
             Ok(Ok(())) => {
                 *self.delivered.lock() = Some(delivery.request_id.clone());
                 Ok(())

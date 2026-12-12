@@ -83,11 +83,14 @@ impl ApprovalGate {
         if changed {
             *self.parked.profile_generation.lock() += 1;
         }
+        // Settles the generation (even again) when dropped, also if a step below
+        // panics, so calls are never refused for good.
+        let settle = changed.then(|| Settle(&self.parked.profile_generation));
         *self.config.write() = Arc::new(config.clone());
         self.engine.rebind(config);
         then(config);
+        drop(settle);
         let denied = if changed {
-            *self.parked.profile_generation.lock() += 1;
             self.deny_parked(|_| true, "profile changed")
         } else {
             0
@@ -489,6 +492,18 @@ impl ApprovalGate {
             None
         } else {
             Some(resolved)
+        }
+    }
+}
+
+/// Makes an odd (changing) profile generation even again when dropped.
+struct Settle<'a>(&'a Mutex<u64>);
+
+impl Drop for Settle<'_> {
+    fn drop(&mut self) {
+        let mut generation = self.0.lock();
+        if *generation % 2 == 1 {
+            *generation += 1;
         }
     }
 }

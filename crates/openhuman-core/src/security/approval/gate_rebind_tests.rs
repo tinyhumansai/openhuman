@@ -219,6 +219,11 @@ async fn a_prompt_from_before_a_profile_change_is_refused_not_registered() {
     *parked.profile_generation.lock() += 2;
 
     assert!(stale.deliver(delivery("req-stale")).await.is_err());
+    assert_eq!(
+        stale.delivered_request().as_deref(),
+        Some("req-stale"),
+        "kept so the call's teardown cancels the engine's request"
+    );
     assert!(
         stale_decision.await.is_err(),
         "the stale call's waiter is dropped"
@@ -283,4 +288,27 @@ async fn a_call_reads_no_profile_while_a_change_is_under_way() {
 
     *gate.parked.profile_generation.lock() = 1;
     assert!(gate.call_profile(&ctx, Variant::Standard).is_none());
+}
+
+/// A profile change that panics part way still settles the generation, so
+/// later calls are not refused until a restart.
+#[tokio::test]
+async fn a_profile_change_that_panics_still_settles_the_generation() {
+    let (gate, _dir) = test_gate();
+    let next = TempDir::new().unwrap();
+
+    let replaced = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        gate.rebind_then(
+            &Config {
+                workspace_dir: next.path().to_path_buf(),
+                ..Config::default()
+            },
+            |_| panic!("the policy did not install"),
+        )
+    }));
+
+    assert!(replaced.is_err());
+    assert_eq!(*gate.parked.profile_generation.lock(), 2);
+    let ctx = crate::core::runtime::DispatchCtx::ambient();
+    assert!(gate.call_profile(&ctx, Variant::Standard).is_some());
 }
