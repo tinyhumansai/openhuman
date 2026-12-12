@@ -921,15 +921,38 @@ fi
 [ -z "$SAVED_SYSTEM_LOOKUP" ] || eval "$SAVED_SYSTEM_LOOKUP"
 [ "$(grep -c "$SYSTEM_WEBKIT_HOOK" "$WK_APPDIR/AppRun")" = "1" ] \
   || fail "system WebKit hook is not sourced exactly once"
-[ "$(grep -m 1 '^source ' "$WK_APPDIR/AppRun")" = "source \"\$this_dir\"/apprun-hooks/\"$SYSTEM_WEBKIT_HOOK\"" ] \
-  || fail "system WebKit hook is not sourced before the GTK hook"
 grep -q "^OPENHUMAN_BUNDLED_WEBKIT='libwebkit2gtk-4.1.so.0.13.7'$" "$WK_APPDIR/apprun-hooks/$SYSTEM_WEBKIT_HOOK" \
   || fail "system WebKit hook does not carry the runner's WebKit version"
+
+# The pre-flight guard (#8363) must be installed after the WebKit hook and
+# still be the FIRST sourced hook, because the WebKit hook execs the app.
+install_preflight_hook "$WK_APPDIR" >/dev/null \
+  || fail "pre-flight hook was not installed into a linuxdeploy AppRun"
+if install_preflight_hook "$WK_APPDIR" >/dev/null; then
+  fail "pre-flight hook was installed twice"
+fi
+[ "$(grep -c "$PREFLIGHT_HOOK" "$WK_APPDIR/AppRun")" = "1" ] \
+  || fail "pre-flight hook is not sourced exactly once"
+[ "$(grep -m 1 '^source ' "$WK_APPDIR/AppRun")" = "source \"\$this_dir\"/apprun-hooks/\"$PREFLIGHT_HOOK\"" ] \
+  || fail "pre-flight hook is not sourced before every other hook"
+[ "$(grep '^source ' "$WK_APPDIR/AppRun" | sed -n 2p)" = "source \"\$this_dir\"/apprun-hooks/\"$SYSTEM_WEBKIT_HOOK\"" ] \
+  || fail "system WebKit hook is not sourced right after the pre-flight hook"
+cmp -s "$SCRIPT_DIR/appimage-preflight-hook.sh" "$WK_APPDIR/apprun-hooks/$PREFLIGHT_HOOK" \
+  || fail "installed pre-flight hook differs from the template"
 
 # A sharun ELF AppRun is not a linuxdeploy wrapper and must be left alone.
 if install_system_webkit_hook "$RELEASED_LAYOUT" >/dev/null 2>&1; then
   fail "system WebKit hook was installed into a sharun AppDir"
 fi
+if install_preflight_hook "$RELEASED_LAYOUT" >/dev/null 2>&1; then
+  fail "pre-flight hook was installed into a sharun AppDir"
+fi
+# A layout that cannot carry the guard must say so, not skip in silence.
+preflight_skip_out="$(install_preflight_hook "$RELEASED_LAYOUT" 2>&1 || true)"
+case "$preflight_skip_out" in
+  *"WARNING:"*"pre-flight guard (#8363) cannot be installed"*) ;;
+  *) fail "pre-flight hook skipped a sharun AppDir without a warning (got '$preflight_skip_out')" ;;
+esac
 
 # Host stubs: a loader cache listing the host WebKit, for this architecture.
 HOST_LIBS="$WK/host-lib"
@@ -955,8 +978,12 @@ set_host_webkit() {
   ln -s "$1" "$HOST_LIBS/libwebkit2gtk-4.1.so.0"
   : >"$HOST_LIBS/libjavascriptcoregtk-4.1.so.0"
 }
+# The installed pre-flight guard probes the host's real bubblewrap, and this
+# suite also runs on hosts where that probe fails, so the WebKit-selection cases
+# opt out explicitly instead of depending on the build host.
 run_wk_apprun() {
-  env -u GDK_BACKEND -u LD_LIBRARY_PATH -u GTK_HOOK_RAN PATH="$WK/stubs:$PATH" "$@" \
+  env -u GDK_BACKEND -u LD_LIBRARY_PATH -u GTK_HOOK_RAN \
+    OPENHUMAN_APPIMAGE_PREFLIGHT=off PATH="$WK/stubs:$PATH" "$@" \
     "$WK_APPDIR/AppRun" --flag 2>/dev/null
 }
 
