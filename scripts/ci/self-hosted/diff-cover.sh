@@ -19,7 +19,20 @@ if [ "${#lcov_files[@]}" -eq 0 ]; then
 fi
 printf '[ci][diff-cover] lcov: %s\n' "${lcov_files[@]}"
 
-diff-cover "${lcov_files[@]}" \
+# The lanes may use a different checkout path than this gate. Prepare copies
+# using the producer's recorded root (or the local root for in-place reports).
+local_root="$(git rev-parse --show-toplevel)"
+prepared_dir="$(mktemp -d "${report_dir}/.lcov.XXXXXXXX")"
+trap 'rm -rf -- "${prepared_dir}"' EXIT
+prepared_files=()
+for i in "${!lcov_files[@]}"; do
+  prepared="${prepared_dir}/${i}.info"
+  node "$(dirname "${BASH_SOURCE[0]}")/normalize-lcov-paths.mjs" \
+    "${lcov_files[$i]}" "${prepared}" "${local_root}"
+  prepared_files+=("${prepared}")
+done
+
+diff-cover "${prepared_files[@]}" \
   --compare-branch="${compare_ref}" \
   --fail-under=80 \
   --html-report "${report_dir}/diff-coverage.html" \
