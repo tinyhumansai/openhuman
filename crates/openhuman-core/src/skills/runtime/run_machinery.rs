@@ -177,7 +177,7 @@ pub async fn spawn_workflow_run_background(
             {
                 tracing::warn!(run_id = %run_id, error = %e, "[skills] workflow_run: header write failed");
             }
-            let mut config = match Config::load_or_init().await {
+            let config = match Config::load_or_init().await {
                 Ok(c) => c,
                 Err(e) => {
                     let _ = run_log::write_footer(
@@ -191,12 +191,6 @@ pub async fn spawn_workflow_run_background(
                     return;
                 }
             };
-            // Only apply the permissive wildcard default when the operator
-            // hasn't configured an explicit allow-list — preserve any
-            // configured egress policy instead of unconditionally widening it.
-            if config.http_request.allowed_domains.is_empty() {
-                config.http_request.allowed_domains = vec!["*".to_string()];
-            }
             let mut agent =
                 match OpenHumanSessionHost::from_config_for_agent(&ctx, &config, "orchestrator")
                     .await

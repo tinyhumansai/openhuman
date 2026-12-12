@@ -164,8 +164,9 @@ pub(super) fn parse_params(params: Map<String, Value>) -> Result<FetchParams, St
 
 /// The `http_request` URL guard in open mode: refuses local and private
 /// hosts, including names that resolve to them, and pins the vetted addresses.
+/// Open mode is the `"*"` allowlist; an empty allowlist permits no host.
 pub(super) async fn guard_destination(url: &str) -> Result<ValidatedUrl, String> {
-    tinyagents_harness::url_guard::validate_url_with_dns_check(url, &[])
+    tinyagents_harness::url_guard::validate_url_with_dns_check(url, &["*".to_owned()])
         .await
         .map_err(|error| format!("x402_fetch: destination refused: {error}"))
 }

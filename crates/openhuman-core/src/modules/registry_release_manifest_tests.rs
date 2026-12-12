@@ -4,11 +4,11 @@ use super::*;
 #[test]
 fn tinysecurity_registry_matches_the_published_release_manifest() {
     let security = find("tinysecurity").expect("compiled TinySecurity module");
-    assert_eq!(security.version, "0.21.1");
+    assert_eq!(security.version, "0.21.2");
     assert_eq!(tinysecurity_bus::CONTRACT_VERSION, (2, 2));
     assert_eq!(
         security.release_url,
-        "https://github.com/tinyhumansai/tinysecurity/releases/tag/v0.21.1"
+        "https://github.com/tinyhumansai/tinysecurity/releases/tag/v0.21.2"
     );
 
     let mut actual = security
@@ -20,58 +20,58 @@ fn tinysecurity_registry_matches_the_published_release_manifest() {
     let mut published = [
         (
             "macos-15-arm64",
-            "tinysecurity-module-0.21.1-macos-15-arm64.tar.gz",
-            "1de5e5e83a30a400fcbeff3cc5cd8090e9bc243e4bc35a2f61b0a6e3193728d8",
+            "tinysecurity-module-0.21.2-macos-15-arm64.tar.gz",
+            "479ee242c9c5982df4abccc4db67287ec7aaef0a5e7fa0a21281b629b97548b9",
         ),
         (
             "macos-15-x86_64",
-            "tinysecurity-module-0.21.1-macos-15-x86_64.tar.gz",
-            "6f4329bff1efcdcf82ed3d590e4536c89e814b43f3eccea4d4a5c902157babb1",
+            "tinysecurity-module-0.21.2-macos-15-x86_64.tar.gz",
+            "37bb53ace7184995a0bae4145a5f516c3467e90cbc56fef602329f44fe53dafc",
         ),
         (
             "macos-26-arm64",
-            "tinysecurity-module-0.21.1-macos-26-arm64.tar.gz",
-            "d66db53772d3843c9d1790b1b218bc5388c2b9b5f01a7ff6f4d5391498010213",
+            "tinysecurity-module-0.21.2-macos-26-arm64.tar.gz",
+            "5498c88c629540dcf00445cf8c97070ca816f095e6cad0232435fd8402b1bd68",
         ),
         (
             "macos-26-x86_64",
-            "tinysecurity-module-0.21.1-macos-26-x86_64.tar.gz",
-            "a7e95e03289917a69253f6d28c8fdfcf076ffa48d748e522c4c82d75f81e607b",
+            "tinysecurity-module-0.21.2-macos-26-x86_64.tar.gz",
+            "1293d299b5af352567f43f59fdcb2e43bb94145712788b97d9ebda1164444beb",
         ),
         (
             "ubuntu-22.04-arm64",
-            "tinysecurity-module-0.21.1-ubuntu-22.04-arm64.tar.gz",
-            "c1c2b68d8e23bc80056dacb9bb343f705d7ead11b9aa139d87a82069318f743a",
+            "tinysecurity-module-0.21.2-ubuntu-22.04-arm64.tar.gz",
+            "91f0e3b98bb302f2d1f9d5f1d27e2e42c3b768496fa6c236ba3e28e5da389545",
         ),
         (
             "ubuntu-22.04-x86_64",
-            "tinysecurity-module-0.21.1-ubuntu-22.04-x86_64.tar.gz",
-            "bcd8512c79e4b85d84b03fb791ac273ade830775ac86ff7ed16452fbf829d8e0",
+            "tinysecurity-module-0.21.2-ubuntu-22.04-x86_64.tar.gz",
+            "98c2da0c4a30b0d458d33ae742420addec97e7f1e6d24d0c4b5cde696ad8afcc",
         ),
         (
             "ubuntu-24.04-arm64",
-            "tinysecurity-module-0.21.1-ubuntu-24.04-arm64.tar.gz",
-            "caad79e9772384a0879c85700566c1efd58075bf7f8ac57f9067ca510459d440",
+            "tinysecurity-module-0.21.2-ubuntu-24.04-arm64.tar.gz",
+            "aee7dcd498a2bc04f93cc16e214eef22ff3cb7e3ed1f0f5813ae9d44816c9fbd",
         ),
         (
             "ubuntu-24.04-x86_64",
-            "tinysecurity-module-0.21.1-ubuntu-24.04-x86_64.tar.gz",
-            "9f94fa86fe883e6aa7d96b0835ec8feef0c589c9f029a22b1c1c859103a088f2",
+            "tinysecurity-module-0.21.2-ubuntu-24.04-x86_64.tar.gz",
+            "02dc0e0768f444725c81f6c8770aa28ea74833248e4c0138266faf0bd20d375f",
         ),
         (
             "windows-11-arm64",
-            "tinysecurity-module-0.21.1-windows-11-arm64.zip",
-            "cd77275f4849678c71e8dcaa6bad8b2ca4c473b093a641660a7b8195265e00f5",
+            "tinysecurity-module-0.21.2-windows-11-arm64.zip",
+            "7020fe672e632acc742392d43774b522d53e74acdb806e43da96c0b1a60976b9",
         ),
         (
             "windows-2022-x86_64",
-            "tinysecurity-module-0.21.1-windows-2022-x86_64.zip",
-            "504c9937191a1c84f8e03964c3536e0e83417072769b1dba2ee31c94a2870e91",
+            "tinysecurity-module-0.21.2-windows-2022-x86_64.zip",
+            "52ef1135c094b81da72e86546055ca9bdb777208c9de00ed56daab04f88da5dc",
         ),
         (
             "windows-2025-x86_64",
-            "tinysecurity-module-0.21.1-windows-2025-x86_64.zip",
-            "612d04ef0616589f61c852789768f06e0c4aa5fe02449e266a2bbc3df242d590",
+            "tinysecurity-module-0.21.2-windows-2025-x86_64.zip",
+            "162d666fb519e7f34dfa1213521e9d9de4c4e2ada02d5fcdd5bc08d61af4d8ee",
         ),
     ];
     published.sort_unstable();

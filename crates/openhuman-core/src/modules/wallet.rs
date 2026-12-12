@@ -445,93 +445,93 @@ fn host_executable_digest() -> Option<&'static str> {
 }
 
 // Embedded library checksums verified from all 17 archives in the
-// registry-pinned TinyWallet v0.30.1 release. Each library is trusted only
+// registry-pinned TinyWallet v0.31.0 release. Each library is trusted only
 // while its archive checksum remains pinned in the supplied ModuleRecord.
 const PINNED_WALLET_LIBRARIES: &[(&str, &str)] = &[
     // archlinux-arm64
     (
-        "f49630c0433fbdf4c048974904731118d2b633617753048e1b7c6818a24de719",
-        "aa0140c9d8a11ebfb5120907a960e68a94db4f3033ded683559abc7f37a1a009",
+        "dbb03f9c1367a965119229338cce06dbfaccc5990fc89e23fa964cb5d01e0c15",
+        "996c17f889b10c9068ffeddf224057b9bfca8251a27a8631dfb6d86552c84fa3",
     ),
     // archlinux-x86_64
     (
-        "e2d9e21d437f222c848f52af975b0764106486cc2595b55e6d6b27924dd1641b",
-        "855d03d856389628e386bd5393359ce10d99e056d31ce558530a28cfb763eeeb",
+        "93a6b89fb1e6a79fcf3f9041f2dd8b106f6e7c54fd307587401eaa46d77d3c44",
+        "3fe91040974e8a1823f4ec24d092892fff199fd7f4c7570e90a59eade6a207cd",
     ),
     // fedora-43-arm64
     (
-        "51284db3fe59f60d28d09f3f8d1802539a478d7edf113d787fbf759d5ff019f3",
-        "e90756c0ab31f903f7492ae4c7083679390914311901ca87b8a27b0f6fe7ff72",
+        "303bb89a29aef37882fe56cf335bb70bb8b834340afcea6ae29b912426cffc0e",
+        "9b27908fa40a0f018f6bcbebb8e42360873b80a607d6e3805a404addd293b7c8",
     ),
     // fedora-43-x86_64
     (
-        "320710a3cb9bfbf24a095234e2bc7bd06c3ba605571474979b671b6e4deae168",
-        "9fd054fff142c2f4df537cb7d34a3a4908234a9cf2df139d984d02ccc5220b82",
+        "d832399e8cc7cafe9e6be1c9c748a99dc484dee4b1beee99ef94350d47c55dca",
+        "edb0a2d3a6dd37dc794461402870a50bdd2c30a3f977a05163f7f3459181db7f",
     ),
     // fedora-44-arm64
     (
-        "49f0b1c6dbb454eb1aa9abd7f51e99fad6c92e245c6de9550ad95acd8012c14f",
-        "1919bfa167392426ebd00ce6f67aac13f17541ff9f866a24e71c4b3da2c8cdeb",
+        "7888050f6f98cacf9affb8b7156ebff767d025fba7187eefabdaab8494ca8e7b",
+        "2c94abd3df5a16e547ca135d243c930c7e97975d11a9a63843e73910673f461d",
     ),
     // fedora-44-x86_64
     (
-        "3dd7588bcf6b2b5ad4720892f9513a12fd6e5f4b7c0be418b4bcf3e808ddfb4e",
-        "72eb44021874d1ffecfa3f665e6a41d9e3088f1791a967d02b88dfe21789e5d2",
+        "c08e0e5c2f0bb1e2d1cc8d659348c012632a2c5a748b287a4e3fb1c3e0a40897",
+        "78af2d6a4c7c619d484f05769e478df622da6786db0a3156bb0b171cdbb5dbcc",
     ),
     // macos-15-arm64
     (
-        "8577f4fe71cac23e37e7aaa9d60a328e3754a5df488540fdc55069d36d67a5e7",
-        "a55e68e3f92ad30f7339058bf6e548cb5af028d3caad7acb2fdd34bb7ce8967c",
+        "37fdf22dcd2b49fbc7cbf00c686a7d58f01e8326621b0750620ea35bf2a927ef",
+        "73a0820f3f083e5a1666f0333b80d675ff367d378be138f6e6d284733c6df61e",
     ),
     // macos-15-x86_64
     (
-        "c9be1266337f0272162906d846f6d2cd71106f6c4b1df50692c0b89c8c438bc4",
-        "e50a4ad3bd2a23dc10c2e6e6223d45e7001e9926f4ac5168199f857ddecb0974",
+        "2e3e988a0b2d7199c4ebc03e33af9417c0a19d4489db2ffa4432414631ad8789",
+        "33ceb270ef50c26f2e442269773dc7569c7368cf181ea5c9af44b09a1db7a141",
     ),
     // macos-26-arm64
     (
-        "e53d8d5c44d7e22e2dfcc0108edec488bb957f2b0acd882c28013d3cc0bb82ea",
-        "b1edb8cdd35ee165a2ea6ca50b0b46993b746615f198ff63e51d3cc7bf6ea910",
+        "bbfa2d150cbed6f5ed486a09878450789f154ccae65c8b67977575b10606632c",
+        "2c8a4639612076b2d23d7d9fe4ab38330b851cbb695a4dd890c6fb8672c43848",
     ),
     // macos-26-x86_64
     (
-        "e5886fa75211d9fc64da2d8d8c1ce58761c1f31050481a75d53153372599815f",
-        "3b0098d4c9f80d7bde177eb001fa3eee6a715195e71dc60476845b9fb4280135",
+        "9d0744e83737b189298ca52700d9a01687fe017305976cdbfed7dff9f1a4efe0",
+        "875011855d79e19c95b9700fd1323266e3f8aeffd7a718f614e70778ea645b0d",
     ),
     // ubuntu-22.04-arm64
     (
-        "7d56f1ccb7ea84335a4371e18484cb73aad1ff2fd744bebb155fa6ac93117ea1",
-        "776063a16cce8fde0229ce83a5102ceb4ddc5689be83274aac0ed51fe82b4b59",
+        "039405c3a83050f5bc422f1868ebe3095348eeeb1064c3ab1bae2d73d1804b5d",
+        "08a83426e89d6c4fe8d4d82f8ffcab9dc88ed25aefa82f1b49d4285226e58a01",
     ),
     // ubuntu-22.04-x86_64
     (
-        "373f4d317ccdc6f1b5c12849ee5ddac03591b48b15f7ca9016222ea17851b720",
-        "607df407982522a1b5e16f6348600f0ddf0923781be79c5f2275e8a23615fad2",
+        "5f46a3ad5a5635721b60078fa8f93ffdc49ff4ffef68bf0561bfa0ed3452a746",
+        "2cee1f370c0e58d525a8dd2dc439efda1200a9aa8259541a19fd572bf1bf53ce",
     ),
     // ubuntu-24.04-arm64
     (
-        "a96ccc6975a7f69d310a752515ed3fd52cdee9d84bf8c686256b5cd881c95cb5",
-        "d98391ae2e75361b3516d9da2ebb317d4c1de26e056c6399ec50b83990949975",
+        "7332134e26851020e5f681f84b6b683d0e7bb79eaf8c4e86376e61818b0f1bdb",
+        "d9f56112015f05561513224e3a4833bd0edaf3548b0ec203e15cfbd0ad4e3d5c",
     ),
     // ubuntu-24.04-x86_64
     (
-        "a90c058cf549f28c9092c629299a3bc7c8ed99114b11fad34ac30628d1de4fe1",
-        "6f073bc8c508a18ecbaeddf9291a336a1c492323f5881db06d371dfe1572d41f",
+        "55d64d08f9a29456776d96cdadb862dc9e938990cd7f0eae605f716131b83dab",
+        "52e8bf373d48d3e43acf07b8299212588ff2b22a17299d60067c27b6f48f489c",
     ),
     // windows-11-arm64
     (
-        "fbadd74049901eb74a2741ad8af28241f5a856445d6dd65906bef8d314287afc",
-        "ab1237366422a729e5559ec5dcb72cb97e913cd2da56c8746a17680632f1d7ea",
+        "e8c0c0319cc8df03afeff85a4ef1e8a7f2682b3c1afef669bda7303e1f5eb38c",
+        "c874dbb89f4d919bc98f01dee029c5b3054a0ce1b6a9b9080ccc7ff5dd36a0d5",
     ),
     // windows-2022-x86_64
     (
-        "0e5f7ef529019c70939862c16944648145cb7aa8cb67007f4aafa50c27371d52",
-        "1d5e3ac4ac387be032c1e443c23ceaa8919d1c4a7033a45da6f800dd6daf8428",
+        "e0d3cc96c1d2755de4c22edf67db4b002928d2c682787408d7c6b1018a1c2c24",
+        "39ce17110e08e0da72d067af4223a5e38c8dc2d8a8da3ee36aad7fb7c745da9b",
     ),
     // windows-2025-x86_64
     (
-        "4e9b92a6c1480410fe0296c6d4905cd0234f169b2cb6db69042deab57a881323",
-        "e617b7fc9eed7f152ac037d536e36591102e8d2c9dbe5f1257d607a85ed306f4",
+        "09541cf01b66d4a929011c7ce75a02c85f1ed1ed718081d55858515bcaf05e3e",
+        "aa676938f9fbda683a20f88a28a95e39a2c30b74a7efa6316fc5f7d5e13d9ec5",
     ),
 ];
 

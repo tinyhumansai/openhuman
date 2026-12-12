@@ -5,7 +5,7 @@ fn tinycomputer_registry_matches_bus_contract_and_published_release() {
     let desktop = find("tinycomputer").expect("compiled computer module");
     assert_eq!(desktop.bus_name, tinycomputer_bus::names::INTERFACE);
     assert_eq!(desktop.object_path, tinycomputer_bus::names::OBJECT_PATH);
-    assert_eq!(desktop.version, "0.20.0");
+    assert_eq!(desktop.version, "0.21.0");
     assert_eq!(tinycomputer_bus::CONTRACT_VERSION, (3, 3));
 
     let mut actual = desktop
@@ -16,88 +16,88 @@ fn tinycomputer_registry_matches_bus_contract_and_published_release() {
     let mut published = [
         (
             "archlinux-arm64",
-            "tinycomputer-0.20.0-archlinux-arm64.tar.gz",
-            "c7b1dc902eb966079e6a5e98a001758c14b2249cb1507d6856bdbd1d162336fb",
+            "tinycomputer-0.21.0-archlinux-arm64.tar.gz",
+            "7f194be3e4e817dae4f315cd828f48ddde5717fa5b49d34fb9af3c8dbee25443",
         ),
         (
             "archlinux-x86_64",
-            "tinycomputer-0.20.0-archlinux-x86_64.tar.gz",
-            "e5e2a86709f20a63070d72681845fdcd6e693dc26ff89da98b5ffd3ea5ea96fd",
+            "tinycomputer-0.21.0-archlinux-x86_64.tar.gz",
+            "09ac53075d78ccaf5d4b5b1dc072ed1d23701553a44be406ba834cd7b7439e92",
         ),
         (
             "fedora-43-arm64",
-            "tinycomputer-0.20.0-fedora-43-arm64.tar.gz",
-            "8968c8373c512574b16a4ec878bae05b86c89b96b1baea0624da9c7ca52b63a7",
+            "tinycomputer-0.21.0-fedora-43-arm64.tar.gz",
+            "29d5c27e6fffd477fc0c9ab46351390db5d762b32ffbf9dfb489911df4da8347",
         ),
         (
             "fedora-43-x86_64",
-            "tinycomputer-0.20.0-fedora-43-x86_64.tar.gz",
-            "24d2817e5db7e3275f32e15fc5fa0f56a3b78d8b5a854965bec62f4fe86e89ea",
+            "tinycomputer-0.21.0-fedora-43-x86_64.tar.gz",
+            "c9bdd12b1e2a50e7b28565db8a88ccb1020c22a883725c53269e65444fd87ec7",
         ),
         (
             "fedora-44-arm64",
-            "tinycomputer-0.20.0-fedora-44-arm64.tar.gz",
-            "d715e69c6374236de154095c47ba4229b2161bec0737d61240ea448025b26839",
+            "tinycomputer-0.21.0-fedora-44-arm64.tar.gz",
+            "27789f3027acde86a9221b153007cd797d01aac644b54e0690d39e6ba80f9750",
         ),
         (
             "fedora-44-x86_64",
-            "tinycomputer-0.20.0-fedora-44-x86_64.tar.gz",
-            "14d7dbece8ab1bf0e4cf01375f097102762ed656a6dd4a1405e3ab92f654632a",
+            "tinycomputer-0.21.0-fedora-44-x86_64.tar.gz",
+            "ca16d359bfc523cbfd58b6097056117df629d4bd677479ff28bce60047679d30",
         ),
         (
             "macos-15-arm64",
-            "tinycomputer-0.20.0-macos-15-arm64.tar.gz",
-            "e45cd1094d0517e2a74f4014f2eb7a58c159bb9cc5edbdc8c00796b19055ffc3",
+            "tinycomputer-0.21.0-macos-15-arm64.tar.gz",
+            "94a82ac022201bf6ef1f6c6be1a9a8a60e13de8dcca8f003b4b19954bd02e4ec",
         ),
         (
             "macos-15-x86_64",
-            "tinycomputer-0.20.0-macos-15-x86_64.tar.gz",
-            "09adc15f8b258b392180e6f2ef92a47af6d42720072a4ba0a8bd4fb06cb6be90",
+            "tinycomputer-0.21.0-macos-15-x86_64.tar.gz",
+            "3f991634fe1d617365ce69bfbdb65e3da185a962f684c92abfe5eb2392de81a8",
         ),
         (
             "macos-26-arm64",
-            "tinycomputer-0.20.0-macos-26-arm64.tar.gz",
-            "793fd83f1dd984eeeb45d377f8ff6fe6457e104efdbab53b34f65b289d89cc66",
+            "tinycomputer-0.21.0-macos-26-arm64.tar.gz",
+            "4ffb621adf17242875265cfaad7266e2f42f3431e234c6f8a893a99d4b32da12",
         ),
         (
             "macos-26-x86_64",
-            "tinycomputer-0.20.0-macos-26-x86_64.tar.gz",
-            "cc147cd0e71e511ecff516067eab09fc2be6e7642bc1235cd7ebb397a1ce3c8d",
+            "tinycomputer-0.21.0-macos-26-x86_64.tar.gz",
+            "1453c9437a0be84af86a6031226879990446c653d87719d8ab15d08a82beffc7",
         ),
         (
             "ubuntu-22.04-arm64",
-            "tinycomputer-0.20.0-ubuntu-22.04-arm64.tar.gz",
-            "c45cd4f257286a7cebf6e00d83e833a2752c034724def9fd1970bfd1011789cf",
+            "tinycomputer-0.21.0-ubuntu-22.04-arm64.tar.gz",
+            "fff51dd8fd779f5c1dbfe253cf7a28ca380ed87cd2c279488238f4d32edcbbdb",
         ),
         (
             "ubuntu-22.04-x86_64",
-            "tinycomputer-0.20.0-ubuntu-22.04-x86_64.tar.gz",
-            "a30ec896e11823b6226e163d8f84d6dfb89e17c6b3dff749bf6114a4abbdac09",
+            "tinycomputer-0.21.0-ubuntu-22.04-x86_64.tar.gz",
+            "fb31c56d3902af82107de8e623a40c837350920647dbbf1896ef12a377e6d4b1",
         ),
         (
             "ubuntu-24.04-arm64",
-            "tinycomputer-0.20.0-ubuntu-24.04-arm64.tar.gz",
-            "336bde0b66ca2bc8772af6944c18ff2d210bb8f3a0cbf8eb568a0813609a888f",
+            "tinycomputer-0.21.0-ubuntu-24.04-arm64.tar.gz",
+            "0957e820535b54d6f9c1b06ddf92513f575e5d3875b8cfc45f5ea3134d572821",
         ),
         (
             "ubuntu-24.04-x86_64",
-            "tinycomputer-0.20.0-ubuntu-24.04-x86_64.tar.gz",
-            "8b8ca5fa4accc01573fdd29c1cad4f9f8e4fa0ecbd1210781dc3317c114ffff7",
+            "tinycomputer-0.21.0-ubuntu-24.04-x86_64.tar.gz",
+            "0cfdd6f224bf526ea01046ada0aed6932ce038ffa4c41f4993996be754f4c9e1",
         ),
         (
             "windows-11-arm64",
-            "tinycomputer-0.20.0-windows-11-arm64.zip",
-            "9a772c44db67d8db72512a3a93b14ffa15a325bebf5e6665ee0b075e4c7a949c",
+            "tinycomputer-0.21.0-windows-11-arm64.zip",
+            "ab47ab49e83ea091d2f244f5e3fff90865c20a15110074d1dbd3a2c41289c2dc",
         ),
         (
             "windows-2022-x86_64",
-            "tinycomputer-0.20.0-windows-2022-x86_64.zip",
-            "7b43999f068dce867c505807e870e1fe5a0bdcf5a39127ee1e0adc34da95ec1c",
+            "tinycomputer-0.21.0-windows-2022-x86_64.zip",
+            "4262e38496b78a8c95e65efcdc80065c0ee3fa0da38368d2c6269a46c24bdd5f",
         ),
         (
             "windows-2025-x86_64",
-            "tinycomputer-0.20.0-windows-2025-x86_64.zip",
-            "656146334a94158645367880c787dd4eba19854f5d08d1e33bb7736838b99d81",
+            "tinycomputer-0.21.0-windows-2025-x86_64.zip",
+            "9430b1ac77077343bed92406fada5fe011dd20a568fa5264b8ab6e750d44ab50",
         ),
     ];
     assert_eq!(desktop.assets.len(), published.len());

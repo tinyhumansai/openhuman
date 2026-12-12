@@ -192,56 +192,56 @@ fn the_flows_record_serves_the_schedule_object() {
     assert_eq!(component_for("tinyflows"), Some("tinyflows"));
 }
 
-/// The pins are copied from the published v0.9.5 `checksum.toml`.
+/// The pins are copied from the published v0.9.7 `checksum.toml`.
 #[test]
 fn the_flows_record_pins_every_host_of_one_release() {
     let record = find("tinyflows").unwrap();
-    assert_eq!(record.version, "0.9.5");
+    assert_eq!(record.version, "0.9.7");
     assert_eq!(record.assets.len(), 11);
     let expected = [
         (
-            "tinyflows-module-0.9.5-macos-26-arm64.tar.gz",
-            "c6e31c3c8654c28b8d0b6dfe91ca1971a00f19dae14bf9903242e769225ef9d1",
+            "tinyflows-module-0.9.7-macos-26-arm64.tar.gz",
+            "02ab806b492f5cbd5722071f0746d54d770409f873d796ed6a91ed6eec3e4bcb",
         ),
         (
-            "tinyflows-module-0.9.5-macos-26-x86_64.tar.gz",
-            "6531b27fddc55f8febee2113086b80ad12227aad4beeb48e0f47143da24271ed",
+            "tinyflows-module-0.9.7-macos-26-x86_64.tar.gz",
+            "c8025fcd01d3026441508abc7ad860edefe106c102f873144198402feaa9cae8",
         ),
         (
-            "tinyflows-module-0.9.5-macos-15-arm64.tar.gz",
-            "2b98c6b44ed84a430d071592805f05891b1475653df4dacd96ff3f524a29a99f",
+            "tinyflows-module-0.9.7-macos-15-arm64.tar.gz",
+            "ca407e347ee71985dc04ec5d5bc3aeb8ffa25e0d7c5f1074a80fed835325fc7b",
         ),
         (
-            "tinyflows-module-0.9.5-macos-15-x86_64.tar.gz",
-            "d5fcafcaa1885276921d26a0e65fa0d60991ea7964a7007641de21b555dfb343",
+            "tinyflows-module-0.9.7-macos-15-x86_64.tar.gz",
+            "b84729c44e62d572580caf27ca97e175d49bba09d3fd50b7223585b8c718d6d1",
         ),
         (
-            "tinyflows-module-0.9.5-ubuntu-24.04-x86_64.tar.gz",
-            "f7c5e7438c64ce76c0249f81a75669b25f430250abfeff1d6831a782a2539a8b",
+            "tinyflows-module-0.9.7-ubuntu-24.04-x86_64.tar.gz",
+            "fff88aa3307a1b13135b23401102b4a9e11d0efe6187278dde564054d5cd7cb2",
         ),
         (
-            "tinyflows-module-0.9.5-ubuntu-24.04-arm64.tar.gz",
-            "55779f03a89cd3c5d76bd5bb26e6d9837b2f5e3153c83f3aa11656222a4f4582",
+            "tinyflows-module-0.9.7-ubuntu-24.04-arm64.tar.gz",
+            "10c04c814f3e93b19b3e8b7bce9ec196c1171d976d4ac32f124ea761ffe034d3",
         ),
         (
-            "tinyflows-module-0.9.5-ubuntu-22.04-x86_64.tar.gz",
-            "e6f96edfbab60421e3dc6db5d51fb49fb0da36d049cc359a5db5091b3b9861b6",
+            "tinyflows-module-0.9.7-ubuntu-22.04-x86_64.tar.gz",
+            "4f66847777cf31fea963ac39b60892388c72ca4b5d4281c1b15d3f1fc40bdcf7",
         ),
         (
-            "tinyflows-module-0.9.5-ubuntu-22.04-arm64.tar.gz",
-            "f09c8f4104cd17d00c5eb5f577c8048ba7b76a985e894146df5cc6b552b3e97a",
+            "tinyflows-module-0.9.7-ubuntu-22.04-arm64.tar.gz",
+            "de7b74767d8cc60e3d5be0672448d8b22b3623c862be6a6020b692f9313da18c",
         ),
         (
-            "tinyflows-module-0.9.5-windows-2025-x86_64.zip",
-            "6221186d10e28a56ab8d5881e8d525f0db70cc4ccb0d5681f5893b11c7950920",
+            "tinyflows-module-0.9.7-windows-2025-x86_64.zip",
+            "854b81b3a711b72fc72a36b2a3b502f76ca4ac33c1806b433850b5860bacc390",
         ),
         (
-            "tinyflows-module-0.9.5-windows-2022-x86_64.zip",
-            "b8eec6404312c71286650132a41d33758af2efa49c611a131befd383b1c77aca",
+            "tinyflows-module-0.9.7-windows-2022-x86_64.zip",
+            "8edac5ae67b91c32798b57ff1164021cbcf67f70152dc82058c0871d1a0cadc3",
         ),
         (
-            "tinyflows-module-0.9.5-windows-11-arm64.zip",
-            "67d4b8c8ad87c4a7c416ddaff4c96c79bde0fc2e43624306b219e85c8c332587",
+            "tinyflows-module-0.9.7-windows-11-arm64.zip",
+            "79c19a4554888ddfb098e4e38a09c06a3930084af0bc7bfbcbfe9c8d3ae822b2",
         ),
     ];
     for (asset, (archive, sha256)) in record.assets.iter().zip(expected) {
