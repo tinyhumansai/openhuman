@@ -35,9 +35,13 @@ impl Tool for SecurityPolicyInfoTool {
     }
 
     fn description(&self) -> &str {
-        "Report the effective security/autonomy policy: access level, \
-         workspace-only flag, allowed commands, rate limits, and approval \
-         requirements. Use to explain what the agent is/aren't permitted to do."
+        "Report the configured security/autonomy settings and whether they are enforced. \
+         `enabled` is the autonomy switch, `security_enabled` says whether the security \
+         module is active, and `enforced` requires both. The access level, workspace-only \
+         flag, allowed commands, action budget and module-driven approvals apply only \
+         when `enforced` is true. When `security_enabled` is true, the protected-path \
+         floor applies even if autonomy is off. Privacy and channel or flow approvals \
+         may apply independently. Use these details to explain the agent's permissions."
     }
 
     fn parameters_schema(&self) -> serde_json::Value {
