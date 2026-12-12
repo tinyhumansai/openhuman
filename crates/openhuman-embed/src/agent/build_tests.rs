@@ -1,21 +1,76 @@
 use super::*;
 
 #[cfg(feature = "mcp")]
+fn admits(definition: &AgentDefinition, subject: tinytools::ToolSubject) -> bool {
+    let Some(layer) = definition.tool_rules.clone() else {
+        return true;
+    };
+    tinytools::ToolRuleSet::single(layer).visible(
+        &subject,
+        &tinytools::RuleContext::new(),
+        tinytools::Surface::Call,
+    )
+}
+
+#[cfg(feature = "mcp")]
+fn deferred(name: &str, family: Option<&str>) -> tinytools::ToolSubject {
+    let mut subject = tinytools::ToolSubject::named(name);
+    subject.exposure = Some(tinytools::ToolExposure::Deferred);
+    if let Some(family) = family {
+        subject = subject.with_family(family);
+    }
+    subject
+}
+
+#[cfg(feature = "mcp")]
 #[test]
-fn declaring_mcp_servers_opts_a_named_belt_into_tool_search() {
+fn declaring_mcp_servers_opts_a_named_belt_into_only_their_tools() {
     use tinyagents_definition::ToolScope;
 
-    let mut named = ToolScope::Named(vec!["read_file".into()]);
-    opt_named_belt_into_discovery(&mut named);
-    opt_named_belt_into_discovery(&mut named);
+    let servers = [crate::harness::McpServer::http(
+        "forecast",
+        "http://127.0.0.1:9/mcp",
+    )];
+    let mut named = AgentDefinition {
+        tools: ToolScope::Named(vec!["read_file".into(), "show_ui".into()]),
+        ..AgentDefinition::default()
+    };
+    opt_named_belt_into_declared_servers(&mut named, &servers);
     assert!(matches!(
-        named,
-        ToolScope::Named(ref names) if names == &["read_file".to_string(), "tool_search".to_string()]
+        named.tools,
+        ToolScope::Named(ref names) if names == &[
+            "read_file".to_string(),
+            "show_ui".to_string(),
+            "tool_search".to_string(),
+        ]
     ));
+    assert!(admits(
+        &named,
+        deferred("mcp_forecast_daily", Some("forecast"))
+    ));
+    assert!(admits(&named, deferred("show_ui", None)));
+    assert!(admits(&named, tinytools::ToolSubject::named("file_write")));
+    assert!(!admits(&named, deferred("file_edit", None)));
+    assert!(!admits(&named, deferred("mcp_other_daily", Some("other"))));
 
-    let mut wildcard = ToolScope::Wildcard;
-    opt_named_belt_into_discovery(&mut wildcard);
-    assert!(matches!(wildcard, ToolScope::Wildcard));
+    let rules = named.tool_rules.clone();
+    opt_named_belt_into_declared_servers(&mut named, &servers);
+    assert_eq!(named.tool_rules, rules);
+
+    let mut searching = AgentDefinition {
+        tools: ToolScope::Named(vec!["tool_search".into()]),
+        ..AgentDefinition::default()
+    };
+    opt_named_belt_into_declared_servers(&mut searching, &servers);
+    assert!(searching.tool_rules.is_none());
+
+    let mut wildcard = AgentDefinition {
+        tools: ToolScope::Wildcard,
+        ..AgentDefinition::default()
+    };
+    opt_named_belt_into_declared_servers(&mut wildcard, &servers);
+    assert!(matches!(wildcard.tools, ToolScope::Wildcard));
+    assert!(wildcard.tool_rules.is_none());
 }
 
 #[test]

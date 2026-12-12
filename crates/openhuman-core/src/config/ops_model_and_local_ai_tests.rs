@@ -677,6 +677,7 @@ async fn apply_local_ai_settings_omlx_keeps_provider_and_v1_suffix() {
 
 #[tokio::test]
 async fn apply_analytics_settings_updates_enabled() {
+    let _guard = crate::config::TEST_ENV_LOCK.lock().await;
     let tmp = tempdir().unwrap();
     let mut cfg = tmp_config(&tmp);
     let _ = apply_analytics_settings(

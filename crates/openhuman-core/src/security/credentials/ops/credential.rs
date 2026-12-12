@@ -327,7 +327,7 @@ pub async fn set_credential(
         // as absent once the rebind installs this user's. A failed rebind
         // stores nothing, so a retry takes this install path again rather
         // than the refresh fast-path that skips the bind.
-        rebind_after_credential_change(&effective_config, "credential installed")?;
+        rebind_after_credential_change(ctx, &effective_config, "credential installed").await?;
         logs.push("process globals rebound after credential install".to_string());
     }
 
@@ -648,10 +648,9 @@ async fn clear_session_credential(
         .load_config()
         .await
         .map_err(|error| format!("failed to resolve signed-out workspace: {error}"))?;
-    logs.extend(rebind_after_credential_change(
-        &signed_out_config,
-        "credential cleared",
-    )?);
+    logs.extend(
+        rebind_after_credential_change(ctx, &signed_out_config, "credential cleared").await?,
+    );
     logs.push(format!(
         "process globals rebound to signed-out workspace {}",
         signed_out_config.workspace_dir.display()

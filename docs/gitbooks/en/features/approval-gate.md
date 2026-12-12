@@ -17,10 +17,11 @@ This is deliberate. Agents are expected to run inside a container, a platform ja
 
 ## What still holds with the policy off
 
-Three protections do not depend on `[autonomy] enabled`:
+Four protections do not depend on `[autonomy] enabled`:
 
 - Credential stores and system roots stay unreachable. `~/.ssh`, `~/.gnupg`, `~/.aws` and system roots are always refused, as are `..` traversal and null bytes in a path.
 - Hard blocks inside the tools themselves, including the tool-policy middleware, always run.
+- A turn whose origin requires approval still asks. In a flow with **Require approval** on, and for every agent node a flow runs whether or not it is on, each acting call (shell, file writes, any tool above read-only or with an external effect) waits for your decision.
 - Sandboxing is separate. The platform jail and the Docker backend are chosen by `[runtime]` and the session's origin, not by the autonomy tier. See [Privacy and security](privacy-and-security.md).
 
 Everything below describes the policy with `[autonomy] enabled = true`.
@@ -86,6 +87,8 @@ You can also type "yes" or "no" in chat, and the reply goes to the parked reques
 ## Always allow
 
 Choosing **Always allow** records the approval decision and saves the tool name to `[autonomy].auto_approve`; OpenHuman reloads the host policy. Later calls can skip this prompt, but still pass the active policy checks and hard blocks. To be prompted again, remove the entry in **Settings > Agent access**. An agent's **Always allow** is not copied into the operator's list.
+
+For an MCP tool call, **Always allow** covers that one tool on that one server. For a wallet transfer, it covers only that exact transfer: the same sender, recipient, asset, amount, and network.
 
 ### Jev review
 

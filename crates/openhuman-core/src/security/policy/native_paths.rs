@@ -3,7 +3,7 @@
 //! Only async I/O validators migrate here. Synchronous lexical helpers remain
 //! host preflights; they cannot grant I/O permission in place of native validation.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tinysecurity_bus::{
     PathAccess, PathErrorCategory, PathPolicy, PathReservation, PathReservedPrefix,
@@ -63,17 +63,7 @@ impl SecurityPolicy {
                 children_only: false,
             })
             .collect();
-        let (config_dir, _) = crate::config::resolve_config_dir_for_workspace(&self.workspace_dir);
-        let mut account_dirs: Vec<PathBuf> = self
-            .workspace_dir
-            .parent()
-            .map(PathBuf::from)
-            .into_iter()
-            .collect();
-        if !account_dirs.contains(&config_dir) {
-            account_dirs.push(config_dir);
-        }
-        for account_dir in account_dirs {
+        for account_dir in self.account_config_dirs() {
             for file in [ACCOUNT_CONFIG_FILE, ACCOUNT_MCP_TOKEN_FILE] {
                 reserved_paths.push(PathReservation {
                     path: account_dir.join(file),
@@ -122,6 +112,10 @@ impl SecurityPolicy {
         if crate::security::switch::disabled().is_some() {
             return self.resolve_unchecked(path, parent).await;
         }
+        if self.requested_path_names_account_config(path) {
+            log::debug!("[security][path] account config file refused");
+            return Err(policy_denied(path));
+        }
         let scope = self.native_path_policy();
         #[cfg(feature = "security-module")]
         let result = crate::modules::security::validate_host_path(scope, path, parent).await;
@@ -130,7 +124,117 @@ impl SecurityPolicy {
             let _ = (scope, parent);
             Err("TinySecurity is not built into this host".to_owned())
         };
-        project_native_result(path, result)
+        let resolved = project_native_result(path, result)?;
+        if self.is_account_config(&resolved).await {
+            log::debug!("[security][path] account config file refused");
+            return Err(policy_denied(path));
+        }
+        Ok(resolved)
+    }
+
+    /// Every directory an account `config.toml` for this workspace can be
+    /// loaded from, whichever files exist right now: beside the workspace,
+    /// the legacy sibling `.openhuman`, the workspace itself, and the
+    /// directory the config loader resolves. Creating a file must never move
+    /// the loaded config out of this set.
+    fn account_config_dirs(&self) -> Vec<PathBuf> {
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        if let Some(parent) = self.workspace_dir.parent() {
+            dirs.push(parent.to_path_buf());
+            dirs.push(parent.join(".openhuman"));
+        }
+        dirs.push(self.workspace_dir.clone());
+        let (config_dir, _) = crate::config::resolve_config_dir_for_workspace(&self.workspace_dir);
+        dirs.push(config_dir);
+        let mut unique: Vec<PathBuf> = Vec::with_capacity(dirs.len());
+        for dir in dirs {
+            if !unique.contains(&dir) {
+                unique.push(dir);
+            }
+        }
+        unique
+    }
+
+    /// `path` as the module reads it, before symlinks: `~/` expanded, a
+    /// relative path joined onto `action_dir`, `.` and `..` folded lexically.
+    fn absolute_request(&self, path: &str) -> PathBuf {
+        let expanded = PathBuf::from(self.expand_tilde(path));
+        let absolute = if expanded.is_absolute() {
+            expanded
+        } else {
+            self.action_dir.join(expanded)
+        };
+        let mut normalised = PathBuf::new();
+        for component in absolute.components() {
+            match component {
+                std::path::Component::ParentDir => {
+                    normalised.pop();
+                }
+                std::path::Component::CurDir => {}
+                other => normalised.push(other),
+            }
+        }
+        normalised
+    }
+
+    /// Whether `path`, as requested and lexically normalised, is an account
+    /// config file, so a symlinked `config.toml` is refused before resolution.
+    pub(super) fn requested_path_names_account_config(&self, path: &str) -> bool {
+        let requested = self.absolute_request(path);
+        self.account_config_dirs()
+            .iter()
+            .any(|dir| requested == dir.join(ACCOUNT_CONFIG_FILE))
+    }
+
+    /// Whether the absolute `resolved` is an account config file: by name, by
+    /// name under its directory's canonical form, or as the canonical target
+    /// of the config file itself (which may be a symlink).
+    pub(super) async fn is_account_config(&self, resolved: &Path) -> bool {
+        let target = tokio::fs::canonicalize(resolved).await.ok();
+        for dir in self.account_config_dirs() {
+            let config = dir.join(ACCOUNT_CONFIG_FILE);
+            if resolved == config {
+                return true;
+            }
+            if tokio::fs::canonicalize(&dir)
+                .await
+                .is_ok_and(|dir| resolved == dir.join(ACCOUNT_CONFIG_FILE))
+            {
+                return true;
+            }
+            if let Ok(canonical) = tokio::fs::canonicalize(&config).await {
+                if resolved == canonical || target.as_ref() == Some(&canonical) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether `path` names an account config file, as requested or once
+    /// resolved against `action_dir`: the check [`Self::validate_native_path`]
+    /// applies, for the path-check routes.
+    pub(super) async fn names_account_config(&self, path: &Path) -> bool {
+        let raw = path.to_string_lossy();
+        self.requested_path_names_account_config(&raw)
+            || self.is_account_config(&self.absolute_request(&raw)).await
+    }
+
+    /// [`Self::names_account_config`] for a synchronous caller.
+    pub(super) fn names_account_config_blocking(&self, path: &Path) -> bool {
+        let raw = path.to_string_lossy();
+        if self.requested_path_names_account_config(&raw) {
+            return true;
+        }
+        let requested = self.absolute_request(&raw);
+        let target = std::fs::canonicalize(&requested).ok();
+        self.account_config_dirs().iter().any(|dir| {
+            let config = dir.join(ACCOUNT_CONFIG_FILE);
+            std::fs::canonicalize(dir).is_ok_and(|dir| requested == dir.join(ACCOUNT_CONFIG_FILE))
+                || std::fs::canonicalize(&config).is_ok_and(|canonical| {
+                    requested == canonical || target.as_ref() == Some(&canonical)
+                })
+        })
     }
 }
 
@@ -189,6 +293,13 @@ fn is_strict_descendant(path: &std::path::Path, root: &std::path::Path) -> bool 
     inside(root) || std::fs::canonicalize(root).is_ok_and(|canonical| inside(&canonical))
 }
 
+fn policy_denied(path: &str) -> String {
+    format!(
+        "{POLICY_BLOCKED_MARKER} Path not allowed by security policy: {path}. Do not retry this \
+         path; use an allowed location (the workspace or a granted folder)."
+    )
+}
+
 /// Project stable native categories into the existing host tool error contract.
 fn project_native_result(
     path: &str,
@@ -200,10 +311,9 @@ fn project_native_result(
             "{POLICY_BLOCKED_MARKER} TinySecurity returned an invalid resolved path"
         )),
         Ok(PathValidationResult::Denied { category }) => match category {
-            PathErrorCategory::Protected | PathErrorCategory::PolicyDenied => Err(format!(
-                "{POLICY_BLOCKED_MARKER} Path not allowed by security policy: {path}. Do not \
-                 retry this path; use an allowed location (the workspace or a granted folder)."
-            )),
+            PathErrorCategory::Protected | PathErrorCategory::PolicyDenied => {
+                Err(policy_denied(path))
+            }
             PathErrorCategory::Resolution => Err(format!("Failed to resolve path '{path}'")),
             PathErrorCategory::InvalidPath => Err(format!("Invalid path: {path}")),
         },

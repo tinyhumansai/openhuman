@@ -1,4 +1,3 @@
-use super::approval::approval_tool_name;
 use super::repeated_failure::is_body_level_failure;
 use super::tool_output::{
     is_compaction_exempt, is_truncation_exempt, COMPACTION_EXEMPT_TOOLS, SAMPLING_TOOLS,
@@ -131,6 +130,7 @@ struct FakeTool {
     name: &'static str,
     cap: Option<usize>,
     external: bool,
+    permission: tinytools::PermissionLevel,
 }
 
 #[async_trait]
@@ -152,6 +152,9 @@ impl Tool for FakeTool {
     }
     fn external_effect_with_args(&self, _args: &serde_json::Value) -> bool {
         self.external
+    }
+    fn permission_level(&self) -> tinytools::PermissionLevel {
+        self.permission
     }
 }
 

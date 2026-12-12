@@ -205,8 +205,10 @@ force a rebuild means adding a field there and filling it in
 model to the per-turn config clone. Managed `openrouter/...` defaults restore
 the managed route after restart without saving changes or touching sibling
 role routes; hints and unqualified legacy model ids keep their configured
-provider route. `provider_role_for_model_override` picks the provider role
-that feeds the fingerprint's binding.
+provider route. A profile bound to an operator direct chat provider keeps that
+route and model whatever the per-turn value; scheduled jobs follow the same
+rule. `provider_role_for_model_override` picks the provider role that feeds the
+fingerprint's binding.
 
 ### Cancellation and the guards
 

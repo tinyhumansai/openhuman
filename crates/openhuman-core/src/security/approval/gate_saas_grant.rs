@@ -292,6 +292,7 @@ impl ApprovalGate {
             origin: CallOrigin::Operator,
             ttl: self.effective_ttl(),
             prompt: Arc::clone(&surface) as Arc<dyn PromptSurface>,
+            profile: self.config(),
         };
         let checked = self.engine.check(input).await;
         // Each arm below settles the request, or hands it to `decide`, which

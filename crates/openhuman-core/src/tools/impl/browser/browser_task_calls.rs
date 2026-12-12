@@ -8,19 +8,25 @@ use serde_json::Value;
 use tinycomputer_bus::agent::{ContinueTaskRequest, TaskId};
 
 impl BrowserTool {
-    /// The conversation's pooled-session key, or this tool's own key for a
-    /// run without a thread, so threadless runs never share an owner.
-    pub(super) fn owner_key(&self) -> String {
-        self.thread_key
-            .lock()
-            .ok()
-            .and_then(|key| key.clone())
+    /// The conversation's pooled-session key; for a run without a thread, the
+    /// automation that started it within this agent scope; otherwise this
+    /// tool's own key, so other threadless runs never share an owner.
+    pub(super) fn owner_key(&self, origin: Option<&AgentTurnOrigin>) -> String {
+        let thread = self.thread_key.lock().ok().and_then(|key| key.clone());
+        thread
+            .or_else(|| match origin {
+                Some(AgentTurnOrigin::TrustedAutomation { job_id, .. }) => {
+                    let scope = crate::core::runtime::agent_scope_dir(self.client.config());
+                    Some(format!("automation:{}:{job_id}", scope.display()))
+                }
+                _ => None,
+            })
             .unwrap_or_else(|| self.instance_key.clone())
     }
 
-    fn owned_task(&self, args: &Value) -> anyhow::Result<TaskId> {
+    fn owned_task(&self, args: &Value, origin: Option<&AgentTurnOrigin>) -> anyhow::Result<TaskId> {
         let id = TaskId::new(required(args, "task_id")?);
-        if !task_owner::owns(&id, &self.owner_key()) {
+        if !task_owner::owns(&id, &self.owner_key(origin)) {
             tracing::debug!(
                 "[tool.browser] task call refused: task not started in this conversation"
             );
@@ -35,6 +41,7 @@ impl BrowserTool {
         origin: Option<&AgentTurnOrigin>,
     ) -> anyhow::Result<Value> {
         approve_task_run(args, &self.client.config().browser, origin)?;
+        let owner = self.owner_key(origin);
         let mut goal = required(args, "goal")?.to_owned();
         let site = args["url"]
             .as_str()
@@ -78,7 +85,7 @@ impl BrowserTool {
         let view = crate::modules::browser_task::start(self.client.config(), &task)
             .await
             .map_err(anyhow::Error::msg)?;
-        task_owner::claim(&view.id, &self.owner_key());
+        task_owner::claim(&view.id, &owner);
         self.report(view).await
     }
 
@@ -90,7 +97,7 @@ impl BrowserTool {
         origin: Option<&AgentTurnOrigin>,
     ) -> anyhow::Result<Value> {
         approve_task_run(args, &self.client.config().browser, origin)?;
-        let id = self.owned_task(args)?;
+        let id = self.owned_task(args, origin)?;
         let inputs = task_inputs(args)?;
         let answer = args["answer"].as_str().map(str::to_owned);
         let view = if inputs.is_empty() && answer.is_none() {
@@ -111,8 +118,12 @@ impl BrowserTool {
         self.report(view).await
     }
 
-    pub(super) async fn task_cancel(&self, args: &Value) -> anyhow::Result<Value> {
-        let id = self.owned_task(args)?;
+    pub(super) async fn task_cancel(
+        &self,
+        args: &Value,
+        origin: Option<&AgentTurnOrigin>,
+    ) -> anyhow::Result<Value> {
+        let id = self.owned_task(args, origin)?;
         *self.pending.lock().await = None;
         let view = crate::modules::browser_task::cancel(self.client.config(), id)
             .await

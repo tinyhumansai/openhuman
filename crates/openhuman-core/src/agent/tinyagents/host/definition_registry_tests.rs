@@ -16,6 +16,9 @@ impl NamedToolScope for tinyagents_definition::ToolScope {
 }
 use crate::agent_registry::types::{AgentRegistryEntry, AgentRegistrySource, AgentSubagentPolicy};
 
+#[path = "definition_registry_saved_override_tests.rs"]
+mod saved_override_tests;
+
 fn builtins() -> OpenHumanDefinitionRegistry {
     OpenHumanDefinitionRegistry::builtins_only()
 }

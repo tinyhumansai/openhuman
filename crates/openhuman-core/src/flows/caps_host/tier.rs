@@ -251,9 +251,32 @@ pub(crate) async fn gate_call_for_tier(
     action_summary: &str,
     args_redacted: Value,
 ) -> (crate::security::approval::GateOutcome, Option<String>) {
+    gate_call_for_tier_on(
+        crate::security::approval::ApprovalGate::try_global().as_deref(),
+        ctx,
+        approval,
+        tier_decision,
+        tool_name,
+        action_summary,
+        args_redacted,
+    )
+    .await
+}
+
+/// [`gate_call_for_tier`] against an explicit gate; `None` means no gate is
+/// installed and the call is allowed.
+pub(crate) async fn gate_call_for_tier_on(
+    gate: Option<&crate::security::approval::ApprovalGate>,
+    ctx: &crate::core::runtime::DispatchCtx,
+    approval: &crate::security::approval::ApprovalTurnContext,
+    tier_decision: GateDecision,
+    tool_name: &str,
+    action_summary: &str,
+    args_redacted: Value,
+) -> (crate::security::approval::GateOutcome, Option<String>) {
     use crate::core::runtime::turn_origin;
 
-    let Some(gate) = crate::security::approval::ApprovalGate::try_global() else {
+    let Some(gate) = gate else {
         return (crate::security::approval::GateOutcome::Allow, None);
     };
 

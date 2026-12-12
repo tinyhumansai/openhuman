@@ -63,10 +63,9 @@ async fn reusable_driver_session_for_spawn(
             }
             Ok(None) => {}
             Err(error) => log::warn!(
-                "[subagent_reuse] fresh lookup failed parent_thread_id={} agent_id={} task_key={} error={}",
+                "[subagent_reuse] fresh lookup failed parent_thread_id={} agent_id={} error={}",
                 selector.parent_thread_id.as_deref().unwrap_or("none"),
                 selector.agent_id,
-                selector.task_key,
                 error
             ),
         }
@@ -76,10 +75,9 @@ async fn reusable_driver_session_for_spawn(
             Ok(session) => Ok(session),
             Err(error) => {
                 log::warn!(
-                    "[subagent_reuse] lookup failed parent_thread_id={} agent_id={} task_key={} error={}",
+                    "[subagent_reuse] lookup failed parent_thread_id={} agent_id={} error={}",
                     selector.parent_thread_id.as_deref().unwrap_or("none"),
                     selector.agent_id,
-                    selector.task_key,
                     error
                 );
                 Ok(None)

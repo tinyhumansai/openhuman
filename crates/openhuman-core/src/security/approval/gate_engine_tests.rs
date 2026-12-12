@@ -669,6 +669,22 @@ async fn a_scheduled_job_stays_refused_in_saas_whatever_the_tool_groups_allow() 
 }
 
 #[tokio::test]
+async fn a_placeholder_identity_is_never_trusted_for_a_flow() {
+    let (gate, _dir) = test_gate();
+    for identity in [
+        "composio_execute:<invalid-action>",
+        "mcp_registry_tool_call:<invalid-target>",
+        "wallet_execute_prepared:<unavailable>",
+    ] {
+        assert!(
+            gate.insert_flow_trust("flow-1", identity).is_err(),
+            "{identity}"
+        );
+    }
+    assert!(gate.list_flow_trust("flow-1").unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn flow_trust_granted_through_the_gate_is_the_engines_and_revocable() {
     let (gate, _dir) = test_gate();
     gate.insert_flow_trust("flow-1", "shell").unwrap();

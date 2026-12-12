@@ -1940,9 +1940,10 @@ const chatRuntimeSlice = createSlice({
       if (!target) return;
       const entries = target.entries;
       let matchIdx = -1;
-      if (toolCallId) matchIdx = entries.findIndex(e => e.id === toolCallId);
-      if (matchIdx < 0 && toolName) {
-        matchIdx = entries.findIndex(
+      if (toolCallId) {
+        matchIdx = entries.findIndex(e => e.id === toolCallId);
+      } else if (toolName) {
+        matchIdx = entries.findLastIndex(
           e => e.status === 'running' && e.name === toolName && e.round === round
         );
       }

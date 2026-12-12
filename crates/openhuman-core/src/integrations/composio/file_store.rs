@@ -23,7 +23,7 @@ pub(crate) const USER_SCOPES_FILE: &str = "composio_user_scopes.json";
 /// document store, once: the value is stored only if none exists yet, then a
 /// marker document records that the import finished. The legacy file is only
 /// ever read, never renamed or rewritten, so the old data stays byte-identical.
-/// A missing file is the common case and a no-op.
+/// A missing file is the common case: the import is recorded as finished.
 async fn import_legacy(
     ctx: &crate::core::runtime::DispatchCtx,
     config: &Config,
@@ -31,8 +31,10 @@ async fn import_legacy(
     name: &'static str,
 ) -> Result<(), String> {
     let marker_docs = docs.clone();
+    let workspace = config.workspace_dir.clone();
+    let marker_workspace = workspace.clone();
     let done = ctx
-        .spawn_blocking(move || marker_docs.legacy_imported(name))
+        .spawn_blocking(move || marker_docs.legacy_imported(&marker_workspace, name))
         .await
         .map_err(|error| format!("[composio:store] checking legacy {name} failed: {error}"))?
         .map_err(|error| format!("[composio:store] checking legacy {name} failed: {error:#}"))?;
@@ -42,7 +44,19 @@ async fn import_legacy(
     let path = config.workspace_dir.join("integrations").join(name);
     let bytes = match tokio::fs::read(&path).await {
         Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            let docs = docs.clone();
+            log::debug!("[composio:store] no legacy {name}; import recorded as finished");
+            return ctx
+                .spawn_blocking(move || docs.finish_legacy(&workspace, name))
+                .await
+                .map_err(|error| {
+                    format!("[composio:store] finishing legacy {name} failed: {error}")
+                })?
+                .map_err(|error| {
+                    format!("[composio:store] finishing legacy {name} failed: {error:#}")
+                });
+        }
         Err(error) => {
             return Err(format!(
                 "[composio:store] reading legacy {name} failed: {error}"
@@ -53,7 +67,7 @@ async fn import_legacy(
         .map_err(|error| format!("[composio:store] parsing legacy {name} failed: {error}"))?;
     let docs = docs.clone();
     let wrote = ctx
-        .spawn_blocking(move || docs.import_if_absent(name, value))
+        .spawn_blocking(move || docs.import_if_absent(&workspace, name, value))
         .await
         .map_err(|error| format!("[composio:store] importing legacy {name} failed: {error}"))?
         .map_err(|error| format!("[composio:store] importing legacy {name} failed: {error:#}"))?;

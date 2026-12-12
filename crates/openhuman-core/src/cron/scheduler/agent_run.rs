@@ -39,13 +39,7 @@ pub(super) async fn run_agent_job_for_run(
     let name = job.name.clone().unwrap_or_else(|| "cron-job".to_string());
     let prefixed_prompt = build_run_prompt(ctx, config, job, &name).await;
 
-    // Apply per-job model override onto a cloned Config, so the Agent
-    // sees it through the normal `default_model` path without mutating
-    // the caller's config.
-    let mut effective = config.clone();
-    if let Some(model) = job.model.clone() {
-        effective.default_model = Some(model);
-    }
+    let mut effective = job_config(config, job.model.as_deref());
 
     // When an agent_id is set, resolve the built-in definition and apply
     // its model hint, iteration cap, and prompt body so the cron job
@@ -208,11 +202,6 @@ pub(super) async fn run_agent_job_for_run(
                     let mut host_env = agent.host_env().clone();
                     host_env.turn_deadline = Some(deadline);
                     agent.set_host_env(host_env);
-                    // A cron agent has no thread, so its first turn would fall
-                    // back to `ResumeMode::LatestForAgent` and resume the newest
-                    // unthreaded transcript for the agent name — some unrelated
-                    // conversation, with its frozen system prompt and stale tool
-                    // names. Every run starts from a fresh prompt instead.
                     start_cron_turn_clean(&mut agent);
                     // Morning briefing only: Composio task-fetch tools
                     // (Linear/ClickUp/Notion/Asana) surface only recently
@@ -376,11 +365,7 @@ async fn run_cron_turn(
 /// no text. Never delivered to chat — used only for the run-history record.
 pub(super) const EMPTY_AGENT_OUTPUT: &str = "agent job executed";
 
-/// Keep a scheduled turn from auto-resuming another session's transcript.
-///
-/// Mirrors `flows::ops::builder::start_builder_turn_clean`: an unthreaded
-/// session's first turn otherwise resumes the newest transcript on disk for
-/// the agent name, whatever conversation that was.
+/// Starts a scheduled turn with transcript autoload suppressed.
 pub(super) fn start_cron_turn_clean(agent: &mut OpenHumanSessionHost) {
     tracing::debug!("[cron] suppressing transcript autoload for scheduled turn");
     agent.set_next_turn_overrides(cron_turn_overrides());
@@ -465,6 +450,15 @@ async fn host_agent_for_job(job: &CronJob) -> Option<crate::agent::host_agents::
         return host_agents::resolve_leased(id);
     }
     host_agents::resolve_or_open(id).await
+}
+
+/// `config` with the job's model applied, on a clone.
+fn job_config(config: &Config, job_model: Option<&str>) -> Config {
+    let mut effective = config.clone();
+    if let Some(model) = job_model.filter(|_| !config.has_operator_chat_provider()) {
+        effective.default_model = Some(model.to_string());
+    }
+    effective
 }
 
 #[cfg(test)]

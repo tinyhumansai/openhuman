@@ -209,3 +209,33 @@ async fn resolve_or_open_keeps_the_lease_of_a_live_agent_for_the_whole_run() {
     drop(leased_by_free_fn);
     assert!(released.load(std::sync::atomic::Ordering::SeqCst));
 }
+
+#[test]
+fn a_config_owned_agent_keeps_the_saved_tool_denylist() {
+    let workspace = tempfile::tempdir().unwrap();
+    let shipped = definition("orchestrator");
+    assert!(!shipped
+        .disallowed_tools
+        .iter()
+        .any(|name| name == "file_write"));
+    let mut config = Config::default();
+    config.workspace_dir = workspace.path().to_path_buf();
+    let mut entry = crate::agent_registry::default_agents()
+        .into_iter()
+        .find(|entry| entry.id == "orchestrator")
+        .expect("shipped orchestrator entry");
+    entry.tool_denylist.push("file_write".to_string());
+    config.agent_registry.entries.push(entry);
+    let dispatch = DispatchCtx::new(CoreContext::for_test(
+        DomainSet::full(),
+        Some(workspace.path().to_path_buf()),
+    ));
+
+    let agent = HostAgent::from_config(&dispatch, config, "orchestrator").expect("orchestrator");
+
+    assert!(agent
+        .definition
+        .disallowed_tools
+        .iter()
+        .any(|name| name == "file_write"));
+}

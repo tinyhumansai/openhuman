@@ -62,7 +62,9 @@ use crate::agent_registry::host_definition::NO_TOOLS_SENTINEL;
 use crate::agent_registry::host_definition::{
     AgentDefinition as HostAgentDefinition, AgentDefinitionRegistry,
 };
-use crate::agent_registry::{definition_from_registry_entry, find_custom_in_config};
+use crate::agent_registry::{
+    apply_saved_override, definition_from_registry_entry, find_custom_in_config,
+};
 use crate::config::Config;
 use tinyagents_definition::{AgentTier, ToolScope};
 
@@ -238,10 +240,17 @@ impl OpenHumanDefinitionRegistry {
             return Some(def.clone());
         }
         if let Some(def) = self.registry.get().get(id) {
-            return Some(def.clone());
+            return Some(self.with_saved_override(def.clone()));
         }
         let entry = find_custom_in_config(self.config.as_deref()?, id)?;
         Some(definition_from_registry_entry(&entry))
+    }
+
+    fn with_saved_override(&self, mut def: HostAgentDefinition) -> HostAgentDefinition {
+        if let Some(config) = self.config.as_deref() {
+            apply_saved_override(config, &mut def);
+        }
+        def
     }
 
     /// Every host definition in the catalogue, in a stable order: harness
@@ -253,7 +262,7 @@ impl OpenHumanDefinitionRegistry {
             .get()
             .list()
             .into_iter()
-            .cloned()
+            .map(|def| self.with_saved_override(def.clone()))
             .collect::<Vec<_>>();
 
         if let Some(config) = self.config.as_deref() {

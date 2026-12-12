@@ -27,6 +27,7 @@ fn input() -> CheckInput {
         origin: CallOrigin::Operator,
         ttl: Some(Duration::from_secs(600)),
         prompt: Arc::new(Nobody),
+        profile: Arc::new(crate::config::Config::default()),
     }
 }
 

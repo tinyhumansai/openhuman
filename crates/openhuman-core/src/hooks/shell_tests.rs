@@ -85,10 +85,26 @@ fn an_installed_selection_builds_the_hook_process() {
     let _serial = SELECTION
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    install(posix());
+    install(Path::new("/profile-a"), posix());
     let process = command("echo hi");
     assert_eq!(process.as_std().get_program(), "/bin/bash");
     *slot().write().unwrap() = None;
+}
+
+/// A profile whose shell selection fails never runs its hooks under the shell
+/// another profile selected; a failed reload of the same profile keeps its own.
+#[test]
+fn a_failed_selection_drops_only_another_profiles_shell() {
+    let _serial = SELECTION
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    install(Path::new("/profile-a"), posix());
+
+    forget_other_profile(Path::new("/profile-a"));
+    assert_eq!(command("echo hi").as_std().get_program(), "/bin/bash");
+
+    forget_other_profile(Path::new("/profile-b"));
+    assert_eq!(command("echo hi").as_std().get_program(), UNAVAILABLE);
 }
 
 #[test]

@@ -15,6 +15,35 @@ pub(crate) async fn run_agent_job(
     .await
 }
 
+#[test]
+fn a_direct_profile_job_keeps_the_operator_model() {
+    let mut saas = crate::core::runtime::SaasConfig::new(std::env::temp_dir());
+    saas.chat_provider = Some(
+        crate::profiles::direct_profile_provider::DirectProfileProvider::openai_compatible(
+            "http://127.0.0.1:1/v1",
+            "operator-key",
+            "operator-model",
+        )
+        .expect("direct provider"),
+    );
+    let mut profile = Config::default();
+    crate::profiles::provider_settings::ProfileProviderSettings::from_saas(&saas)
+        .expect("profile providers")
+        .bind(&mut profile);
+
+    let job_model = Some("ephemeral-route:other-model");
+    assert_eq!(
+        job_config(&profile, job_model).default_model.as_deref(),
+        Some("operator-model")
+    );
+    assert_eq!(
+        job_config(&Config::default(), job_model)
+            .default_model
+            .as_deref(),
+        job_model
+    );
+}
+
 mod corrective_turn {
     use super::*;
     use crate::agent::host_agents::{self, HostAgent, HostAgentResolver};

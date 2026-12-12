@@ -82,6 +82,13 @@ impl Config {
         output_language_directive(self.output_language.as_deref())
     }
 
+    /// Whether a hosted profile runs on an operator direct chat provider.
+    pub(crate) fn has_operator_chat_provider(&self) -> bool {
+        self.profile_providers
+            .as_ref()
+            .is_some_and(|providers| providers.has_direct_chat())
+    }
+
     /// Resolve an exact model pin for an agent, if configured.
     ///
     /// Precedence is intentionally narrow and deterministic:

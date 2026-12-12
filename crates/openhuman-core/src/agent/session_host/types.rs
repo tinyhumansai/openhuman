@@ -115,16 +115,7 @@ impl OpenHumanSessionHost {
             );
             ResumeMode::Never
         } else if self.session.is_some() {
-            // Exact, identity-keyed resume. Unlike `LatestForAgent` it cannot
-            // splice a different thread's transcript into this turn, and the
-            // file it reads is the file the turn appends to.
             ResumeMode::Session
-        } else if self
-            .runtime_session
-            .as_ref()
-            .is_some_and(|session| session.history().is_empty())
-        {
-            ResumeMode::LatestForAgent
         } else {
             ResumeMode::Never
         }
@@ -284,6 +275,9 @@ pub struct OpenHumanSessionHost {
     /// checkpoint/final text, with no other signal for which case occurred.
     pub(super) post_turn_hooks: Vec<Arc<dyn LearningSink>>,
     pub(super) event_session_id: String,
+    /// `event_session_id` was generated because no event context was given;
+    /// binding a thread then gives the session that thread's id instead.
+    pub(super) event_session_generated: bool,
     pub(super) event_channel: String,
     /// Recency window handed to every turn's run context so integration
     /// task-fetch tools only see recently touched tasks (cron morning

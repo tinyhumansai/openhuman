@@ -70,8 +70,11 @@ impl OpenHumanSessionHost {
         approval: crate::security::approval::ApprovalTurnContext,
     ) -> Result<String> {
         let origin = origin.or_else(|| {
-            crate::core::runtime::DispatchCtx::from_weak(self.host_env.core.as_ref())
-                .turn_origin_or_scoped()
+            stricter_turn_origin(
+                crate::core::runtime::DispatchCtx::from_weak(self.host_env.core.as_ref())
+                    .turn_origin(),
+                crate::core::runtime::DispatchCtx::ambient_turn().turn_origin(),
+            )
         });
         let dispatch = crate::core::runtime::DispatchCtx::from_weak(self.host_env.core.as_ref());
         let owner_config = screening_config_in(&dispatch).await;
@@ -221,3 +224,21 @@ impl OpenHumanSessionHost {
         }
     }
 }
+
+fn stricter_turn_origin(
+    bound: Option<crate::core::runtime::turn_origin::AgentTurnOrigin>,
+    ambient: Option<crate::core::runtime::turn_origin::AgentTurnOrigin>,
+) -> Option<crate::core::runtime::turn_origin::AgentTurnOrigin> {
+    match (bound, ambient) {
+        (Some(bound), Some(ambient))
+            if ambient.requires_approval() && !bound.requires_approval() =>
+        {
+            Some(ambient)
+        }
+        (bound, ambient) => bound.or(ambient),
+    }
+}
+
+#[cfg(test)]
+#[path = "run_loop_tests.rs"]
+mod tests;

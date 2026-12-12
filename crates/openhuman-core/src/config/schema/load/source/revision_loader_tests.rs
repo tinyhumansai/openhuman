@@ -165,10 +165,12 @@ async fn channel_allowlist_store_loads_a_versioned_document_before_saving() {
         .unwrap();
     document_config.save().await.unwrap();
 
-    crate::channels::host::ConfigAllowlistStore
-        .persist_allowed_identity("telegram", "@operator")
-        .await
-        .unwrap();
+    crate::channels::host::ConfigAllowlistStore {
+        config: Arc::new(document_config),
+    }
+    .persist_allowed_identity("telegram", "@operator")
+    .await
+    .unwrap();
     let saved = Config::load_from_config_path(&config_path, &workspace_dir)
         .await
         .unwrap();

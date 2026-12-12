@@ -208,7 +208,7 @@ pub async fn set_credential(
     if !refresh {
         crate::integrations::composio::invalidate_connected_integrations_cache();
         if let Err(error) =
-            rebind_after_credential_change(&effective_config, "credential installed")
+            rebind_after_credential_change(ctx, &effective_config, "credential installed").await
         {
             // A retry of the same credential takes the refresh fast-path, so
             // leaving its profile behind would let it skip this required bind.

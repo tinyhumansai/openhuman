@@ -45,6 +45,11 @@ pub fn engine() -> &'static Arc<HookEngine> {
     &ENGINE
 }
 
+#[cfg(test)]
+pub(crate) async fn production_snapshot() -> Arc<HookConfig> {
+    ENGINE.snapshot().await
+}
+
 /// Drop the command hooks this host will not run, with a warning naming each:
 ///
 /// - Every project-layer command hook. `<action_dir>/.openhuman/hooks.json`

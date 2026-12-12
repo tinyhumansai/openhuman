@@ -709,3 +709,6 @@ fn an_outbox_written_before_the_binding_field_is_still_read() {
     assert_eq!(entries[0].status.as_deref(), Some("TIMEOUT"));
     assert_eq!(entries[0].epoch.as_ref().unwrap().generation, 3);
 }
+
+#[path = "tool_writes_local_only_tests.rs"]
+mod tool_writes_local_only_tests;

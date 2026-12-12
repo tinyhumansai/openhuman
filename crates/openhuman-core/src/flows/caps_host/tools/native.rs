@@ -31,7 +31,11 @@ impl ToolBackend for NativeToolBackend {
         args: Value,
         _conn: Option<&str>,
     ) -> Result<Value> {
-        flow_backend::invoke(ctx.config, slug, args, &NativeFlowPolicyHooks { ctx })
+        let hooks = NativeFlowPolicyHooks {
+            ctx,
+            gate: crate::security::approval::ApprovalGate::try_global(),
+        };
+        flow_backend::invoke(ctx.config, slug, args, &hooks)
             .await
             .map_err(EngineError::Capability)
     }
@@ -39,6 +43,7 @@ impl ToolBackend for NativeToolBackend {
 
 struct NativeFlowPolicyHooks<'a, 'ctx> {
     ctx: &'a ToolCallCtx<'ctx>,
+    gate: Option<std::sync::Arc<crate::security::approval::ApprovalGate>>,
 }
 
 #[async_trait]
@@ -63,13 +68,14 @@ impl flow_backend::FlowPolicyHooks for NativeFlowPolicyHooks<'_, '_> {
         let tier_decision = super::super::enforce_node_tier_gate(policy, class, "tool_call")
             .await
             .map_err(|EngineError::Capability(body)| body)?;
-        let summary = crate::security::approval::summarize_action(tool_name, args);
-        let (outcome, audit_id) = super::super::gate_call_for_tier(
+        let target = crate::security::approval::approval_target(tool_name, args);
+        let (outcome, audit_id) = super::super::gate_call_for_tier_on(
+            self.gate.as_deref(),
             self.ctx.dispatch,
             self.ctx.approval,
             tier_decision,
-            tool_name,
-            &summary,
+            &target.identity,
+            &target.summary,
             args.clone(),
         )
         .await;
@@ -97,3 +103,7 @@ impl flow_backend::FlowPolicyHooks for NativeFlowPolicyHooks<'_, '_> {
         super::super::close_audit(audit_id, &audit_result);
     }
 }
+
+#[cfg(test)]
+#[path = "native_tests.rs"]
+mod tests;

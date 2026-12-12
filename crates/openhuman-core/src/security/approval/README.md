@@ -14,7 +14,10 @@ outcome back to TinySecurity for the audit record.
 
 **Always allow** is a user choice. The `approval_decide` handler saves a
 human-approved tool name to `[autonomy].auto_approve` and reloads the live host
-policy. Agent-specific access is not copied to the operator's list. An optional
+policy. Removing a tool from that list revokes its whole-tool grant in
+TinySecurity before the list is saved, so its next call prompts again; if the
+grant cannot be revoked the list is left unchanged. Adding a tool records the
+grant. Agent-specific access is not copied to the operator's list. An optional
 Jev score, when explicitly configured by a host, can approve only the exact
 pending request once after an audited decision; it cannot create a reusable
 grant or override a hard denial. OpenHuman's current TinySecurity config leaves

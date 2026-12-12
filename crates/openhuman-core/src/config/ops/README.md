@@ -84,7 +84,10 @@ After saving, a loaded TinySearch module is refreshed privately.
   `add_auto_approve_tool` (backing the `ApproveAlwaysForTool` approval
   decision) appends to `config.autonomy.auto_approve` under a process-wide
   lock and delegates to `apply_autonomy_settings`, so the same reload
-  happens. `apply_agent_paths_settings` calls
+  happens. Both it and `load_and_apply_autonomy_settings` go through
+  `apply_autonomy_with_tool_grants`, which revokes the approval gate's
+  whole-tool grant for each tool leaving `auto_approve` before saving and
+  grants each tool joining it. `apply_agent_paths_settings` calls
   `crate::security::live_policy::set_action_dir` when `action_dir` changes.
   Do not weaken these settings mutators; they gate the same autonomy
   invariants AGENTS.md requires of `security/`.
@@ -105,8 +108,9 @@ After saving, a loaded TinySearch module is refreshed privately.
 `mod.rs` re-exports several otherwise-private items (`Config`,
 `active_workspace_marker_path`, `resolve_backend_api_url`, etc.) behind
 `#[cfg(test)]` purely so `ops_tests.rs` and its sibling test files
-(`ops_agent_paths_tests.rs`, `ops_loader_and_search_tests.rs`,
-`ops_model_and_local_ai_tests.rs`, `ops_voice_and_autonomy_tests.rs`) can reach
+(`ops_agent_paths_tests.rs`, `ops_auto_approve_grants_tests.rs`,
+`ops_loader_and_search_tests.rs`, `ops_model_and_local_ai_tests.rs`,
+`ops_voice_and_autonomy_tests.rs`) can reach
 them through `use super::*`; they carry no runtime meaning outside test
 builds.
 

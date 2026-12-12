@@ -60,6 +60,7 @@ impl OpenHumanSessionHost {
 
     pub fn set_event_context(&mut self, session_id: impl Into<String>, channel: impl Into<String>) {
         self.event_session_id = session_id.into();
+        self.event_session_generated = false;
         self.event_channel = channel.into();
         self.rebuild_tool_policy_session();
         self.sync_runtime_tool_surface();
@@ -104,6 +105,18 @@ impl OpenHumanSessionHost {
             return;
         }
         self.thread_id = thread_id;
+        // Without an event context, calls on one thread share one parent
+        // identity, so they find that thread's reusable sub-agent workers;
+        // a session with no thread keeps (or gets back) its own generated id.
+        if self.event_session_generated && self.runtime_session.is_none() {
+            match &self.thread_id {
+                Some(thread_id) => self.event_session_id = format!("thread-{thread_id}"),
+                None if self.event_session_id.starts_with("thread-") => {
+                    self.event_session_id = format!("standalone-{}", uuid::Uuid::new_v4());
+                }
+                None => {}
+            }
+        }
         self.session = match (&self.thread_id, self.session_parent_prefix.is_some()) {
             (Some(thread_id), false) => Some(tinyagents_session::transcript::SessionRef::scoped(
                 thread_id.clone(),

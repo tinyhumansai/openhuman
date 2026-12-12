@@ -47,7 +47,7 @@ Local-only mode works with [local AI](model-routing/local-ai.md). OpenHuman does
 
 - Chat and reasoning on a runtime you run (Ollama, LM Studio, MLX, OMLX, or another OpenAI-compatible server), with the models you pulled, added as a provider under **Connections → LLM**.
 - Piper text-to-speech, if you install the Piper binary and a voice yourself and set `PIPER_BIN`.
-- Memory on a CortexDB endpoint you run yourself. The hosted TinyHumans engine is a cloud call, so local-only mode blocks it.
+- Memory on a CortexDB endpoint you run on this computer. Local-only mode switches off the hosted TinyHumans engine and a CortexDB endpoint on another machine.
 
 With local-only on, a workload routed to a runtime that is not running, or to a model you have not pulled, fails instead of falling back to the cloud.
 

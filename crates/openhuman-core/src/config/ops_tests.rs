@@ -52,8 +52,50 @@ fn tmp_config(tmp: &tempfile::TempDir) -> Config {
     cfg
 }
 
+#[tokio::test]
+async fn apply_analytics_settings_publishes_the_saved_setting() {
+    let _guard = ENV_LOCK.lock().await;
+    let tmp = tempdir().unwrap();
+    let mut cfg = tmp_config(&tmp);
+    for enabled in [true, false] {
+        apply_analytics_settings(
+            &mut cfg,
+            AnalyticsSettingsPatch {
+                enabled: Some(enabled),
+            },
+        )
+        .await
+        .expect("apply");
+        assert_eq!(crate::core::analytics_consent::granted(), enabled);
+    }
+}
+
+#[tokio::test]
+async fn apply_analytics_settings_waits_for_an_in_flight_save() {
+    let _guard = ENV_LOCK.lock().await;
+    let tmp = tempdir().unwrap();
+    let mut cfg = tmp_config(&tmp);
+    crate::core::analytics_consent::publish(false);
+    let revision = crate::core::analytics_consent::revision();
+    let in_flight = crate::core::analytics_consent::SAVE_ORDER.lock().await;
+    let mut pending = Box::pin(apply_analytics_settings(
+        &mut cfg,
+        AnalyticsSettingsPatch {
+            enabled: Some(true),
+        },
+    ));
+    let waited = tokio::time::timeout(std::time::Duration::from_millis(100), &mut pending).await;
+    assert!(waited.is_err());
+    assert_eq!(crate::core::analytics_consent::revision(), revision);
+    drop(in_flight);
+    pending.await.expect("apply");
+    assert!(crate::core::analytics_consent::granted());
+}
+
 #[path = "ops_agent_paths_tests.rs"]
 mod agent_paths_tests;
+#[path = "ops_auto_approve_grants_tests.rs"]
+mod auto_approve_grants_tests;
 #[path = "ops_files_dir_tests.rs"]
 mod files_dir_tests;
 #[path = "ops_loader_and_search_tests.rs"]

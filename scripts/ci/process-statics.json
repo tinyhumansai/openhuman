@@ -980,13 +980,53 @@
     "verification": "modules/browser_egress_host_tests.rs: a_refresh_keeps_the_upstream_proxies_admitted_at_load"
   },
   {
+    "file": "crates/openhuman-core/src/core/analytics_consent.rs",
+    "scope": "",
+    "name": "CONSENT",
+    "type": "Mutex<Consent>",
+    "count": 1,
+    "category": "A",
+    "reason": "The analytics setting of the config the desktop app or CLI loaded or saved, read by the process-wide Sentry transport (one client per process). It holds one boolean and a save counter, never tenant data; SaaS-scoped config loads return before publishing.",
+    "verification": "core/analytics_consent_tests.rs: a_load_that_started_before_a_save_does_not_replace_it"
+  },
+  {
+    "file": "crates/openhuman-core/src/core/analytics_consent.rs",
+    "scope": "",
+    "name": "SAVE_ORDER",
+    "type": "tokio::sync::Mutex<()>",
+    "count": 1,
+    "category": "A",
+    "reason": "Serializes settings saves with their publish into the process-wide analytics setting so they publish in commit order; it guards no data and carries no tenant state.",
+    "verification": "config/ops_tests.rs: apply_analytics_settings_waits_for_an_in_flight_save"
+  },
+  {
     "file": "crates/openhuman-core/src/tools/impl/browser/browser_task_owner.rs",
     "scope": "",
     "name": "OWNERS",
     "type": "OnceLock<Mutex<Owners>>",
     "count": 1,
     "category": "B",
-    "reason": "Maps a browser task id to the key of the conversation that started it, and every continue, answer or cancel must present that same key, so one conversation or profile cannot act on another's task; entries are bounded and released when a task finishes.",
-    "verification": "tools/impl/browser/browser_task_owner_tests.rs: another_conversation_cannot_continue_or_cancel_a_task, threadless_tools_do_not_share_an_owner"
+    "reason": "Maps a browser task id to the key of the conversation (or, without a thread, the automation within its agent scope) that started it, and every continue, answer or cancel must present that same key, so one conversation or profile cannot act on another's task; entries are bounded, and a final view or a successful cancellation releases the entry, otherwise it stays until eviction.",
+    "verification": "tools/impl/browser/browser_task_owner_tests.rs: another_conversation_cannot_continue_or_cancel_a_task, threadless_tools_do_not_share_an_owner, threadless_tools_in_one_workflow_share_an_owner_and_other_workflows_do_not, one_workflow_id_in_two_scopes_does_not_share_an_owner"
+  },
+  {
+    "file": "crates/openhuman-core/src/config/profile_apply.rs",
+    "scope": "",
+    "name": "GLOBAL",
+    "type": "OnceLock<Arc<ProfileApplier>>",
+    "count": 1,
+    "category": "A",
+    "reason": "Process infrastructure: it orders how the process-wide profile (storage slot, default context, approval gate, policy, hooks) follows credential changes. It holds only two ticket counters, never a credential, profile or tenant data; the profile each change applies travels with that change's own task.",
+    "verification": "config/profile_apply_tests.rs: changes_apply_one_at_a_time_in_order"
+  },
+  {
+    "file": "crates/openhuman-core/src/hooks/shell.rs",
+    "scope": "",
+    "name": "SLOT",
+    "type": "OnceLock<RwLock<Option<(PathBuf,ShellInvocation)>>>",
+    "count": 1,
+    "category": "A",
+    "reason": "Process infrastructure: the shell TinyBox selected for command hooks, which the hook engine's synchronous factory reads. It holds a program, arguments and environment names, never tenant data; the workspace it records only marks which profile's reload resolved it, so a failed selection for another profile drops it instead of reusing it.",
+    "verification": "hooks/shell_tests.rs: a_failed_selection_drops_only_another_profiles_shell"
   }
 ]

@@ -10,6 +10,7 @@ pub mod app_env;
 pub mod enrichers;
 pub mod migrations;
 pub mod ops;
+pub(crate) mod profile_apply;
 pub(crate) mod proxy_tool;
 pub mod schema;
 mod schemas;

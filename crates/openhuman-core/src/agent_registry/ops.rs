@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::agent::OpenHumanSessionHost;
-use crate::agent_registry::host_definition::AgentDefinitionRegistry;
+use crate::agent_registry::host_definition::{AgentDefinition, AgentDefinitionRegistry};
 use crate::config::Config;
 use crate::core::runtime::DispatchCtx;
 
@@ -249,6 +249,35 @@ pub fn find_custom_in_config(config: &Config, id: &str) -> Option<AgentRegistryE
             entry.id == id && entry.enabled && matches!(entry.source, AgentRegistrySource::Custom)
         })
         .cloned()
+}
+
+/// Applies the saved override of a shipped agent to its definition.
+///
+/// A saved override is a full copy of the shipped entry taken when it was
+/// first edited, so its allowlist cannot tell a removed tool from one a later
+/// release added. Its denylist is unambiguous: every name it disallows is
+/// added to the definition's own `disallowed_tools`.
+pub fn apply_saved_override(config: &Config, def: &mut AgentDefinition) {
+    let Some(entry) =
+        config.agent_registry.entries.iter().find(|entry| {
+            entry.id == def.id && matches!(entry.source, AgentRegistrySource::Default)
+        })
+    else {
+        return;
+    };
+    let before = def.disallowed_tools.len();
+    for name in &entry.tool_denylist {
+        if !def.disallowed_tools.contains(name) {
+            def.disallowed_tools.push(name.clone());
+        }
+    }
+    if def.disallowed_tools.len() > before {
+        tracing::debug!(
+            agent_id = %def.id,
+            added = def.disallowed_tools.len() - before,
+            "[agent_registry] applied saved tool denylist to shipped definition"
+        );
+    }
 }
 
 fn apply_patch(entry: &mut AgentRegistryEntry, patch: AgentRegistryPatch) {
