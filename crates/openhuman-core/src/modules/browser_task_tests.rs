@@ -220,3 +220,12 @@ fn a_task_prepares_its_persistent_profile_folder() {
     let mode = std::fs::metadata(&profile).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o700);
 }
+
+#[test]
+fn a_task_with_a_relative_profile_path_is_refused() {
+    let mut config = Config::default();
+    config.browser.profile_mode = "persistent".into();
+    config.browser.profile_path = Some(".".into());
+    let refused = ensure_private_profile(&start_request(&config, &task())).unwrap_err();
+    assert!(refused.contains("absolute"), "{refused}");
+}

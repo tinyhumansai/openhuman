@@ -89,6 +89,24 @@ mod private {
     }
 
     #[test]
+    fn a_folder_the_owner_cannot_use_is_repaired() {
+        let root = tempfile::tempdir().unwrap();
+        let profile = root.path().join("chrome");
+        std::fs::create_dir(&profile).unwrap();
+        set_mode(&profile, 0o000);
+        ensure_private(profile.to_str()).unwrap();
+        assert_eq!(mode(&profile), 0o700);
+    }
+
+    #[test]
+    fn a_relative_path_is_refused_before_anything_is_created() {
+        let relative = "profile-folder-that-must-not-appear";
+        assert_eq!(ensure_private(Some(relative)), Err(RELATIVE_REFUSAL));
+        assert_eq!(ensure_private(Some(".")), Err(RELATIVE_REFUSAL));
+        assert!(!Path::new(relative).exists());
+    }
+
+    #[test]
     fn a_path_that_is_a_file_is_refused() {
         let root = tempfile::tempdir().unwrap();
         let file = root.path().join("chrome");
