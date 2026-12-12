@@ -67,17 +67,20 @@ impl ApprovalGate {
 
     /// Point the gate and its engine at the profile `config` belongs to.
     /// Approvals parked under a different profile (another workspace) are
-    /// denied first; signing in again to the same one keeps them.
+    /// denied; signing in again to the same one keeps them.
     pub(crate) fn rebind(&self, config: &Config) {
-        let denied = if self.config().workspace_dir == config.workspace_dir {
-            0
-        } else {
-            // Advanced first: a prompt still registering is refused, not missed.
-            *self.parked.profile_generation.lock() += 1;
-            self.deny_parked(|_| true, "profile changed")
-        };
+        let changed = self.config().workspace_dir != config.workspace_dir;
         *self.config.write() = Arc::new(config.clone());
         self.engine.rebind(config);
+        // Advanced after the new profile is in place, so a call that sees the
+        // new generation is checked under the new profile, and before the
+        // denial, so a prompt of the old profile still registering is refused.
+        let denied = if changed {
+            *self.parked.profile_generation.lock() += 1;
+            self.deny_parked(|_| true, "profile changed")
+        } else {
+            0
+        };
         tracing::debug!(
             workspace = %config.workspace_dir.display(),
             denied,

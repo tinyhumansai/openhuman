@@ -247,3 +247,39 @@ async fn only_a_change_of_profile_advances_the_generation() {
     });
     assert_eq!(*gate.parked.profile_generation.lock(), 1);
 }
+
+/// While a profile change denies what is parked, a call that sees the new
+/// generation reads the new profile, so it is checked under it and its prompt
+/// is not refused or left behind as the old profile's.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_seeing_the_new_generation_reads_the_new_profile() {
+    let (gate, _dir) = test_gate();
+    let gate = Arc::new(gate);
+    let (handle, _pending) = park(&gate).await;
+    // Hold the denial of the parked request inside the rebind.
+    let released = Arc::new(tokio::sync::Notify::new());
+    stub_of(&gate).decide_waits_for(released.clone());
+    let next = TempDir::new().unwrap();
+    let rebinding = {
+        let (gate, workspace_dir) = (gate.clone(), next.path().to_path_buf());
+        tokio::task::spawn_blocking(move || {
+            gate.rebind(&Config {
+                workspace_dir,
+                ..Config::default()
+            })
+        })
+    };
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while *gate.parked.profile_generation.lock() == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("the rebind reached its denial");
+    assert_eq!(gate.config_snapshot().workspace_dir, next.path());
+
+    released.notify_one();
+    rebinding.await.unwrap();
+    assert!(matches!(handle.await.unwrap(), GateOutcome::Deny { .. }));
+}
