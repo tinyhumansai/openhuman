@@ -26,6 +26,7 @@ mod output;
 #[path = "browser_profile.rs"]
 mod profile;
 use output::{append_output_chunk, check_output_size, finish_output, ReleaseOnDrop};
+pub(super) use profile::ensure_private;
 
 pub const MODULE_ID: &str = super::desktop::MODULE_ID;
 
@@ -236,6 +237,7 @@ impl BrowserClient {
         options.viewport = Viewport::desktop(browser.viewport_width, browser.viewport_height);
         options.executable = browser.chrome_path.clone();
         options.user_data_dir = self.session_profile();
+        self.ensure_private_profile()?;
         let claimed = claim_profile(
             &self.config,
             &mut options,
@@ -253,6 +255,11 @@ impl BrowserClient {
             super::profile_claim::release(&self.config, &profile).await;
         }
         opened
+    }
+
+    fn ensure_private_profile(&self) -> Result<(), BrowserCallError> {
+        profile::ensure_private(self.session_profile().as_deref())
+            .map_err(|refusal| BrowserCallError::Policy(refusal.into()))
     }
 
     /// Open a session bound to the host tree of an explicit destination.

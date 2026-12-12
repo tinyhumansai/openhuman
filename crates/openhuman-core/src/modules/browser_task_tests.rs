@@ -204,3 +204,19 @@ async fn a_task_that_already_stopped_settles_without_calling_the_module() {
     let settled = settle(&config, view.clone()).await.unwrap();
     assert_eq!(settled, view);
 }
+
+#[cfg(unix)]
+#[test]
+fn a_task_prepares_its_persistent_profile_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let profile = root.path().join("chrome");
+    std::fs::create_dir(&profile).unwrap();
+    std::fs::set_permissions(&profile, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut config = Config::default();
+    config.browser.profile_mode = "persistent".into();
+    config.browser.profile_path = Some(profile.to_string_lossy().into_owned());
+    ensure_private_profile(&start_request(&config, &task())).unwrap();
+    let mode = std::fs::metadata(&profile).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+}
