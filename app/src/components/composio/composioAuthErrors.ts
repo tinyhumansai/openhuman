@@ -119,6 +119,31 @@ function extractEmbeddedErrorMessage(raw: string): string | null {
  * raw backend URL and JSON payload from the message so sensitive Composio
  * internals are never shown in the UI.
  */
+/**
+ * Return the start index of the first `\s*:?\s*{` sequence whose `{` is not
+ * immediately preceded by `$` (so `${VAR}` placeholders stay intact).
+ * Written without RegExp lookbehinds for Safari 15 / macOS 12.3 WKWebView compatibility.
+ */
+function findEmbeddedJsonStart(text: string): number {
+  let searchFrom = 0;
+  while (searchFrom < text.length) {
+    const braceIdx = text.indexOf('{', searchFrom);
+    if (braceIdx === -1) return -1;
+    if (braceIdx > 0 && text[braceIdx - 1] === '$') {
+      searchFrom = braceIdx + 1;
+      continue;
+    }
+    let start = braceIdx;
+    while (start > 0 && /\s/.test(text[start - 1])) start--;
+    if (start > 0 && text[start - 1] === ':') {
+      start--;
+      while (start > 0 && /\s/.test(text[start - 1])) start--;
+    }
+    return start;
+  }
+  return -1;
+}
+
 export function sanitizeAuthError(err: unknown): string {
   if (isMissingRequiredFieldsError(err)) {
     // Never surface raw 612 payloads — callers should handle this separately.
@@ -143,7 +168,7 @@ export function sanitizeAuthError(err: unknown): string {
   // placeholder such as `${REDDIT_CLIENT_ID}` is not mistaken for JSON), with
   // an optional colon and whitespace, so ordinary text without an embedded
   // JSON object remains intact.
-  const jsonIdx = stripped.search(/\s*:?\s*(?<!\$)\{/);
+  const jsonIdx = findEmbeddedJsonStart(stripped);
   // Fall back to trimming at any bare `{` that follows whitespace if the
   // expected JSON form was not found (defensive — handles other JSON shapes).
   const jsonIdxFallback = stripped.search(/\s\{/);
