@@ -79,6 +79,18 @@ mod private {
     }
 
     #[test]
+    fn new_ancestors_are_owner_only_and_existing_ones_are_left_alone() {
+        let root = tempfile::tempdir().unwrap();
+        set_mode(root.path(), 0o755);
+        let parent = root.path().join("a");
+        let profile = parent.join("chrome");
+        ensure_private(profile.to_str()).unwrap();
+        assert_eq!(mode(&parent), 0o700);
+        assert_eq!(mode(&profile), 0o700);
+        assert_eq!(mode(root.path()), 0o755);
+    }
+
+    #[test]
     fn a_folder_open_to_the_group_or_others_is_narrowed() {
         let root = tempfile::tempdir().unwrap();
         let profile = root.path().join("chrome");

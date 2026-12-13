@@ -29,21 +29,30 @@ pub(in crate::modules) fn ensure_private(profile: Option<&str>) -> Result<(), &'
 
 #[cfg(unix)]
 fn make_private(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+    use std::os::unix::fs::PermissionsExt;
 
+    let private = || std::fs::Permissions::from_mode(0o700);
     match std::fs::metadata(path) {
         Ok(meta) if !meta.is_dir() => return Err(std::io::Error::other("not a folder")),
         Ok(meta) if meta.permissions().mode() & 0o777 == 0o700 => return Ok(()),
         Ok(_) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(path)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // Each missing folder is created and made owner-only before its
+            // child, since the umask filters a new folder's mode and could
+            // leave an ancestor the owner cannot enter. Existing ancestors
+            // are left as they are.
+            let missing: Vec<&Path> = path.ancestors().take_while(|dir| !dir.exists()).collect();
+            for dir in missing.into_iter().rev() {
+                match std::fs::create_dir(dir) {
+                    Ok(()) => std::fs::set_permissions(dir, private())?,
+                    Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+                    Err(error) => return Err(error),
+                }
+            }
+        }
         Err(error) => return Err(error),
     }
-    // The umask filters the mode a new folder is created with, so the final
-    // mode is always set here.
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))
+    std::fs::set_permissions(path, private())
 }
 
 #[cfg(not(unix))]
