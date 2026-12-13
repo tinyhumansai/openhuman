@@ -752,7 +752,7 @@
     "rule": "ambient-config",
     "path": "crates/openhuman-core/src/skills/runtime/run_machinery.rs",
     "line": 180,
-    "text": "let mut config = match Config::load_or_init().await {",
+    "text": "let config = match Config::load_or_init().await {",
     "occurrence": 1
   },
   {
