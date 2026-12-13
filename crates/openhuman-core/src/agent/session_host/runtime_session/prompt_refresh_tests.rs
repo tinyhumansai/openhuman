@@ -16,7 +16,7 @@ const THREAD: &str = "thread-prompt-refresh";
 /// `prompt` and answers from `model`, under the registry's definition as
 /// `define` edits it: the definition the embed factory stamps on its
 /// sessions.
-fn host_with(
+pub(super) fn host_with(
     locator: &Arc<dyn TranscriptLocator>,
     model: &Arc<ScriptedModel>,
     root: &std::path::Path,
@@ -89,7 +89,7 @@ fn inline_host(
 /// A model that answers each turn with the next of `replies`. The native
 /// dialect resolves from the model's profile; a profile-less scripted model
 /// would be treated as text-only, like no production model is.
-fn model(replies: Vec<&str>) -> Arc<ScriptedModel> {
+pub(super) fn model(replies: Vec<&str>) -> Arc<ScriptedModel> {
     Arc::new(
         ScriptedModel::replies(replies).with_profile(tinyinference_llm::model::ModelProfile {
             tool_calling: true,
@@ -249,7 +249,7 @@ async fn resume_refreshes_the_prompt_without_an_integrations_backend() {
 }
 
 /// The prelude a turn of `host` is prepared by.
-fn prelude_of(mut host: crate::agent::OpenHumanSessionHost) -> OpenHumanTurnPrelude {
+pub(super) fn prelude_of(mut host: crate::agent::OpenHumanSessionHost) -> OpenHumanTurnPrelude {
     host.ensure_runtime_session().expect("runtime session");
     let state = host
         .runtime_state
@@ -260,7 +260,7 @@ fn prelude_of(mut host: crate::agent::OpenHumanSessionHost) -> OpenHumanTurnPrel
 
 /// The prelude of a session rendering `prompt` verbatim, with `refresh` as
 /// its definition's `refresh_prompt_on_resume`.
-fn prelude(root: &std::path::Path, prompt: &str, refresh: bool) -> OpenHumanTurnPrelude {
+pub(super) fn prelude(root: &std::path::Path, prompt: &str, refresh: bool) -> OpenHumanTurnPrelude {
     prelude_of(host(
         &memory_locator(),
         &model(Vec::new()),
@@ -296,7 +296,7 @@ fn hydrate(prelude: &OpenHumanTurnPrelude) {
 }
 
 /// A resumed thread's view: `prefix` restored, `history` decoded.
-fn resumed<'a>(prefix: &'a PrefixSnapshot, history: &'a [Message]) -> SessionStateView<'a> {
+pub(super) fn resumed<'a>(prefix: &'a PrefixSnapshot, history: &'a [Message]) -> SessionStateView<'a> {
     SessionStateView {
         history,
         raw_history: &[],
@@ -311,7 +311,7 @@ fn resumed<'a>(prefix: &'a PrefixSnapshot, history: &'a [Message]) -> SessionSta
 
 /// A transcript snapshot whose request boundary is `base`, as the hook seeds
 /// it from the history before the turn is prepared.
-fn snapshot(base: usize) -> TranscriptSnapshotSink {
+pub(super) fn snapshot(base: usize) -> TranscriptSnapshotSink {
     let sink = TranscriptSnapshotSink::default();
     sink.lock().unwrap().request_base_len = base;
     sink
@@ -322,7 +322,7 @@ fn current() -> PrefixSnapshot {
 }
 
 /// The user's message this turn, as the hook hands it over.
-fn request() -> SessionTurnRequest {
+pub(super) fn request() -> SessionTurnRequest {
     SessionTurnRequest::new(Message::user("hi"))
 }
 
@@ -709,106 +709,3 @@ async fn a_recorded_catalogue_is_not_read_as_a_replaced_prompt() {
     }
 }
 
-#[test]
-fn extract_recorded_installed_skills_parses_section_and_stops_at_next_heading() {
-    let prefix = PrefixSnapshot::new(vec![Message::system(
-        "Intro\n\n## Installed Skills\n\nRun one with `run_workflow`.\n\n- **alpha-skill**: First skill\n- **beta-skill**: Second skill\n\n## Connected MCP Servers\n\n- **not-a-skill**: Ignored\n",
-    )]);
-    assert_eq!(
-        super::extract_recorded_installed_skills(&prefix),
-        vec!["alpha-skill".to_string(), "beta-skill".to_string()]
-    );
-
-    let without_section = PrefixSnapshot::new(vec![Message::system("Plain prompt")]);
-    assert!(super::extract_recorded_installed_skills(&without_section).is_empty());
-}
-
-#[tokio::test]
-async fn resumed_frozen_prefix_reconstructs_skill_retractions_and_additions_after_restart() {
-    let root = tempfile::tempdir().expect("tempdir");
-    // refresh_prompt_on_resume = false -> keeps recorded frozen prefix across restart,
-    // with in-memory pending_skill_retraction / pending_skill_announcement initialized empty.
-    let prelude = prelude(root.path(), "current", false);
-    {
-        let mut mutable = prelude
-            .mutable
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        mutable.workflows = vec![
-            tinyskills::Skill {
-                name: "kept-skill".into(),
-                dir_name: "kept-skill".into(),
-                description: "Still installed".into(),
-                ..Default::default()
-            },
-            tinyskills::Skill {
-                name: "added-skill".into(),
-                dir_name: "added-skill".into(),
-                description: "Installed while offline".into(),
-                ..Default::default()
-            },
-        ];
-    }
-
-    let recorded = PrefixSnapshot::new(vec![Message::system(
-        "System\n\n## Installed Skills\n\n- **kept-skill**: Still installed\n- **removed-skill**: Uninstalled before restart\n",
-    )]);
-    let history = [Message::user("earlier"), Message::assistant("hello")];
-    let mut req = request();
-    prelude
-        .prepare_turn(false, &resumed(&recorded, &history), &snapshot(3), &mut req)
-        .await
-        .expect("prepared turn");
-
-    let notes = prelude.current_availability_notes();
-    assert!(
-        notes
-            .iter()
-            .any(|n| n.contains("removed-skill") && n.contains("uninstalled")),
-        "expected reconstructed retraction note for removed-skill, got {notes:?}"
-    );
-    assert!(
-        notes
-            .iter()
-            .any(|n| n.contains("added-skill") && n.contains("installed")),
-        "expected reconstructed announcement note for added-skill, got {notes:?}"
-    );
-    assert!(
-        !notes.iter().any(|n| n.contains("kept-skill")),
-        "kept-skill should not appear in delta notes: {notes:?}"
-    );
-}
-
-#[tokio::test]
-async fn resumed_frozen_prefix_reconstructs_additions_from_empty_skill_baseline() {
-    let root = tempfile::tempdir().expect("tempdir");
-    let prelude = prelude(root.path(), "current", false);
-    {
-        let mut mutable = prelude
-            .mutable
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        mutable.workflows = vec![tinyskills::Skill {
-            name: "newly-installed".into(),
-            dir_name: "newly-installed".into(),
-            description: "Added after initial empty prompt".into(),
-            ..Default::default()
-        }];
-    }
-
-    let recorded = PrefixSnapshot::new(vec![Message::system("System without skills section")]);
-    let history = [Message::user("earlier"), Message::assistant("hello")];
-    let mut req = request();
-    prelude
-        .prepare_turn(false, &resumed(&recorded, &history), &snapshot(3), &mut req)
-        .await
-        .expect("prepared turn");
-
-    let notes = prelude.current_availability_notes();
-    assert!(
-        notes
-            .iter()
-            .any(|n| n.contains("newly-installed") && n.contains("installed")),
-        "expected reconstructed announcement note for newly-installed, got {notes:?}"
-    );
-}

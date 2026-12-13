@@ -14,7 +14,7 @@ use tinyagents_hooks::lifecycle::MemoryPackSource;
 
 use crate::agent::tinyagents::host::OpenHumanRunContext;
 
-/// Reads this turn's drained availability notes off the OpenHuman run context.
+/// Reads this turn's current availability notes off the OpenHuman run context.
 pub(crate) struct TurnAvailabilityNotes;
 
 impl MemoryPackSource<OpenHumanRunContext> for TurnAvailabilityNotes {

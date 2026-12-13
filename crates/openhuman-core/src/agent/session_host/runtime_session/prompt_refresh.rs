@@ -178,7 +178,7 @@ impl OpenHumanTurnPrelude {
     /// baseline but absent from `self.mutable.workflows` are queued as
     /// retractions; skills newly present are queued as announcements.
     pub(super) fn reconcile_resumed_skill_deltas(&self, recorded_prefix: &PrefixSnapshot) {
-        if recorded_prefix.messages().is_empty() {
+        if !self.renders_dynamic_capabilities() || recorded_prefix.messages().is_empty() {
             return;
         }
         let recorded = extract_recorded_installed_skills(recorded_prefix);
@@ -310,3 +310,7 @@ impl OpenHumanTurnPrelude {
 #[cfg(test)]
 #[path = "prompt_refresh_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "prompt_refresh_skill_delta_tests.rs"]
+mod skill_delta_tests;
