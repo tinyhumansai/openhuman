@@ -2118,9 +2118,9 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -6467,9 +6467,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "foldhash 0.2.0",
  "indexmap 2.14.2",
@@ -7917,7 +7917,7 @@ dependencies = [
 
 [[package]]
 name = "tinybox-bus"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "schemars 1.2.3",
  "serde",
@@ -7970,7 +7970,7 @@ dependencies = [
 
 [[package]]
 name = "tinychannels-bus"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "base64 0.23.1",
  "schemars 1.2.3",
@@ -7981,7 +7981,7 @@ dependencies = [
 
 [[package]]
 name = "tinycomputer-bus"
-version = "0.20.0"
+version = "0.21.0"
 dependencies = [
  "base64 0.22.1",
  "serde",
@@ -7991,7 +7991,7 @@ dependencies = [
 
 [[package]]
 name = "tinyconnectors-bus"
-version = "0.22.2"
+version = "0.23.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7999,7 +7999,7 @@ dependencies = [
 
 [[package]]
 name = "tinydocs-bus"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -8007,7 +8007,7 @@ dependencies = [
 
 [[package]]
 name = "tinyeventqueues-bus"
-version = "0.2.4"
+version = "0.2.5"
 dependencies = [
  "serde",
  "serde_json",
@@ -8015,7 +8015,7 @@ dependencies = [
 
 [[package]]
 name = "tinyflows"
-version = "0.9.5"
+version = "0.9.7"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -8044,7 +8044,7 @@ dependencies = [
 
 [[package]]
 name = "tinyhosts-bus"
-version = "0.4.6"
+version = "0.4.7"
 dependencies = [
  "serde",
  "serde_json",
@@ -8053,7 +8053,7 @@ dependencies = [
 
 [[package]]
 name = "tinyhumans-sdk"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.22.1",
  "futures",
@@ -8262,7 +8262,7 @@ dependencies = [
 
 [[package]]
 name = "tinymcp-bus"
-version = "0.20.6"
+version = "0.20.7"
 dependencies = [
  "base64 0.23.1",
  "schemars 1.2.3",
@@ -8296,6 +8296,7 @@ dependencies = [
  "regex",
  "reqwest 0.12.28",
  "rusqlite",
+ "rustix 1.1.5",
  "schemars 1.2.3",
  "serde",
  "serde_json",
@@ -8341,7 +8342,7 @@ dependencies = [
 
 [[package]]
 name = "tinysearch-bus"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "schemars 1.2.3",
  "serde",
@@ -8350,7 +8351,7 @@ dependencies = [
 
 [[package]]
 name = "tinysecurity-bus"
-version = "0.21.1"
+version = "0.21.2"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -8627,7 +8628,7 @@ dependencies = [
 
 [[package]]
 name = "tinywallet-bus"
-version = "0.30.1"
+version = "0.31.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -9324,9 +9325,9 @@ dependencies = [
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
