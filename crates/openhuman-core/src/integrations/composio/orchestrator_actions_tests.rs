@@ -55,11 +55,8 @@ fn agent_id_allowlist_entries_do_not_synthesize_model_facing_dispatch_tools() {
         &config.workspace_dir,
         &config.action_dir,
     ));
-    let spawn = crate::agent::registration::dialogue_tools(
-        std::path::Path::new("."),
-        &config,
-        &security,
-    );
+    let spawn =
+        crate::agent::registration::dialogue_tools(std::path::Path::new("."), &config, &security);
     let subagent_tools: Vec<_> = spawn
         .iter()
         .filter(|tool| tool.name().contains("subagent") || tool.name().starts_with("delegate_"))
