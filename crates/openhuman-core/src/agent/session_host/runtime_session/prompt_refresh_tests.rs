@@ -711,7 +711,7 @@ async fn a_recorded_catalogue_is_not_read_as_a_replaced_prompt() {
 
 #[test]
 fn extract_recorded_installed_skills_parses_section_and_stops_at_next_heading() {
-    let prefix = PrefixSnapshot::from_messages(vec![Message::system(
+    let prefix = PrefixSnapshot::new(vec![Message::system(
         "Intro\n\n## Installed Skills\n\nRun one with `run_workflow`.\n\n- **alpha-skill**: First skill\n- **beta-skill**: Second skill\n\n## Connected MCP Servers\n\n- **not-a-skill**: Ignored\n",
     )]);
     assert_eq!(
@@ -719,7 +719,7 @@ fn extract_recorded_installed_skills_parses_section_and_stops_at_next_heading() 
         vec!["alpha-skill".to_string(), "beta-skill".to_string()]
     );
 
-    let without_section = PrefixSnapshot::from_messages(vec![Message::system("Plain prompt")]);
+    let without_section = PrefixSnapshot::new(vec![Message::system("Plain prompt")]);
     assert!(super::extract_recorded_installed_skills(&without_section).is_empty());
 }
 
@@ -750,7 +750,7 @@ async fn resumed_frozen_prefix_reconstructs_skill_retractions_and_additions_afte
         ];
     }
 
-    let recorded = PrefixSnapshot::from_messages(vec![Message::system(
+    let recorded = PrefixSnapshot::new(vec![Message::system(
         "System\n\n## Installed Skills\n\n- **kept-skill**: Still installed\n- **removed-skill**: Uninstalled before restart\n",
     )]);
     let history = [Message::user("earlier"), Message::assistant("hello")];
@@ -776,5 +776,39 @@ async fn resumed_frozen_prefix_reconstructs_skill_retractions_and_additions_afte
     assert!(
         !notes.iter().any(|n| n.contains("kept-skill")),
         "kept-skill should not appear in delta notes: {notes:?}"
+    );
+}
+
+#[tokio::test]
+async fn resumed_frozen_prefix_reconstructs_additions_from_empty_skill_baseline() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let prelude = prelude(root.path(), "current", false);
+    {
+        let mut mutable = prelude
+            .mutable
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        mutable.workflows = vec![tinyskills::Skill {
+            name: "newly-installed".into(),
+            dir_name: "newly-installed".into(),
+            description: "Added after initial empty prompt".into(),
+            ..Default::default()
+        }];
+    }
+
+    let recorded = PrefixSnapshot::new(vec![Message::system("System without skills section")]);
+    let history = [Message::user("earlier"), Message::assistant("hello")];
+    let mut req = request();
+    prelude
+        .prepare_turn(false, &resumed(&recorded, &history), &snapshot(3), &mut req)
+        .await
+        .expect("prepared turn");
+
+    let notes = prelude.current_availability_notes();
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("newly-installed") && n.contains("installed")),
+        "expected reconstructed announcement note for newly-installed, got {notes:?}"
     );
 }

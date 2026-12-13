@@ -152,7 +152,9 @@ impl OpenHumanTurnPrelude {
                     recorded_segments = view.prefix.messages().len(),
                     "[session] refresh_prompt_on_resume"
                 );
-                self.clear_pending_announcements();
+                if self.renders_dynamic_capabilities() {
+                    self.clear_pending_announcements();
+                }
                 let text = user_text_with_markers(&request.input);
                 request.input = user_message_from_text(&format!("{PROMPT_UPDATE_NOTE}\n\n{text}"));
             } else {
@@ -176,10 +178,10 @@ impl OpenHumanTurnPrelude {
     /// baseline but absent from `self.mutable.workflows` are queued as
     /// retractions; skills newly present are queued as announcements.
     pub(super) fn reconcile_resumed_skill_deltas(&self, recorded_prefix: &PrefixSnapshot) {
-        let recorded = extract_recorded_installed_skills(recorded_prefix);
-        if recorded.is_empty() {
+        if recorded_prefix.messages().is_empty() {
             return;
         }
+        let recorded = extract_recorded_installed_skills(recorded_prefix);
         let recorded_set: std::collections::HashSet<&str> =
             recorded.iter().map(String::as_str).collect();
         let mut mutable = self.mutable.lock().unwrap_or_else(PoisonError::into_inner);
@@ -227,6 +229,14 @@ impl OpenHumanTurnPrelude {
         }
     }
 
+    /// Whether this agent renders dynamic capability sections (integrations,
+    /// MCP servers, and installed skills) into its system prompt.
+    fn renders_dynamic_capabilities(&self) -> bool {
+        self.definition
+            .as_ref()
+            .is_some_and(|definition| matches!(definition.system_prompt, PromptSource::Dynamic(())))
+    }
+
     /// Whether the agent's definition asks for a resumed thread to take up
     /// the prompt rendered now (`refresh_prompt_on_resume`).
     fn refreshes_prompt_on_resume(&self) -> bool {
@@ -266,9 +276,7 @@ impl OpenHumanTurnPrelude {
             );
             return None;
         }
-        let uses_live_integrations = self.definition.as_ref().is_some_and(|definition| {
-            matches!(definition.system_prompt, PromptSource::Dynamic(()))
-        });
+        let uses_live_integrations = self.renders_dynamic_capabilities();
         let hydrated = {
             let mutable = self.mutable.lock().unwrap_or_else(PoisonError::into_inner);
             mutable.connected_integrations_initialized
