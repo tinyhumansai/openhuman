@@ -173,7 +173,8 @@ impl ApprovalCallbacks {
                                 })
                             }
                             ManifestCandidate::DynamicTool { .. }
-                            | ManifestCandidate::Agent { .. } => None,
+                            | ManifestCandidate::Agent { .. }
+                            | ManifestCandidate::SubWorkflow { .. } => None,
                         };
                     classes.push(class);
                 }

@@ -49,9 +49,16 @@ fn agent_id_allowlist_entries_do_not_synthesize_model_facing_dispatch_tools() {
     let tools = collect_orchestrator_tools(&orchestrator(), &[]);
 
     assert!(tools.is_empty());
+    let config = crate::config::Config::default();
+    let security = std::sync::Arc::new(crate::security::SecurityPolicy::from_config(
+        &config.autonomy,
+        &config.workspace_dir,
+        &config.action_dir,
+    ));
     let spawn = crate::agent::registration::dialogue_tools(
         std::path::Path::new("."),
-        &crate::config::Config::default(),
+        &config,
+        &security,
     );
     let subagent_tools: Vec<_> = spawn
         .iter()
