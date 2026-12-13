@@ -177,7 +177,7 @@ mod attestation_guard {
     fn the_current_attested_linux_release_library_is_accepted() {
         assert!(digest_is_pinned(
             record(),
-            "52e8bf373d48d3e43acf07b8299212588ff2b22a17299d60067c27b6f48f489c"
+            "6f073bc8c508a18ecbaeddf9291a336a1c492323f5881db06d371dfe1572d41f"
         ));
     }
 
@@ -205,7 +205,7 @@ mod attestation_guard {
             assets: &[],
             ..*record()
         };
-        let current_library = "52e8bf373d48d3e43acf07b8299212588ff2b22a17299d60067c27b6f48f489c";
+        let current_library = "6f073bc8c508a18ecbaeddf9291a336a1c492323f5881db06d371dfe1572d41f";
         assert!(digest_is_pinned(record(), current_library));
         assert!(!digest_is_pinned(&unpinned_record, current_library));
     }

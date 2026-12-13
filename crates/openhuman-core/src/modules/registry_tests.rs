@@ -11,12 +11,12 @@ mod release_manifest_tests;
 #[cfg(feature = "web3")]
 fn tinywallet_registry_matches_the_verified_v0300_release_manifest() {
     let wallet = find("tinywallet").expect("compiled TinyWallet module");
-    assert_eq!(wallet.version, "0.31.0");
+    assert_eq!(wallet.version, "0.30.1");
     #[cfg(feature = "web3")]
-    assert_eq!(tinywallet_bus::CONTRACT_VERSION, (1, 17));
+    assert_eq!(tinywallet_bus::CONTRACT_VERSION, (1, 16));
     assert_eq!(
         wallet.release_url,
-        "https://github.com/tinyhumansai/tinywallet/releases/tag/v0.31.0"
+        "https://github.com/tinyhumansai/tinywallet/releases/tag/v0.30.1"
     );
 
     let mut actual = wallet
@@ -28,88 +28,88 @@ fn tinywallet_registry_matches_the_verified_v0300_release_manifest() {
     let mut published = [
         (
             "archlinux-arm64",
-            "tinywallet-module-0.31.0-archlinux-arm64.tar.gz",
-            "dbb03f9c1367a965119229338cce06dbfaccc5990fc89e23fa964cb5d01e0c15",
+            "tinywallet-module-0.30.1-archlinux-arm64.tar.gz",
+            "f49630c0433fbdf4c048974904731118d2b633617753048e1b7c6818a24de719",
         ),
         (
             "archlinux-x86_64",
-            "tinywallet-module-0.31.0-archlinux-x86_64.tar.gz",
-            "93a6b89fb1e6a79fcf3f9041f2dd8b106f6e7c54fd307587401eaa46d77d3c44",
+            "tinywallet-module-0.30.1-archlinux-x86_64.tar.gz",
+            "e2d9e21d437f222c848f52af975b0764106486cc2595b55e6d6b27924dd1641b",
         ),
         (
             "fedora-43-arm64",
-            "tinywallet-module-0.31.0-fedora-43-arm64.tar.gz",
-            "303bb89a29aef37882fe56cf335bb70bb8b834340afcea6ae29b912426cffc0e",
+            "tinywallet-module-0.30.1-fedora-43-arm64.tar.gz",
+            "51284db3fe59f60d28d09f3f8d1802539a478d7edf113d787fbf759d5ff019f3",
         ),
         (
             "fedora-43-x86_64",
-            "tinywallet-module-0.31.0-fedora-43-x86_64.tar.gz",
-            "d832399e8cc7cafe9e6be1c9c748a99dc484dee4b1beee99ef94350d47c55dca",
+            "tinywallet-module-0.30.1-fedora-43-x86_64.tar.gz",
+            "320710a3cb9bfbf24a095234e2bc7bd06c3ba605571474979b671b6e4deae168",
         ),
         (
             "fedora-44-arm64",
-            "tinywallet-module-0.31.0-fedora-44-arm64.tar.gz",
-            "7888050f6f98cacf9affb8b7156ebff767d025fba7187eefabdaab8494ca8e7b",
+            "tinywallet-module-0.30.1-fedora-44-arm64.tar.gz",
+            "49f0b1c6dbb454eb1aa9abd7f51e99fad6c92e245c6de9550ad95acd8012c14f",
         ),
         (
             "fedora-44-x86_64",
-            "tinywallet-module-0.31.0-fedora-44-x86_64.tar.gz",
-            "c08e0e5c2f0bb1e2d1cc8d659348c012632a2c5a748b287a4e3fb1c3e0a40897",
+            "tinywallet-module-0.30.1-fedora-44-x86_64.tar.gz",
+            "3dd7588bcf6b2b5ad4720892f9513a12fd6e5f4b7c0be418b4bcf3e808ddfb4e",
         ),
         (
             "macos-15-arm64",
-            "tinywallet-module-0.31.0-macos-15-arm64.tar.gz",
-            "37fdf22dcd2b49fbc7cbf00c686a7d58f01e8326621b0750620ea35bf2a927ef",
+            "tinywallet-module-0.30.1-macos-15-arm64.tar.gz",
+            "8577f4fe71cac23e37e7aaa9d60a328e3754a5df488540fdc55069d36d67a5e7",
         ),
         (
             "macos-15-x86_64",
-            "tinywallet-module-0.31.0-macos-15-x86_64.tar.gz",
-            "2e3e988a0b2d7199c4ebc03e33af9417c0a19d4489db2ffa4432414631ad8789",
+            "tinywallet-module-0.30.1-macos-15-x86_64.tar.gz",
+            "c9be1266337f0272162906d846f6d2cd71106f6c4b1df50692c0b89c8c438bc4",
         ),
         (
             "macos-26-arm64",
-            "tinywallet-module-0.31.0-macos-26-arm64.tar.gz",
-            "bbfa2d150cbed6f5ed486a09878450789f154ccae65c8b67977575b10606632c",
+            "tinywallet-module-0.30.1-macos-26-arm64.tar.gz",
+            "e53d8d5c44d7e22e2dfcc0108edec488bb957f2b0acd882c28013d3cc0bb82ea",
         ),
         (
             "macos-26-x86_64",
-            "tinywallet-module-0.31.0-macos-26-x86_64.tar.gz",
-            "9d0744e83737b189298ca52700d9a01687fe017305976cdbfed7dff9f1a4efe0",
+            "tinywallet-module-0.30.1-macos-26-x86_64.tar.gz",
+            "e5886fa75211d9fc64da2d8d8c1ce58761c1f31050481a75d53153372599815f",
         ),
         (
             "ubuntu-22.04-arm64",
-            "tinywallet-module-0.31.0-ubuntu-22.04-arm64.tar.gz",
-            "039405c3a83050f5bc422f1868ebe3095348eeeb1064c3ab1bae2d73d1804b5d",
+            "tinywallet-module-0.30.1-ubuntu-22.04-arm64.tar.gz",
+            "7d56f1ccb7ea84335a4371e18484cb73aad1ff2fd744bebb155fa6ac93117ea1",
         ),
         (
             "ubuntu-22.04-x86_64",
-            "tinywallet-module-0.31.0-ubuntu-22.04-x86_64.tar.gz",
-            "5f46a3ad5a5635721b60078fa8f93ffdc49ff4ffef68bf0561bfa0ed3452a746",
+            "tinywallet-module-0.30.1-ubuntu-22.04-x86_64.tar.gz",
+            "373f4d317ccdc6f1b5c12849ee5ddac03591b48b15f7ca9016222ea17851b720",
         ),
         (
             "ubuntu-24.04-arm64",
-            "tinywallet-module-0.31.0-ubuntu-24.04-arm64.tar.gz",
-            "7332134e26851020e5f681f84b6b683d0e7bb79eaf8c4e86376e61818b0f1bdb",
+            "tinywallet-module-0.30.1-ubuntu-24.04-arm64.tar.gz",
+            "a96ccc6975a7f69d310a752515ed3fd52cdee9d84bf8c686256b5cd881c95cb5",
         ),
         (
             "ubuntu-24.04-x86_64",
-            "tinywallet-module-0.31.0-ubuntu-24.04-x86_64.tar.gz",
-            "55d64d08f9a29456776d96cdadb862dc9e938990cd7f0eae605f716131b83dab",
+            "tinywallet-module-0.30.1-ubuntu-24.04-x86_64.tar.gz",
+            "a90c058cf549f28c9092c629299a3bc7c8ed99114b11fad34ac30628d1de4fe1",
         ),
         (
             "windows-11-arm64",
-            "tinywallet-module-0.31.0-windows-11-arm64.zip",
-            "e8c0c0319cc8df03afeff85a4ef1e8a7f2682b3c1afef669bda7303e1f5eb38c",
+            "tinywallet-module-0.30.1-windows-11-arm64.zip",
+            "fbadd74049901eb74a2741ad8af28241f5a856445d6dd65906bef8d314287afc",
         ),
         (
             "windows-2022-x86_64",
-            "tinywallet-module-0.31.0-windows-2022-x86_64.zip",
-            "e0d3cc96c1d2755de4c22edf67db4b002928d2c682787408d7c6b1018a1c2c24",
+            "tinywallet-module-0.30.1-windows-2022-x86_64.zip",
+            "0e5f7ef529019c70939862c16944648145cb7aa8cb67007f4aafa50c27371d52",
         ),
         (
             "windows-2025-x86_64",
-            "tinywallet-module-0.31.0-windows-2025-x86_64.zip",
-            "09541cf01b66d4a929011c7ce75a02c85f1ed1ed718081d55858515bcaf05e3e",
+            "tinywallet-module-0.30.1-windows-2025-x86_64.zip",
+            "4e9b92a6c1480410fe0296c6d4905cd0234f169b2cb6db69042deab57a881323",
         ),
     ];
     actual.sort_unstable();
