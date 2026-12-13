@@ -146,13 +146,16 @@ async fn approval_manifest_dedupes_repeated_tools_and_flags_dynamic_slugs() {
               "config": { "url": "https://a.example.com", "method": "GET" } },
             { "id": "h2", "kind": "http_request", "name": "Two",
               "config": { "url": "https://b.example.com", "method": "POST" } },
+            { "id": "h3", "kind": "http_request", "name": "Three",
+              "config": { "url": "https://a.example.com", "method": "GET" } },
             { "id": "d", "kind": "tool_call", "name": "Dynamic",
               "config": { "slug": "={{ $json.slug }}" } }
         ],
         "edges": [
             { "from_node": "t", "from_port": "main", "to_node": "h1" },
             { "from_node": "h1", "from_port": "main", "to_node": "h2" },
-            { "from_node": "h2", "from_port": "main", "to_node": "d" }
+            { "from_node": "h2", "from_port": "main", "to_node": "h3" },
+            { "from_node": "h3", "from_port": "main", "to_node": "d" }
         ]
     }));
     let entries = compute_approval_manifest(
@@ -163,12 +166,12 @@ async fn approval_manifest_dedupes_repeated_tools_and_flags_dynamic_slugs() {
     .await
     .unwrap();
 
-    // Two http nodes share one trust key → exactly one row.
+    // One row per distinct method and URL: h3 repeats h1's destination.
     let http_rows = entries
         .iter()
         .filter(|e| e.get("tool_name").and_then(Value::as_str) == Some("flows_http_request"))
         .count();
-    assert_eq!(http_rows, 1, "{entries:?}");
+    assert_eq!(http_rows, 2, "{entries:?}");
     // The `=` slug cannot be pre-approved; it is disclosed as dynamic.
     assert!(
         entries

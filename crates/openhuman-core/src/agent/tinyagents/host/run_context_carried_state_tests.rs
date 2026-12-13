@@ -25,9 +25,13 @@ fn the_memory_identity_rides_the_run_and_its_children() {
 
     let child = context.child();
     assert_eq!(child.memory_identity, context.memory_identity);
+    // The narrowed child records the definition that spawned it.
     assert_eq!(
         child.memory_identity.unwrap().child("scout"),
-        tinymemory_tools::layout::identity::Identity::team_member("acme", "scout")
+        tinymemory_tools::layout::identity::Identity {
+            parents: vec!["lead".to_owned()],
+            ..tinymemory_tools::layout::identity::Identity::team_member("acme", "scout")
+        }
     );
 
     let unchanged = context.with_host_env(&crate::agent::turn_env::HostTurnEnv::default());
