@@ -211,9 +211,14 @@ fn a_host_binding_beats_everything() {
 #[test]
 fn a_child_stays_in_the_parents_team() {
     let lead = tinymemory_tools::layout::identity::Identity::team_member("acme", "lead");
+    // `child` with the identity's own id is a no-op; a new child records the
+    // definition that spawned it.
     assert_eq!(
         lead.child("lead").child("scout"),
-        tinymemory_tools::layout::identity::Identity::team_member("acme", "scout")
+        tinymemory_tools::layout::identity::Identity {
+            parents: vec!["lead".to_owned()],
+            ..tinymemory_tools::layout::identity::Identity::team_member("acme", "scout")
+        }
     );
     assert_eq!(
         tinymemory_tools::layout::identity::Identity::root().child("solo"),
