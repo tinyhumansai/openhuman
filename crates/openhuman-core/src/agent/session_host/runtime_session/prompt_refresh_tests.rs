@@ -708,3 +708,73 @@ async fn a_recorded_catalogue_is_not_read_as_a_replaced_prompt() {
         );
     }
 }
+
+#[test]
+fn extract_recorded_installed_skills_parses_section_and_stops_at_next_heading() {
+    let prefix = PrefixSnapshot::from_messages(vec![Message::system(
+        "Intro\n\n## Installed Skills\n\nRun one with `run_workflow`.\n\n- **alpha-skill**: First skill\n- **beta-skill**: Second skill\n\n## Connected MCP Servers\n\n- **not-a-skill**: Ignored\n",
+    )]);
+    assert_eq!(
+        super::extract_recorded_installed_skills(&prefix),
+        vec!["alpha-skill".to_string(), "beta-skill".to_string()]
+    );
+
+    let without_section = PrefixSnapshot::from_messages(vec![Message::system("Plain prompt")]);
+    assert!(super::extract_recorded_installed_skills(&without_section).is_empty());
+}
+
+#[tokio::test]
+async fn resumed_frozen_prefix_reconstructs_skill_retractions_and_additions_after_restart() {
+    let root = tempfile::tempdir().expect("tempdir");
+    // refresh_prompt_on_resume = false -> keeps recorded frozen prefix across restart,
+    // with in-memory pending_skill_retraction / pending_skill_announcement initialized empty.
+    let prelude = prelude(root.path(), "current", false);
+    {
+        let mut mutable = prelude
+            .mutable
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        mutable.workflows = vec![
+            tinyskills::Skill {
+                name: "kept-skill".into(),
+                dir_name: "kept-skill".into(),
+                description: "Still installed".into(),
+                ..Default::default()
+            },
+            tinyskills::Skill {
+                name: "added-skill".into(),
+                dir_name: "added-skill".into(),
+                description: "Installed while offline".into(),
+                ..Default::default()
+            },
+        ];
+    }
+
+    let recorded = PrefixSnapshot::from_messages(vec![Message::system(
+        "System\n\n## Installed Skills\n\n- **kept-skill**: Still installed\n- **removed-skill**: Uninstalled before restart\n",
+    )]);
+    let history = [Message::user("earlier"), Message::assistant("hello")];
+    let mut req = request();
+    prelude
+        .prepare_turn(false, &resumed(&recorded, &history), &snapshot(3), &mut req)
+        .await
+        .expect("prepared turn");
+
+    let notes = prelude.current_availability_notes();
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("removed-skill") && n.contains("uninstalled")),
+        "expected reconstructed retraction note for removed-skill, got {notes:?}"
+    );
+    assert!(
+        notes
+            .iter()
+            .any(|n| n.contains("added-skill") && n.contains("installed")),
+        "expected reconstructed announcement note for added-skill, got {notes:?}"
+    );
+    assert!(
+        !notes.iter().any(|n| n.contains("kept-skill")),
+        "kept-skill should not appear in delta notes: {notes:?}"
+    );
+}

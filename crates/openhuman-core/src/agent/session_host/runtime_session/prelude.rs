@@ -364,7 +364,7 @@ impl OpenHumanTurnPrelude {
     /// system prompt. Notes are retained across turns (not drained once) because
     /// they are injected ephemerally rather than committed into durable history;
     /// `clear_pending_announcements` clears them when the prompt itself refreshes.
-    fn current_availability_notes(&self) -> Vec<String> {
+    pub(super) fn current_availability_notes(&self) -> Vec<String> {
         let mutable = self
             .mutable
             .lock()

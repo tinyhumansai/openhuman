@@ -252,6 +252,11 @@ impl OpenHumanSessionHost {
                         let mut preparation = prelude
                             .prepare_turn(new_session, &view, &transcript_snapshot, request)
                             .await?;
+                        // Re-sync availability notes after `prepare_turn` so resumed-prefix
+                        // reconciliation (retracted/added skills) and prompt-refresh clears
+                        // take effect on this exact turn.
+                        options.run_context.data.availability_notes =
+                            prelude.current_availability_notes();
                         if turn.overrides.suppress_tools {
                             // One-off tool-less turn: must not become the
                             // thread's recorded tool list.
