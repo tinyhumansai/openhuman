@@ -22,14 +22,21 @@ const RELATIVE_REFUSAL: &str = "persistent profile requires an absolute profile_
 pub(in crate::modules) fn ensure_private(profile: Option<&str>) -> Result<(), &'static str> {
     match profile {
         Some(path) if !Path::new(path).is_absolute() => Err(RELATIVE_REFUSAL),
-        Some(path) => make_private(Path::new(path)).map_err(|_| PRIVATE_REFUSAL),
+        Some(path) => make_private(Path::new(path)).map_err(|error| {
+            tracing::debug!(
+                kind = ?error.kind(),
+                %error,
+                "[browser_profile] making the profile folder private failed"
+            );
+            PRIVATE_REFUSAL
+        }),
         None => Ok(()),
     }
 }
 
 #[cfg(unix)]
 fn make_private(path: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 
     let private = || std::fs::Permissions::from_mode(0o700);
     match std::fs::metadata(path) {
@@ -43,7 +50,7 @@ fn make_private(path: &Path) -> std::io::Result<()> {
             // are left as they are.
             let missing: Vec<&Path> = path.ancestors().take_while(|dir| !dir.exists()).collect();
             for dir in missing.into_iter().rev() {
-                match std::fs::create_dir(dir) {
+                match std::fs::DirBuilder::new().mode(0o700).create(dir) {
                     Ok(()) => std::fs::set_permissions(dir, private())?,
                     Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                     Err(error) => return Err(error),
