@@ -446,3 +446,27 @@ async fn enabling_at_a_stale_version_is_refused_and_leaves_the_flow_disabled() {
             .expect("the current version enables");
     assert!(enabled.value.enabled);
 }
+
+#[test]
+fn grant_keys_name_each_shared_key_once() {
+    // More rows than the preauthorize RPC accepts, all sharing one key: the
+    // request must stay one key, or "Approve all" is refused as too large.
+    let mut entries: Vec<Value> = (0..150)
+        .map(|i| {
+            json!({
+                "kind": "approvable",
+                "tool_name": "flows_http_request",
+                "url": format!("https://host{i}.example/"),
+            })
+        })
+        .collect();
+    entries.push(json!({ "kind": "approvable", "tool_name": "flows_code" }));
+    entries.push(json!({ "kind": "approvable", "tool_name": "flows_code" }));
+    entries.push(json!({ "kind": "blocked", "tool_name": "flows_shell" }));
+
+    let trusted = std::collections::HashSet::from(["flows_code".to_string()]);
+    let (missing, already_trusted) = split_grant_keys(&entries, &trusted);
+
+    assert_eq!(missing, vec!["flows_http_request".to_string()]);
+    assert_eq!(already_trusted, vec!["flows_code".to_string()]);
+}
