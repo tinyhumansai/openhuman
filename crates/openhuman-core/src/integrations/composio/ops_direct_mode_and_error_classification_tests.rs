@@ -206,6 +206,35 @@ async fn composio_authorize_routes_through_direct_mode() {
 }
 
 #[tokio::test]
+async fn composio_authorize_refuses_extra_params_in_direct_mode() {
+    let _serialised = module_guard().await;
+    // v3's link call carries no extra auth fields; refusing them here
+    // replaces the module silently dropping them. No request is sent.
+    let tmp = tempfile::tempdir().unwrap();
+    let config = direct_mode_config(&tmp).await;
+    let err = composio_authorize(
+        &crate::core::runtime::DispatchCtx::host_default(),
+        &config,
+        "whatsapp",
+        Some(json!({ "waba_id": "123" })),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err, super::connections::DIRECT_EXTRA_PARAMS_UNSUPPORTED);
+
+    // An empty object carries nothing and takes the normal direct path.
+    let err = composio_authorize(
+        &crate::core::runtime::DispatchCtx::host_default(),
+        &config,
+        "whatsapp",
+        Some(json!({})),
+    )
+    .await
+    .unwrap_err();
+    assert_ne!(err, super::connections::DIRECT_EXTRA_PARAMS_UNSUPPORTED);
+}
+
+#[tokio::test]
 async fn composio_execute_routes_through_direct_mode() {
     let _serialised = module_guard().await;
     // Same shape of assertion as

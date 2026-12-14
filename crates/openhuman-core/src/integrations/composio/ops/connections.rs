@@ -198,6 +198,18 @@ pub async fn composio_list_connections(
     ))
 }
 
+pub(crate) const DIRECT_EXTRA_PARAMS_UNSUPPORTED: &str =
+    "Extra auth fields are not supported for connections made with your own Composio key yet.";
+
+/// `extra_params` that carry at least one field (`null` and `{}` carry none).
+fn has_extra_auth_fields(extra_params: Option<&serde_json::Value>) -> bool {
+    match extra_params {
+        None | Some(serde_json::Value::Null) => false,
+        Some(serde_json::Value::Object(fields)) => !fields.is_empty(),
+        Some(_) => true,
+    }
+}
+
 pub async fn composio_authorize(
     ctx: &crate::core::runtime::DispatchCtx,
     config: &Config,
@@ -208,7 +220,16 @@ pub async fn composio_authorize(
     // The module owns the whole handoff: the Meta pre-clean, the 429 backoff,
     // and the guidance message that replaces an unhelpful rate-limit error.
     // It also owns the difference between the proxy's authorize body and v3's
-    // link call, so `extra_params` no longer needs a per-route caveat here.
+    // link call. That link call carries no extra auth fields, so refuse them
+    // in direct mode instead of letting the module drop them.
+    if has_extra_auth_fields(extra_params.as_ref())
+        && matches!(
+            resolve_composio_route(config).await,
+            Ok(ComposioRoute::Direct(_))
+        )
+    {
+        return Err(DIRECT_EXTRA_PARAMS_UNSUPPORTED.to_string());
+    }
     let resp = connectors::call::<_, ComposioAuthorizeResponse>(
         config,
         methods::AUTHORIZE,
