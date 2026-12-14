@@ -193,8 +193,18 @@ impl Blocking {
                 });
             }))
             .map_err(|error| StorageError::backend(format!("storage bridge stopped: {error}")))?;
-        result
-            .recv()
+        // A caller on a multi-thread runtime's worker hands that worker off
+        // while it waits. Otherwise enough concurrent callers park every
+        // worker, and a request whose future needs a task on the caller's
+        // runtime (a lock it holds, a reply it sends) never completes. A
+        // current-thread runtime cannot hand off and keeps blocking as before.
+        let wait = || result.recv();
+        let received =
+            match tokio::runtime::Handle::try_current().map(|handle| handle.runtime_flavor()) {
+                Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(wait),
+                _ => wait(),
+            };
+        received
             .map_err(|error| StorageError::backend(format!("storage bridge stopped: {error}")))?
     }
 }
