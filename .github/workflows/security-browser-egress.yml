@@ -31,6 +31,17 @@ jobs:
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
+      # The openhuman_core test build still peaks briefly above the runner's
+      # 16 GB with the settings above; extra swap lets that spike page
+      # instead of taking the runner down.
+      - name: Add swap
+        shell: bash
+        run: |
+          sudo fallocate -l 8G /mnt/ci-swapfile
+          sudo chmod 600 /mnt/ci-swapfile
+          sudo mkswap /mnt/ci-swapfile
+          sudo swapon /mnt/ci-swapfile
+          free -h
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
