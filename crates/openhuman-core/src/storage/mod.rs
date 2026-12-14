@@ -198,6 +198,8 @@ impl Blocking {
         // worker, and a request whose future needs a task on the caller's
         // runtime (a lock it holds, a reply it sends) never completes. A
         // current-thread runtime cannot hand off and keeps blocking as before.
+        // Not callable inside a `LocalSet`: tokio refuses `block_in_place` there,
+        // and has no public check to fall back on.
         let wait = || result.recv();
         let received =
             match tokio::runtime::Handle::try_current().map(|handle| handle.runtime_flavor()) {

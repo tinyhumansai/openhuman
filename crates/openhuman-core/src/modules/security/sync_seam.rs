@@ -28,6 +28,7 @@ pub(crate) fn arm_current() -> bool {
     if spawned.is_err() {
         return false;
     }
+    // Not callable inside a `LocalSet`; see `run_on`.
     let wait = || rx.recv_timeout(ARM_TIMEOUT);
     let reported = match Handle::try_current().map(|handle| handle.runtime_flavor()) {
         Ok(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(wait),
@@ -64,6 +65,8 @@ where
             .and_then(|result| result);
         let _ = tx.send(result);
     });
+    // Not callable inside a `LocalSet`: tokio refuses `block_in_place` there,
+    // and has no public check to fall back on.
     let wait = || rx.recv_timeout(timeout + Duration::from_millis(100));
     let result = match current.as_ref().map(Handle::runtime_flavor) {
         Some(RuntimeFlavor::MultiThread) => tokio::task::block_in_place(wait),
