@@ -25,6 +25,11 @@ jobs:
     name: TinySecurity browser egress host (Linux)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      # A single test-binary rustc otherwise peaks above the hosted runner's
+      # memory. Tests do not need full DWARF; file/line backtraces remain.
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - uses: actions/checkout@v4
         with:
