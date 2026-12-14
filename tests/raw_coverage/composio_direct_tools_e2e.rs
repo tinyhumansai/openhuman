@@ -173,11 +173,26 @@ async fn round25_direct_mode_ops_use_loopback_factory_for_tools_connections_and_
     assert!(!markdown.is_error, "{}", markdown.output());
     assert_eq!(markdown.output(), "{\"tools\":[]}");
 
+    // Direct mode's v3 link call carries no extra auth fields, so they are
+    // refused rather than dropped.
+    let refused = composio_authorize(
+        &openhuman_core::core::runtime::DispatchCtx::host_default(),
+        &harness.config,
+        " gmail ",
+        Some(json!({ "waba_id": "123" })),
+    )
+    .await
+    .expect_err("direct authorize with extra auth fields");
+    assert_eq!(
+        refused,
+        "Extra auth fields are not supported for connections made with your own Composio key yet."
+    );
+
     let authorize = composio_authorize(
         &openhuman_core::core::runtime::DispatchCtx::host_default(),
         &harness.config,
         " gmail ",
-        Some(json!({ "ignored_in_direct": true })),
+        None,
     )
     .await
     .expect("direct authorize")
