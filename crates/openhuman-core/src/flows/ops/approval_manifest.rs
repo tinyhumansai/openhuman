@@ -74,6 +74,35 @@ pub(crate) async fn approval_manifest_json(
     compute_approval_manifest_json(ctx, config, graph).await
 }
 
+/// Split the approvable rows into the trust keys still to grant and those
+/// already granted, each listed once. Several rows can share one key (every
+/// HTTP destination is `flows_http_request`); the rows stay per destination,
+/// but a grant request names each key once.
+pub(crate) fn split_grant_keys(
+    entries: &[Value],
+    trusted: &HashSet<String>,
+) -> (Vec<String>, Vec<String>) {
+    let (mut missing, mut already_trusted) = (Vec::new(), Vec::new());
+    let mut seen = HashSet::new();
+    for entry in entries {
+        if entry.get("kind").and_then(Value::as_str) != Some("approvable") {
+            continue;
+        }
+        let Some(tool_name) = entry.get("tool_name").and_then(Value::as_str) else {
+            continue;
+        };
+        if !seen.insert(tool_name) {
+            continue;
+        }
+        if trusted.contains(tool_name) {
+            already_trusted.push(tool_name.to_string());
+        } else {
+            missing.push(tool_name.to_string());
+        }
+    }
+    (missing, already_trusted)
+}
+
 /// RPC: the approval manifest for a saved flow (by `id`) or a candidate
 /// `graph`, joined against the flow's existing `flow_tool_trust` grants so
 /// the save+enable card can ask only for what's missing. For a saved flow,
@@ -121,22 +150,11 @@ pub async fn flows_approval_manifest(
         _ => HashSet::new(),
     };
 
-    let (mut missing, mut already_trusted) = (Vec::new(), Vec::new());
-    if gate_installed {
-        for entry in &entries {
-            if entry.get("kind").and_then(Value::as_str) != Some("approvable") {
-                continue;
-            }
-            let Some(tool_name) = entry.get("tool_name").and_then(Value::as_str) else {
-                continue;
-            };
-            if trusted.contains(tool_name) {
-                already_trusted.push(tool_name.to_string());
-            } else {
-                missing.push(tool_name.to_string());
-            }
-        }
-    }
+    let (missing, already_trusted) = if gate_installed {
+        split_grant_keys(&entries, &trusted)
+    } else {
+        (Vec::new(), Vec::new())
+    };
 
     let log = format!(
         "[flows] approval manifest: {} entr{}, {} missing grant(s)",

@@ -193,8 +193,20 @@ impl Blocking {
                 });
             }))
             .map_err(|error| StorageError::backend(format!("storage bridge stopped: {error}")))?;
-        result
-            .recv()
+        // A caller on a multi-thread runtime's worker hands that worker off
+        // while it waits. Otherwise enough concurrent callers park every
+        // worker, and a request whose future needs a task on the caller's
+        // runtime (a lock it holds, a reply it sends) never completes. A
+        // current-thread runtime cannot hand off and keeps blocking as before.
+        // Not callable inside a `LocalSet`: tokio refuses `block_in_place` there,
+        // and has no public check to fall back on.
+        let wait = || result.recv();
+        let received =
+            match tokio::runtime::Handle::try_current().map(|handle| handle.runtime_flavor()) {
+                Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(wait),
+                _ => wait(),
+            };
+        received
             .map_err(|error| StorageError::backend(format!("storage bridge stopped: {error}")))?
     }
 }
@@ -579,11 +591,14 @@ pub fn current_scoped() -> Result<Option<Storage>, StorageError> {
 /// runtime thread shared by every caller in the process.
 ///
 /// For domain stores whose API is synchronous (most of the core's), so they
-/// can call the async storage ports without `block_in_place` — which would
-/// panic on a current-thread runtime. The backend [`open`] returns runs on the
-/// storage runtime, so `future` depends only on that thread and the storage
-/// runtime, never on the caller's: however many callers are parked here, the
-/// host runtime cannot be left without the threads the backend needs.
+/// can call the async storage ports. The backend [`open`] returns runs on the
+/// storage runtime, but `future` may still need a task on the caller's
+/// runtime (a lock it holds, a reply it sends). So a caller on a multi-thread
+/// runtime worker hands that worker off with `block_in_place` while it waits,
+/// and the runtime keeps running however many callers are parked here. A
+/// caller on a current-thread runtime, or outside any runtime, blocks its
+/// thread instead. Not callable inside a tokio `LocalSet`, where
+/// `block_in_place` panics.
 ///
 /// # Errors
 ///

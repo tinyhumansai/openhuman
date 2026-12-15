@@ -146,13 +146,16 @@ async fn approval_manifest_dedupes_repeated_tools_and_flags_dynamic_slugs() {
               "config": { "url": "https://a.example.com", "method": "GET" } },
             { "id": "h2", "kind": "http_request", "name": "Two",
               "config": { "url": "https://b.example.com", "method": "POST" } },
+            { "id": "h3", "kind": "http_request", "name": "Three",
+              "config": { "url": "https://a.example.com", "method": "GET" } },
             { "id": "d", "kind": "tool_call", "name": "Dynamic",
               "config": { "slug": "={{ $json.slug }}" } }
         ],
         "edges": [
             { "from_node": "t", "from_port": "main", "to_node": "h1" },
             { "from_node": "h1", "from_port": "main", "to_node": "h2" },
-            { "from_node": "h2", "from_port": "main", "to_node": "d" }
+            { "from_node": "h2", "from_port": "main", "to_node": "h3" },
+            { "from_node": "h3", "from_port": "main", "to_node": "d" }
         ]
     }));
     let entries = compute_approval_manifest(
@@ -163,12 +166,12 @@ async fn approval_manifest_dedupes_repeated_tools_and_flags_dynamic_slugs() {
     .await
     .unwrap();
 
-    // Two http nodes share one trust key → exactly one row.
+    // One row per distinct method and URL: h3 repeats h1's destination.
     let http_rows = entries
         .iter()
         .filter(|e| e.get("tool_name").and_then(Value::as_str) == Some("flows_http_request"))
         .count();
-    assert_eq!(http_rows, 1, "{entries:?}");
+    assert_eq!(http_rows, 2, "{entries:?}");
     // The `=` slug cannot be pre-approved; it is disclosed as dynamic.
     assert!(
         entries
@@ -442,4 +445,28 @@ async fn enabling_at_a_stale_version_is_refused_and_leaves_the_flow_disabled() {
             .await
             .expect("the current version enables");
     assert!(enabled.value.enabled);
+}
+
+#[test]
+fn grant_keys_name_each_shared_key_once() {
+    // More rows than the preauthorize RPC accepts, all sharing one key: the
+    // request must stay one key, or "Approve all" is refused as too large.
+    let mut entries: Vec<Value> = (0..150)
+        .map(|i| {
+            json!({
+                "kind": "approvable",
+                "tool_name": "flows_http_request",
+                "url": format!("https://host{i}.example/"),
+            })
+        })
+        .collect();
+    entries.push(json!({ "kind": "approvable", "tool_name": "flows_code" }));
+    entries.push(json!({ "kind": "approvable", "tool_name": "flows_code" }));
+    entries.push(json!({ "kind": "blocked", "tool_name": "flows_shell" }));
+
+    let trusted = std::collections::HashSet::from(["flows_code".to_string()]);
+    let (missing, already_trusted) = split_grant_keys(&entries, &trusted);
+
+    assert_eq!(missing, vec!["flows_http_request".to_string()]);
+    assert_eq!(already_trusted, vec!["flows_code".to_string()]);
 }

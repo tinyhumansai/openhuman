@@ -3,15 +3,21 @@
 use super::orchestration::tools::SpawnSubagentTool;
 use super::tools::TodoTool;
 use crate::config::Config;
+use crate::security::SecurityPolicy;
 #[cfg(feature = "skills")]
 use crate::skills::run_workflow::{AwaitWorkflowTool, RunWorkflowTool};
 use std::path::Path;
+use std::sync::Arc;
 use tinyagents_harness_tools as harness_tools;
 use tinyagents_harness_tools::fs::filesystem::WorkspaceStateTool;
 use tinytools::Tool;
 
 /// Build the dialogue tool family in its persisted catalogue order.
-pub(crate) fn dialogue_tools(action_dir: &Path, root_config: &Config) -> Vec<Box<dyn Tool>> {
+pub(crate) fn dialogue_tools(
+    action_dir: &Path,
+    root_config: &Config,
+    security: &Arc<SecurityPolicy>,
+) -> Vec<Box<dyn Tool>> {
     vec![
         // Sub-agent dispatch — lets the parent agent delegate focused
         // sub-tasks (research, code execution, API specialists, …) by
@@ -29,7 +35,10 @@ pub(crate) fn dialogue_tools(action_dir: &Path, root_config: &Config) -> Vec<Box
         // Read-only project overview (git status, recent commits, top-level
         // tree) rooted at the agent action dir. Named by the orchestrator and
         // planner scopes.
-        Box::new(WorkspaceStateTool::new(action_dir.to_path_buf())),
+        Box::new(WorkspaceStateTool::new(
+            security.clone(),
+            action_dir.to_path_buf(),
+        )),
         // The session todo list is scoped to the conversation thread.
         // `plan_exit` hands a completed plan-mode pass to the build-mode pass.
         Box::new(TodoTool::new(root_config.workspace_dir.clone())),

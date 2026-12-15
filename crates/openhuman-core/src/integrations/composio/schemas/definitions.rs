@@ -74,6 +74,7 @@ pub fn schemas(function: &str) -> ControllerSchema {
                     ty: TypeSchema::Json,
                     comment: "Optional JSON object of additional auth fields forwarded to Composio \
                               (e.g. {\"waba_id\": \"...\") for toolkits that require them). \
+                              Backend mode only: direct mode refuses non-empty extra_params. \
                               The core may also add toolkit-specific OAuth scope hints such as \
                               Gmail's oauth_scopes value. Reserved keys (toolkit, toolkit_version, \
                               auth, client_id) are rejected.",

@@ -253,6 +253,61 @@ async fn block_on_works_inside_a_multi_thread_runtime() {
     );
 }
 
+/// Bridge callers on every worker of a multi-thread runtime must not starve
+/// it: here each request waits on a task of that same runtime, which can only
+/// run once the waiting callers hand their workers off.
+#[test]
+fn block_on_callers_on_every_worker_leave_their_runtime_running() {
+    const WORKERS: usize = 2;
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(WORKERS)
+            .enable_all()
+            .build()
+            .unwrap();
+        let outcome = runtime.block_on(async {
+            let (release, released) = tokio::sync::watch::channel(false);
+            let entered = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let callers: Vec<_> = (0..WORKERS)
+                .map(|_| {
+                    let mut released = released.clone();
+                    let entered = Arc::clone(&entered);
+                    tokio::spawn(async move {
+                        entered.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        block_on(async move {
+                            released
+                                .wait_for(|released| *released)
+                                .await
+                                .map(|_| ())
+                                .map_err(|error| StorageError::backend(error.to_string()))
+                        })
+                    })
+                })
+                .collect();
+            // Runs only on a worker no caller is blocking.
+            tokio::spawn(async move {
+                while entered.load(std::sync::atomic::Ordering::SeqCst) < WORKERS {
+                    tokio::task::yield_now().await;
+                }
+                let _ = release.send(true);
+            });
+            for caller in callers {
+                caller
+                    .await
+                    .map_err(|error| error.to_string())?
+                    .map_err(|error| error.to_string())?;
+            }
+            Ok::<(), String>(())
+        });
+        let _ = done_tx.send(outcome);
+    });
+    let outcome = done_rx
+        .recv_timeout(std::time::Duration::from_secs(30))
+        .expect("bridge callers starved their runtime");
+    assert_eq!(outcome, Ok(()));
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn bridge_runtime_keeps_background_tasks_running_between_sync_calls() {
     let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();

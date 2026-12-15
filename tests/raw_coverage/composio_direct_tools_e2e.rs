@@ -173,11 +173,26 @@ async fn round25_direct_mode_ops_use_loopback_factory_for_tools_connections_and_
     assert!(!markdown.is_error, "{}", markdown.output());
     assert_eq!(markdown.output(), "{\"tools\":[]}");
 
+    // Direct mode's v3 link call carries no extra auth fields, so they are
+    // refused rather than dropped.
+    let refused = composio_authorize(
+        &openhuman_core::core::runtime::DispatchCtx::host_default(),
+        &harness.config,
+        " gmail ",
+        Some(json!({ "waba_id": "123" })),
+    )
+    .await
+    .expect_err("direct authorize with extra auth fields");
+    assert_eq!(
+        refused,
+        "Extra auth fields are not supported for connections made with your own Composio key yet."
+    );
+
     let authorize = composio_authorize(
         &openhuman_core::core::runtime::DispatchCtx::host_default(),
         &harness.config,
         " gmail ",
-        Some(json!({ "ignored_in_direct": true })),
+        None,
     )
     .await
     .expect("direct authorize")
@@ -258,11 +273,18 @@ async fn round25_direct_mode_ops_use_loopback_factory_for_tools_connections_and_
             && request.path.ends_with("/tools")
             && request.query.contains("tags=readOnlyHint")
     }));
+    // v3 links an auth config to a user: the enabled gmail config is looked
+    // up by toolkit, and the link body names only that config and the user.
+    assert!(requests.iter().any(|request| {
+        request.method == Method::GET
+            && request.path.ends_with("/auth_configs")
+            && request.query.contains("toolkit_slug=gmail")
+    }));
     assert!(requests.iter().any(|request| {
         request.method == Method::POST
             && request.path.ends_with("/connected_accounts/link")
-            && request.body["toolkit"] == "gmail"
-            && request.body["entity_id"] == " entity-round25 "
+            && request.body
+                == json!({ "auth_config_id": "auth-round25", "user_id": " entity-round25 " })
     }));
     assert!(requests.iter().any(|request| {
         request.method == Method::POST
@@ -479,8 +501,9 @@ async fn composio_direct_handler(State(state): State<MockState>, request: Reques
         .into_response(),
         (Method::GET, "/api/v3/auth_configs") => Json(json!({
             "items": [
-                { "id": "auth-disabled", "status": "disabled", "enabled": false },
-                { "id": "auth-round25", "status": "enabled", "enabled": true }
+                { "id": "auth-disabled", "status": "disabled", "toolkit": { "slug": "gmail" } },
+                { "id": "auth-other", "status": "enabled", "toolkit": { "slug": "slack" } },
+                { "id": "auth-round25", "status": "enabled", "toolkit": { "slug": "gmail" } }
             ]
         }))
         .into_response(),

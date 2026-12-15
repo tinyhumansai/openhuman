@@ -4,11 +4,11 @@ use super::*;
 #[test]
 fn tinysecurity_registry_matches_the_published_release_manifest() {
     let security = find("tinysecurity").expect("compiled TinySecurity module");
-    assert_eq!(security.version, "0.21.1");
+    assert_eq!(security.version, "0.21.2");
     assert_eq!(tinysecurity_bus::CONTRACT_VERSION, (2, 2));
     assert_eq!(
         security.release_url,
-        "https://github.com/tinyhumansai/tinysecurity/releases/tag/v0.21.1"
+        "https://github.com/tinyhumansai/tinysecurity/releases/tag/v0.21.2"
     );
 
     let mut actual = security
@@ -20,58 +20,58 @@ fn tinysecurity_registry_matches_the_published_release_manifest() {
     let mut published = [
         (
             "macos-15-arm64",
-            "tinysecurity-module-0.21.1-macos-15-arm64.tar.gz",
-            "1de5e5e83a30a400fcbeff3cc5cd8090e9bc243e4bc35a2f61b0a6e3193728d8",
+            "tinysecurity-module-0.21.2-macos-15-arm64.tar.gz",
+            "479ee242c9c5982df4abccc4db67287ec7aaef0a5e7fa0a21281b629b97548b9",
         ),
         (
             "macos-15-x86_64",
-            "tinysecurity-module-0.21.1-macos-15-x86_64.tar.gz",
-            "6f4329bff1efcdcf82ed3d590e4536c89e814b43f3eccea4d4a5c902157babb1",
+            "tinysecurity-module-0.21.2-macos-15-x86_64.tar.gz",
+            "37bb53ace7184995a0bae4145a5f516c3467e90cbc56fef602329f44fe53dafc",
         ),
         (
             "macos-26-arm64",
-            "tinysecurity-module-0.21.1-macos-26-arm64.tar.gz",
-            "d66db53772d3843c9d1790b1b218bc5388c2b9b5f01a7ff6f4d5391498010213",
+            "tinysecurity-module-0.21.2-macos-26-arm64.tar.gz",
+            "5498c88c629540dcf00445cf8c97070ca816f095e6cad0232435fd8402b1bd68",
         ),
         (
             "macos-26-x86_64",
-            "tinysecurity-module-0.21.1-macos-26-x86_64.tar.gz",
-            "a7e95e03289917a69253f6d28c8fdfcf076ffa48d748e522c4c82d75f81e607b",
+            "tinysecurity-module-0.21.2-macos-26-x86_64.tar.gz",
+            "1293d299b5af352567f43f59fdcb2e43bb94145712788b97d9ebda1164444beb",
         ),
         (
             "ubuntu-22.04-arm64",
-            "tinysecurity-module-0.21.1-ubuntu-22.04-arm64.tar.gz",
-            "c1c2b68d8e23bc80056dacb9bb343f705d7ead11b9aa139d87a82069318f743a",
+            "tinysecurity-module-0.21.2-ubuntu-22.04-arm64.tar.gz",
+            "91f0e3b98bb302f2d1f9d5f1d27e2e42c3b768496fa6c236ba3e28e5da389545",
         ),
         (
             "ubuntu-22.04-x86_64",
-            "tinysecurity-module-0.21.1-ubuntu-22.04-x86_64.tar.gz",
-            "bcd8512c79e4b85d84b03fb791ac273ade830775ac86ff7ed16452fbf829d8e0",
+            "tinysecurity-module-0.21.2-ubuntu-22.04-x86_64.tar.gz",
+            "98c2da0c4a30b0d458d33ae742420addec97e7f1e6d24d0c4b5cde696ad8afcc",
         ),
         (
             "ubuntu-24.04-arm64",
-            "tinysecurity-module-0.21.1-ubuntu-24.04-arm64.tar.gz",
-            "caad79e9772384a0879c85700566c1efd58075bf7f8ac57f9067ca510459d440",
+            "tinysecurity-module-0.21.2-ubuntu-24.04-arm64.tar.gz",
+            "aee7dcd498a2bc04f93cc16e214eef22ff3cb7e3ed1f0f5813ae9d44816c9fbd",
         ),
         (
             "ubuntu-24.04-x86_64",
-            "tinysecurity-module-0.21.1-ubuntu-24.04-x86_64.tar.gz",
-            "9f94fa86fe883e6aa7d96b0835ec8feef0c589c9f029a22b1c1c859103a088f2",
+            "tinysecurity-module-0.21.2-ubuntu-24.04-x86_64.tar.gz",
+            "02dc0e0768f444725c81f6c8770aa28ea74833248e4c0138266faf0bd20d375f",
         ),
         (
             "windows-11-arm64",
-            "tinysecurity-module-0.21.1-windows-11-arm64.zip",
-            "cd77275f4849678c71e8dcaa6bad8b2ca4c473b093a641660a7b8195265e00f5",
+            "tinysecurity-module-0.21.2-windows-11-arm64.zip",
+            "7020fe672e632acc742392d43774b522d53e74acdb806e43da96c0b1a60976b9",
         ),
         (
             "windows-2022-x86_64",
-            "tinysecurity-module-0.21.1-windows-2022-x86_64.zip",
-            "504c9937191a1c84f8e03964c3536e0e83417072769b1dba2ee31c94a2870e91",
+            "tinysecurity-module-0.21.2-windows-2022-x86_64.zip",
+            "52ef1135c094b81da72e86546055ca9bdb777208c9de00ed56daab04f88da5dc",
         ),
         (
             "windows-2025-x86_64",
-            "tinysecurity-module-0.21.1-windows-2025-x86_64.zip",
-            "612d04ef0616589f61c852789768f06e0c4aa5fe02449e266a2bbc3df242d590",
+            "tinysecurity-module-0.21.2-windows-2025-x86_64.zip",
+            "162d666fb519e7f34dfa1213521e9d9de4c4e2ada02d5fcdd5bc08d61af4d8ee",
         ),
     ];
     published.sort_unstable();
@@ -81,7 +81,7 @@ fn tinysecurity_registry_matches_the_published_release_manifest() {
 #[test]
 fn tinychannels_registry_matches_scoped_runtime_release() {
     let record = find("tinychannels").expect("compiled TinyChannels module");
-    assert_eq!(record.version, "0.2.1");
+    assert_eq!(record.version, "0.2.2");
     assert_eq!(tinychannels_bus::CONTRACT_VERSION, 33);
     assert_eq!(
         tinychannels_bus::module_relay::MODULE_OPERATION_VERSION,
@@ -90,88 +90,88 @@ fn tinychannels_registry_matches_scoped_runtime_release() {
     let expected = [
         (
             "archlinux-arm64",
-            "tinychannels-module-0.2.1-archlinux-arm64.tar.gz",
-            "2680ef5f51775adcf4d92c4cb228ed7518f8d0ec47fc93830c239569926cf98b",
+            "tinychannels-module-0.2.2-archlinux-arm64.tar.gz",
+            "2895b9570f82d8aba2025a19fae5a88871f78fc0b23d885eb24c3919814b117a",
         ),
         (
             "archlinux-x86_64",
-            "tinychannels-module-0.2.1-archlinux-x86_64.tar.gz",
-            "e8c5d4b98f1177a589f52b88bb0087c77370db37eab8387a177a86a3dab7a577",
+            "tinychannels-module-0.2.2-archlinux-x86_64.tar.gz",
+            "12ca6f9b4db8f082836967bc2114b547e0fc517713a0889f960604e78b13fdd2",
         ),
         (
             "fedora-43-arm64",
-            "tinychannels-module-0.2.1-fedora-43-arm64.tar.gz",
-            "31f1e49213391a5ef3c30d195dc18230305cd7d1096afc1a26d50b1cb1094655",
+            "tinychannels-module-0.2.2-fedora-43-arm64.tar.gz",
+            "792b5721843666043dd6b82e7ca4a2b27ba8a90db4b26581549ff683d2791935",
         ),
         (
             "fedora-43-x86_64",
-            "tinychannels-module-0.2.1-fedora-43-x86_64.tar.gz",
-            "d5c8093c19347f80f371dd192b634d6d1c381098e269a8469a1fb429ef8ed112",
+            "tinychannels-module-0.2.2-fedora-43-x86_64.tar.gz",
+            "eccb18a5a9fa538208fc1e11ad1347fd657c9c5570dc28af2f3806f88563940a",
         ),
         (
             "fedora-44-arm64",
-            "tinychannels-module-0.2.1-fedora-44-arm64.tar.gz",
-            "c09fc5658b3db0d61a41592a0af985e01256ad1e57f4698956cd1aafbc50dbb8",
+            "tinychannels-module-0.2.2-fedora-44-arm64.tar.gz",
+            "a55abc74d4cd71a9063a9a408adc2c401cf1f8693d7b3efe41d1c87f44f0984a",
         ),
         (
             "fedora-44-x86_64",
-            "tinychannels-module-0.2.1-fedora-44-x86_64.tar.gz",
-            "224047a34161dea3918918623a907214ba37243ecd86470a9edd89974f335481",
+            "tinychannels-module-0.2.2-fedora-44-x86_64.tar.gz",
+            "9374e61ca21055d60a7ef06f6fce48a273cd597a3e301c8bfe49e256e2e25eb5",
         ),
         (
             "macos-15-arm64",
-            "tinychannels-module-0.2.1-macos-15-arm64.tar.gz",
-            "a5978525dec30a0179bb25c03dbddb7b188bc383ec609879ef4be2327ce37bfa",
+            "tinychannels-module-0.2.2-macos-15-arm64.tar.gz",
+            "091b98ec7a2a8f758676330e6f790868f43eb51189acfefb60e6ce5540e11bf5",
         ),
         (
             "macos-15-x86_64",
-            "tinychannels-module-0.2.1-macos-15-x86_64.tar.gz",
-            "76080dbcd6c0ff4a0c2eb591f23087bb238520658a19372ff1b5d328e15138e4",
+            "tinychannels-module-0.2.2-macos-15-x86_64.tar.gz",
+            "603c8150554a6119e320ee1d9b0d82844e91cd0cac89bc68c3ac73d4509170c1",
         ),
         (
             "macos-26-arm64",
-            "tinychannels-module-0.2.1-macos-26-arm64.tar.gz",
-            "06722cfb0686534cbdbcc7a07f5613d8e4f692b7df6a4087fffd34669f8735c8",
+            "tinychannels-module-0.2.2-macos-26-arm64.tar.gz",
+            "b23bb86a25261c9e33c85006f050cac6057bffe58f28c0bebdd35c4d3e4293d2",
         ),
         (
             "macos-26-x86_64",
-            "tinychannels-module-0.2.1-macos-26-x86_64.tar.gz",
-            "450e65b3c2db1ad7a95bd2e9a97a90412d35808a55ca882ce2015e8683269704",
+            "tinychannels-module-0.2.2-macos-26-x86_64.tar.gz",
+            "4f771edf8e38c0964ecb4a1952b504640b99c53b44b351aa126b6a1f0788e1f5",
         ),
         (
             "ubuntu-22.04-arm64",
-            "tinychannels-module-0.2.1-ubuntu-22.04-arm64.tar.gz",
-            "aa6fccae1e6762363c205c66be620fee096afabef0adb8652e0efe50b07d40ce",
+            "tinychannels-module-0.2.2-ubuntu-22.04-arm64.tar.gz",
+            "5c3ab9908768f1586eaa41fd7063df698a767c1d391c282a908ba9452150730d",
         ),
         (
             "ubuntu-22.04-x86_64",
-            "tinychannels-module-0.2.1-ubuntu-22.04-x86_64.tar.gz",
-            "30ef63ef849ee8c7f959d1711a8f875629feb1643169ba4a1c5a6e75279ceebe",
+            "tinychannels-module-0.2.2-ubuntu-22.04-x86_64.tar.gz",
+            "72af42b603f6e3ddb98c1e6a9daefdbd023a81cf80da75de932decfbc4318daf",
         ),
         (
             "ubuntu-24.04-arm64",
-            "tinychannels-module-0.2.1-ubuntu-24.04-arm64.tar.gz",
-            "d12dca9a9eee6bd487d45f845e9ee449f035049e8d47da1be26a2b2d5d282ad8",
+            "tinychannels-module-0.2.2-ubuntu-24.04-arm64.tar.gz",
+            "64aa2754b641446c088f26dfd6c1cf8fd0eb3faf1f9f9c98a0f9b41f1e775891",
         ),
         (
             "ubuntu-24.04-x86_64",
-            "tinychannels-module-0.2.1-ubuntu-24.04-x86_64.tar.gz",
-            "c22ab9d0342a7f24e37952665b8fd9ba7e51dbb11397c75f4e242bc228135a29",
+            "tinychannels-module-0.2.2-ubuntu-24.04-x86_64.tar.gz",
+            "fe9e57eaf3ae0fb209acfcd42c8a628205815b8ab6b300aad81adedcadc0c579",
         ),
         (
             "windows-11-arm64",
-            "tinychannels-module-0.2.1-windows-11-arm64.zip",
-            "ce07269fcda05f1ea4798fbf567cd26081d229c503a940981c48fbcd1d77771f",
+            "tinychannels-module-0.2.2-windows-11-arm64.zip",
+            "fe48a46900a74450785886bf9fa498f319e805604ab3fed6273169836c51a3f2",
         ),
         (
             "windows-2022-x86_64",
-            "tinychannels-module-0.2.1-windows-2022-x86_64.zip",
-            "03ce46d2e8e6728a531244d5e771ad26d082f490eab571079b051dc0aa323205",
+            "tinychannels-module-0.2.2-windows-2022-x86_64.zip",
+            "c508c98596b5ac42d0e3cf4132cfaf1fa4b100207b292f1dd73ae964c6e371db",
         ),
         (
             "windows-2025-x86_64",
-            "tinychannels-module-0.2.1-windows-2025-x86_64.zip",
-            "fe8f9aaa89a3993df7c819a7fcdda4298c7f653116990a5355f0f726ba868d62",
+            "tinychannels-module-0.2.2-windows-2025-x86_64.zip",
+            "e773331a87fbe75906fbffeeba6759e1f643efea51e756020ac6ed6158524d16",
         ),
     ];
     assert_eq!(record.assets.len(), expected.len());
@@ -186,93 +186,93 @@ fn tinychannels_registry_matches_scoped_runtime_release() {
 #[test]
 fn voice_capture_release_pins_summary_contract_and_every_platform_digest() {
     let record = find("tinyvoice").unwrap();
-    assert_eq!(record.version, "0.4.3");
+    assert_eq!(record.version, "0.4.4");
     assert_eq!(tinyvoice_bus::CONTRACT_VERSION, (1, 12));
     let expected = [
         (
             "archlinux-arm64",
-            "tinyvoice-module-0.4.3-archlinux-arm64.tar.gz",
-            "d17a2610a57e023f1492301fd49bbf9ccfe14382add281f4cc0f0ea11b82bcb3",
+            "tinyvoice-module-0.4.4-archlinux-arm64.tar.gz",
+            "436c3bb16da6cd2f1a1b464824c6858a6328dda901c6c4aa5b5b43ba84dc2f6a",
         ),
         (
             "archlinux-x86_64",
-            "tinyvoice-module-0.4.3-archlinux-x86_64.tar.gz",
-            "3cef1a9d35c9637a1a31513f1d172717d1293eb7958ee380f773475f33d8979d",
+            "tinyvoice-module-0.4.4-archlinux-x86_64.tar.gz",
+            "dbde1ebf00d4a37fe1693cd1ba40579df977b73ff93da1f6ac0166ae310c8da9",
         ),
         (
             "fedora-43-arm64",
-            "tinyvoice-module-0.4.3-fedora-43-arm64.tar.gz",
-            "565c95f7a677f8d7c619c16ec0bc31c3abbc1b5863fa1f1c8616d25607c71788",
+            "tinyvoice-module-0.4.4-fedora-43-arm64.tar.gz",
+            "1071c911f5d031e2b85ca00ddbe651cd9881f902e059e9eb52024153bd8fa1c5",
         ),
         (
             "fedora-43-x86_64",
-            "tinyvoice-module-0.4.3-fedora-43-x86_64.tar.gz",
-            "3d8ef34b8120edd13496a3b51178048ab489f3281fa9bb36890999ea10c01228",
+            "tinyvoice-module-0.4.4-fedora-43-x86_64.tar.gz",
+            "48005863105041c93734f6211e02df577bea2f76ee98e68c426233ccb072f2cd",
         ),
         (
             "fedora-44-arm64",
-            "tinyvoice-module-0.4.3-fedora-44-arm64.tar.gz",
-            "21bdaf1e19c1ca858124a38eff712bc7d2b49c6a2806902e93525029de5fae2a",
+            "tinyvoice-module-0.4.4-fedora-44-arm64.tar.gz",
+            "4f71613c26ea620eca41e3561f55c3e496dcb60895991b2af93b43f81e8c8922",
         ),
         (
             "fedora-44-x86_64",
-            "tinyvoice-module-0.4.3-fedora-44-x86_64.tar.gz",
-            "ec84a82551cc61bd03a305d7004b763e03dda56b9cfe70d2ab9dc57395f3f1af",
+            "tinyvoice-module-0.4.4-fedora-44-x86_64.tar.gz",
+            "4e2e55f93a98c367a004d7c880251b138e426da4a5cb352fc0f352bccfda5dc4",
         ),
         (
             "macos-15-arm64",
-            "tinyvoice-module-0.4.3-macos-15-arm64.tar.gz",
-            "181b588bef33710e2ae3e35bd17da3d3f1390ca6278548cdfbc9321e3a0f2470",
+            "tinyvoice-module-0.4.4-macos-15-arm64.tar.gz",
+            "7b42528b1eb3f71f80b37a0fe3a4b8305a780c12b29b3fb7d8582018d7409e4d",
         ),
         (
             "macos-15-x86_64",
-            "tinyvoice-module-0.4.3-macos-15-x86_64.tar.gz",
-            "ee08802d3b39d2afcbc8cc445ae5c61584d3099df0d1efa2458cfa4648f0ad28",
+            "tinyvoice-module-0.4.4-macos-15-x86_64.tar.gz",
+            "ace11a3bbc407f489051bd33206e525cfb176d07c4ff8544852dc425387de0af",
         ),
         (
             "macos-26-arm64",
-            "tinyvoice-module-0.4.3-macos-26-arm64.tar.gz",
-            "af827579dded0d0c6b307f332d6907be258831b2b21dd8595a807052d5879acf",
+            "tinyvoice-module-0.4.4-macos-26-arm64.tar.gz",
+            "f789e35f209bfd055532fc8d982529acceaf791b8f9c7a45b06d80fe578a401d",
         ),
         (
             "macos-26-x86_64",
-            "tinyvoice-module-0.4.3-macos-26-x86_64.tar.gz",
-            "b253819adf530d0a97c0299850f4aa72574a4dc4147afce8677240b3abf06cbc",
+            "tinyvoice-module-0.4.4-macos-26-x86_64.tar.gz",
+            "50a7290feda8258ab44d736188cd6e7def9f87263b44437b8a8400d2c224ba8f",
         ),
         (
             "ubuntu-22.04-arm64",
-            "tinyvoice-module-0.4.3-ubuntu-22.04-arm64.tar.gz",
-            "dc3a472a525cfe91940bcb30696af3d5c5a2f1a2378d40d282b4834c28187750",
+            "tinyvoice-module-0.4.4-ubuntu-22.04-arm64.tar.gz",
+            "2955407077d89b29f19a82f693e2189201131b3415fa525f3f1077bf27198638",
         ),
         (
             "ubuntu-22.04-x86_64",
-            "tinyvoice-module-0.4.3-ubuntu-22.04-x86_64.tar.gz",
-            "f69566e150bc27b6bbf93eaf5fbf49221e2264bc983ea9f67c5fa96f039b2a3b",
+            "tinyvoice-module-0.4.4-ubuntu-22.04-x86_64.tar.gz",
+            "973c10d36651515016853804d696bcc0ac199700a12e7004f9bc9b27039f2aaf",
         ),
         (
             "ubuntu-24.04-arm64",
-            "tinyvoice-module-0.4.3-ubuntu-24.04-arm64.tar.gz",
-            "9cfe3429144f54d12cc3150b3e88ee77748015099b746cabd659bc78dcae8e30",
+            "tinyvoice-module-0.4.4-ubuntu-24.04-arm64.tar.gz",
+            "80f335294826d40ecd2327f5c9f953549a17d51de4f197346c4d43f4aff6e0a0",
         ),
         (
             "ubuntu-24.04-x86_64",
-            "tinyvoice-module-0.4.3-ubuntu-24.04-x86_64.tar.gz",
-            "06d1756f6b470034e83f40d61bdda7d353e9be9df9cdfbd5e6160bfcc300ef1f",
+            "tinyvoice-module-0.4.4-ubuntu-24.04-x86_64.tar.gz",
+            "4d4af5cc3caf06391165bc7c0318f88fb855219f50ec8e00e21fa4d60a6e7b2f",
         ),
         (
             "windows-11-arm64",
-            "tinyvoice-module-0.4.3-windows-11-arm64.zip",
-            "789ba0cbe7f46888493786d76e31b4c5e8c1c20375563c9632ff332f6718f972",
+            "tinyvoice-module-0.4.4-windows-11-arm64.zip",
+            "6c30bd3ced79fb8181aa5abb29bcd7b82d27f50e8baccdcbb84b9476a1d72a67",
         ),
         (
             "windows-2022-x86_64",
-            "tinyvoice-module-0.4.3-windows-2022-x86_64.zip",
-            "1c6259d330e5b134a829d4dbdfb8daa2d29f3754f51ab3507a3b28e51f63e9d2",
+            "tinyvoice-module-0.4.4-windows-2022-x86_64.zip",
+            "10212207d3e30c45025f5a124de543ea11803853c528f25937c380b7270641cc",
         ),
         (
             "windows-2025-x86_64",
-            "tinyvoice-module-0.4.3-windows-2025-x86_64.zip",
-            "b2311f4895ba74b5ec359202d06dc951c0430311f1e38d2dd659e2b030748059",
+            "tinyvoice-module-0.4.4-windows-2025-x86_64.zip",
+            "a1a6f9a161d858fa0d3da00d3d5a11a7af962bc99ff106cd2bbf58a4fe768d64",
         ),
     ];
     assert_eq!(record.assets.len(), expected.len());

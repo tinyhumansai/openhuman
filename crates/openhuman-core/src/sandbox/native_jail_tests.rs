@@ -23,6 +23,7 @@ fn planned_test_jail() -> crate::modules::tinybox::contract::NativeJailConfig {
         enforcement: crate::modules::tinybox::contract::JailEnforcement::Enforced,
         require_process_isolation: true,
         deny_read: Vec::new(),
+        deny_read_names: Vec::new(),
         resources: None,
     }
 }

@@ -93,6 +93,7 @@ pub(crate) fn host_jail(policy: &SandboxPolicy) -> NativeJailConfig {
         },
         require_process_isolation: false,
         deny_read: Vec::new(),
+        deny_read_names: Vec::new(),
         resources: None,
     }
 }

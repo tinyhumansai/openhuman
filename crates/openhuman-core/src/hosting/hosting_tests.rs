@@ -185,14 +185,14 @@ fn tool_declarations_match_the_released_module_contract() {
 #[test]
 fn the_module_registry_pins_the_released_hosts_artifact_set() {
     let record = crate::modules::registry::find("tinyhosts").expect("registered module");
-    assert_eq!(record.version, "0.4.6");
+    assert_eq!(record.version, "0.4.7");
     assert_eq!(record.assets.len(), 17);
     assert!(record.assets.iter().all(|asset| {
-        asset.archive.starts_with("tinyhosts-0.4.6-") && asset.sha256.len() == 64
+        asset.archive.starts_with("tinyhosts-0.4.7-") && asset.sha256.len() == 64
     }));
     assert_eq!(
         record.asset_for("ubuntu-24.04-x86_64").unwrap().sha256,
-        "e41702d214a71ece7e39474389df50d7ca652fc0471603b78b4d4f0c210afc7b"
+        "ee655fbe08b9087a376a60a7bc4756b5fedb1b95f104f50a03a49531351a0945"
     );
 }
 

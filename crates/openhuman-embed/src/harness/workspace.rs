@@ -181,7 +181,16 @@ impl ResolvedWorkspace {
                         what: "create a temporary workspace",
                         source,
                     })?;
-                let root = temp.path().to_path_buf();
+                // The secrets driver refuses a directory reached through a symlink,
+                // and the system temp dir is one on macOS (`/var` -> `/private/var`).
+                // This root is ours, so resolve it once here.
+                let root =
+                    temp.path()
+                        .canonicalize()
+                        .map_err(|source| HarnessError::Workspace {
+                            what: "resolve the temporary workspace",
+                            source,
+                        })?;
                 let workspace_dir = root.join("workspace");
                 let action_dir = action_dir_override
                     .map(Path::to_path_buf)

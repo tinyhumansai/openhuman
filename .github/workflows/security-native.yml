@@ -51,7 +51,15 @@ jobs:
           - os: windows-2025
             module_host_key: windows-2025-x86_64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # A macOS or Windows build of the three fixture feature sets needs more than
+    # an hour, and macOS runner speed varies by about a third between runs. The
+    # dependency cache does not shorten it much: most of the time goes to the
+    # workspace crates, which are rebuilt every run.
+    timeout-minutes: 120
+    env:
+      CARGO_INCREMENTAL: "0"
+      # Tests do not need full DWARF; file/line backtraces remain.
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
       - name: Enable long Git paths
         if: runner.os == 'Windows'

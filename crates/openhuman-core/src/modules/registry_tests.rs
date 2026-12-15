@@ -118,13 +118,13 @@ fn tinywallet_registry_matches_the_verified_v0300_release_manifest() {
 }
 
 #[test]
-fn tinybox_registry_matches_the_published_v026_release_manifest() {
+fn tinybox_registry_matches_the_published_v027_release_manifest() {
     let record = find("tinybox").expect("compiled TinyBox module");
-    assert_eq!(record.version, "0.2.6");
-    assert_eq!(tinybox_bus::CONTRACT_VERSION, (2, 4));
+    assert_eq!(record.version, "0.2.7");
+    assert_eq!(tinybox_bus::CONTRACT_VERSION, (2, 6));
     assert_eq!(
         record.release_url,
-        "https://github.com/tinyhumansai/tinybox/releases/tag/v0.2.6"
+        "https://github.com/tinyhumansai/tinybox/releases/tag/v0.2.7"
     );
 
     let actual = record
@@ -135,88 +135,88 @@ fn tinybox_registry_matches_the_published_v026_release_manifest() {
     let published = [
         (
             "archlinux-arm64",
-            "tinybox-0.2.6-archlinux-arm64.tar.gz",
-            "284cda47d58de498a02f9643243746deb858d8f71c8f54ccac7275f0965e3be1",
+            "tinybox-0.2.7-archlinux-arm64.tar.gz",
+            "ba9ec62b4b6a760abebb4ff2e246d710d7b3ff1243f95e91821c9c335a779821",
         ),
         (
             "archlinux-x86_64",
-            "tinybox-0.2.6-archlinux-x86_64.tar.gz",
-            "55f4ecda62225df11f6e546c13851c9a1a78ed3037f99394b955816f79ffce6b",
+            "tinybox-0.2.7-archlinux-x86_64.tar.gz",
+            "0383a231eadda30331403b014fde72e583ce9570e9b9c851c3774d7c12234dd1",
         ),
         (
             "fedora-43-arm64",
-            "tinybox-0.2.6-fedora-43-arm64.tar.gz",
-            "2e4d134f8dbdef9b41fba43036e5803babebb3d0f24bdfff341c8f29d25ae0d8",
+            "tinybox-0.2.7-fedora-43-arm64.tar.gz",
+            "b925a6108fc70d97ae01e57fe33b6fd058f75ef202476d21f8081c746834f609",
         ),
         (
             "fedora-43-x86_64",
-            "tinybox-0.2.6-fedora-43-x86_64.tar.gz",
-            "57a259f7297f5a7e20e9f9b8cb47c57d70a4edbaf6f6ea0d4c33f5f6321a66dc",
+            "tinybox-0.2.7-fedora-43-x86_64.tar.gz",
+            "694daddaca9bcecacde21ce12d8c2e31f66b64ba7c95dac4f9799ad1e0ebca72",
         ),
         (
             "fedora-44-arm64",
-            "tinybox-0.2.6-fedora-44-arm64.tar.gz",
-            "3ab57d75c478091384e23019e8fe7807ffddaaeb436b52b8d9604ac0336d9ceb",
+            "tinybox-0.2.7-fedora-44-arm64.tar.gz",
+            "90ea1ef0169aa25d8f95d039e5251d8384e3b17380ca54a8b2202f846ef92012",
         ),
         (
             "fedora-44-x86_64",
-            "tinybox-0.2.6-fedora-44-x86_64.tar.gz",
-            "6b9f65d8501ff0a32ee60f13c22e6501696d9722fd2951f73fbe5a796bb21eb9",
+            "tinybox-0.2.7-fedora-44-x86_64.tar.gz",
+            "76ae5195077eae11538b86805d1e8aeebb1b424ff340d7e9cc44019a7203b03b",
         ),
         (
             "macos-15-arm64",
-            "tinybox-0.2.6-macos-15-arm64.tar.gz",
-            "8d62d2e86c41a2220ca6c4d989fb116fb5e09664b6ead2b0cdccb984db50b068",
+            "tinybox-0.2.7-macos-15-arm64.tar.gz",
+            "8d4683f14d3461075f8f0c3dec854042c0571d51d6374fa1672d3faae6746e6a",
         ),
         (
             "macos-15-x86_64",
-            "tinybox-0.2.6-macos-15-x86_64.tar.gz",
-            "8e4f2ebde00a6f8a06445b310df7417de5877c8bdb7d6fbe7ae5653d003f7afa",
+            "tinybox-0.2.7-macos-15-x86_64.tar.gz",
+            "038606bc3cf60bc08c0c59ae846edd0560ff0da5bcd083d23e69799143d4ce9a",
         ),
         (
             "macos-26-arm64",
-            "tinybox-0.2.6-macos-26-arm64.tar.gz",
-            "a9c14971de977c02202197a57329de9c73275e09b13cdaa4b2726472b711f718",
+            "tinybox-0.2.7-macos-26-arm64.tar.gz",
+            "57c67081ff11e4e11ede814ef83e3f6c68bf6e955d68ace9eac06f906685a52c",
         ),
         (
             "macos-26-x86_64",
-            "tinybox-0.2.6-macos-26-x86_64.tar.gz",
-            "c63f858405bdbe38f6635b77cb79cc45b11fbe186e69ca03b5d88cb2a7df7696",
+            "tinybox-0.2.7-macos-26-x86_64.tar.gz",
+            "0ecf77aaf89cfc58f4f23129263c2fd03b7a564a562e10183e3ef3f56bd964ef",
         ),
         (
             "ubuntu-22.04-arm64",
-            "tinybox-0.2.6-ubuntu-22.04-arm64.tar.gz",
-            "a8b79919554b603022b1acf028cc75594b999569b242f12630ec0f1c13ce7a8b",
+            "tinybox-0.2.7-ubuntu-22.04-arm64.tar.gz",
+            "05f69e0d687f3403c43d95bebd9296580cc44e8bb5ec5aeb5f9d01975624792d",
         ),
         (
             "ubuntu-22.04-x86_64",
-            "tinybox-0.2.6-ubuntu-22.04-x86_64.tar.gz",
-            "9df93f7112ce5f05285446c75891d886dfe9228c7f2b42620f8d9ec68ec9e0a1",
+            "tinybox-0.2.7-ubuntu-22.04-x86_64.tar.gz",
+            "c651939a4849305bb6d3eaf08f9aac11eaa9490d0627c518ba8bb173717c45ad",
         ),
         (
             "ubuntu-24.04-arm64",
-            "tinybox-0.2.6-ubuntu-24.04-arm64.tar.gz",
-            "422bec85c4e45953fc830aab4d7f9774e91df46c533b53028db6eb51b7a982f8",
+            "tinybox-0.2.7-ubuntu-24.04-arm64.tar.gz",
+            "227595108c671325b8432537951f3069630f31d77973ed666072a2c3fa0fdb26",
         ),
         (
             "ubuntu-24.04-x86_64",
-            "tinybox-0.2.6-ubuntu-24.04-x86_64.tar.gz",
-            "576c03733c70bba869647ab1fc137b6b941aee977c322494df0e72e4194705ee",
+            "tinybox-0.2.7-ubuntu-24.04-x86_64.tar.gz",
+            "3b65fb2a8ba720d98af2ce3ce785f05d6080abc91bd68e9c3ba18032adc2bc53",
         ),
         (
             "windows-11-arm64",
-            "tinybox-0.2.6-windows-11-arm64.zip",
-            "7400205c377b2803ba89a8be5e78cb06307da113d452582be8cfe04afd7c877c",
+            "tinybox-0.2.7-windows-11-arm64.zip",
+            "32295ae268f4cc97b085d955f2d8fe6f90928e18c4afe4f98b0a4e580cc151bc",
         ),
         (
             "windows-2022-x86_64",
-            "tinybox-0.2.6-windows-2022-x86_64.zip",
-            "4cad9cad7f79502757583d46134ee25bf80d0d9745d889f91e3e68b98bc1cd0a",
+            "tinybox-0.2.7-windows-2022-x86_64.zip",
+            "d39a317cfc06e4ac2c663ebb78a1f6482aa3e753b76d1ae5890fd24c5fefefe0",
         ),
         (
             "windows-2025-x86_64",
-            "tinybox-0.2.6-windows-2025-x86_64.zip",
-            "a21e2d12a1ad844abad51f584c9ffb6fa5a8bb9c5900f8713a4f89e5bd70dfaf",
+            "tinybox-0.2.7-windows-2025-x86_64.zip",
+            "9d6382864034da3f951e415413b65192a2b54d6dd9c5ea84d6316dd69203ba33",
         ),
     ];
 
@@ -224,13 +224,13 @@ fn tinybox_registry_matches_the_published_v026_release_manifest() {
     assert_eq!(actual, published);
 }
 #[test]
-fn tinymcp_registry_matches_the_published_v0206_release_manifest() {
+fn tinymcp_registry_matches_the_published_v0207_release_manifest() {
     let record = find("tinymcp").expect("compiled TinyMCP module");
-    assert_eq!(record.version, "0.20.6");
-    assert_eq!(tinymcp_bus::CONTRACT_VERSION, (1, 28));
+    assert_eq!(record.version, "0.20.7");
+    assert_eq!(tinymcp_bus::CONTRACT_VERSION, (1, 32));
     assert_eq!(
         record.release_url,
-        "https://github.com/tinyhumansai/tinymcp/releases/tag/v0.20.6"
+        "https://github.com/tinyhumansai/tinymcp/releases/tag/v0.20.7"
     );
     let actual = record
         .assets
@@ -240,88 +240,88 @@ fn tinymcp_registry_matches_the_published_v0206_release_manifest() {
     let published = [
         (
             "archlinux-rolling-arm64",
-            "tinymcp-0.20.6-archlinux-arm64.tar.gz",
-            "af521ed1dcc7bf781a5def1d99356b529bb5bfafc38295d4fa370884b4f4946c",
+            "tinymcp-0.20.7-archlinux-arm64.tar.gz",
+            "52d58b47dc049883fc38d4061b9c3d0e428a0802bdd5f9311c3cbf4a0cced144",
         ),
         (
             "archlinux-rolling-x86_64",
-            "tinymcp-0.20.6-archlinux-x86_64.tar.gz",
-            "8968cdeca99b4282c0ee17b04817552a51b8341589d437ba4c76782872ab6fbb",
+            "tinymcp-0.20.7-archlinux-x86_64.tar.gz",
+            "4dda0d6be56874158d088e09d32670b144c0a76b0e0beb04e27e441535d15142",
         ),
         (
             "fedora-43-arm64",
-            "tinymcp-0.20.6-fedora-43-arm64.tar.gz",
-            "c5dc43b7f923ae23009f449c9ec62fbe3b474834b775e3c22b6266fd23cd891b",
+            "tinymcp-0.20.7-fedora-43-arm64.tar.gz",
+            "772b17bf751b70396de6054aecc79b39979dbd5660c6055ba5ce62edfd3c3db1",
         ),
         (
             "fedora-43-x86_64",
-            "tinymcp-0.20.6-fedora-43-x86_64.tar.gz",
-            "598ab75907d76a829e41e8d3efe78e9f65bfb74e0fd565b07d861ed9c7b9bed5",
+            "tinymcp-0.20.7-fedora-43-x86_64.tar.gz",
+            "4350f41ebb2cd7c27c6c85cf666521611effd88c67411cb5385602652dc0a5a9",
         ),
         (
             "fedora-44-arm64",
-            "tinymcp-0.20.6-fedora-44-arm64.tar.gz",
-            "7cf36b64af0b22723f4cea25ba5e9d08219fbeb26885fddf002f5669f963da93",
+            "tinymcp-0.20.7-fedora-44-arm64.tar.gz",
+            "e22ce2f5c01d12c6cf4b78d705512e60fca53a6b9e1e0e660948d827887f7b66",
         ),
         (
             "fedora-44-x86_64",
-            "tinymcp-0.20.6-fedora-44-x86_64.tar.gz",
-            "388e9ee9da761a608dcb4eeb433b56d5bace5c099e4fe0fa155889777903a74e",
+            "tinymcp-0.20.7-fedora-44-x86_64.tar.gz",
+            "2da4fc37e80ff2eedb474f5b34b9ea6b3dedde5d63b9cf78ea4219a91c73f80a",
         ),
         (
             "macos-15-arm64",
-            "tinymcp-0.20.6-macos-15-arm64.tar.gz",
-            "de7ea2933772e1addf207480850e7eeab4c18d8a410d1b62e4c02a3e42cfc26b",
+            "tinymcp-0.20.7-macos-15-arm64.tar.gz",
+            "96efbb3eea7345283b231efb4f00fa6547f77dbced8517f93fa42c15b39cd560",
         ),
         (
             "macos-15-x86_64",
-            "tinymcp-0.20.6-macos-15-x86_64.tar.gz",
-            "f2c56a2fe9b3762e4879ccb1d7bac4a101e2c758ed2726bf9b6aa5baf6dffeb7",
+            "tinymcp-0.20.7-macos-15-x86_64.tar.gz",
+            "2e1bdd7ea32ff4bebc2b52ccb82f84cfc73144823fab0ef6caecff2b3aa2cdd6",
         ),
         (
             "macos-26-arm64",
-            "tinymcp-0.20.6-macos-26-arm64.tar.gz",
-            "b2117c4dc28c0846c395b0e7564354476b55fdff867c5698f38a967e29ea03d3",
+            "tinymcp-0.20.7-macos-26-arm64.tar.gz",
+            "277a3ac228eda959d0cc2bbce8be821cedb3cdf5b34a12416a01163471fe3e82",
         ),
         (
             "macos-26-x86_64",
-            "tinymcp-0.20.6-macos-26-x86_64.tar.gz",
-            "ef26b7c7fed734c0d31a6d40259e4c500c5ed6bfde367dcc8fcfee7d0a32bd71",
+            "tinymcp-0.20.7-macos-26-x86_64.tar.gz",
+            "8bb28763903ff221ceedfa1d397c7b49dcafa1ec268174575f62243ba643ee2a",
         ),
         (
             "ubuntu-22.04-arm64",
-            "tinymcp-0.20.6-ubuntu-22.04-arm64.tar.gz",
-            "e0eaed91578641ba6548fae2a98a95aa6077eddfd0c6f82186df3ba10ce71f39",
+            "tinymcp-0.20.7-ubuntu-22.04-arm64.tar.gz",
+            "2fa08482db5fcc34201bbbdaa8b584db285542b0741e40d5fc9c50399dc000a6",
         ),
         (
             "ubuntu-22.04-x86_64",
-            "tinymcp-0.20.6-ubuntu-22.04-x86_64.tar.gz",
-            "f8634b838e8329ffbd056a109abd9ad8b1bd8e89b6bb78bbb85c52d5e56f66a9",
+            "tinymcp-0.20.7-ubuntu-22.04-x86_64.tar.gz",
+            "f29fe3e743a6c47b29fa314abad2ac82cc95618e03e03cf7b0fe5df46f14d008",
         ),
         (
             "ubuntu-24.04-arm64",
-            "tinymcp-0.20.6-ubuntu-24.04-arm64.tar.gz",
-            "06cbb7c1e1040d8fa5fd1a8f11b57405e389d08478df3c66b161ab471984d7f5",
+            "tinymcp-0.20.7-ubuntu-24.04-arm64.tar.gz",
+            "8931341c7fa83f78c41c177d0ab1019bce04bf4f8446f373c8d40b2e94150309",
         ),
         (
             "ubuntu-24.04-x86_64",
-            "tinymcp-0.20.6-ubuntu-24.04-x86_64.tar.gz",
-            "b295e155e819ac56dd2c1e1fd8c895012ea442d77a35b552f1096703a2c7cc37",
+            "tinymcp-0.20.7-ubuntu-24.04-x86_64.tar.gz",
+            "3acea494738ba99acecbe20c63191710e1366861b4d7075e05df5e6aaefd0337",
         ),
         (
             "windows-11-arm64",
-            "tinymcp-0.20.6-windows-11-arm64.zip",
-            "37fbec7c0d8c040ac6278cff59c75aeb3f4cefb3f4cfb05cab576e8f8d6712b5",
+            "tinymcp-0.20.7-windows-11-arm64.zip",
+            "7304e873eab02ab078195ea7bf26c7b42312eb300a49ff45233ad49840ea7486",
         ),
         (
             "windows-2022-x86_64",
-            "tinymcp-0.20.6-windows-2022-x86_64.zip",
-            "41572a71adde15fcadf32d64687da34cf31947123b4e132acd7189e432f50c07",
+            "tinymcp-0.20.7-windows-2022-x86_64.zip",
+            "c32f4b356644bf8ae54a8453abcb761dbce14dc693e3662ee6e719daf7288974",
         ),
         (
             "windows-2025-x86_64",
-            "tinymcp-0.20.6-windows-2025-x86_64.zip",
-            "df9a8467b16782ccba2634910714d24f940e2366243537efa24edc88b0712434",
+            "tinymcp-0.20.7-windows-2025-x86_64.zip",
+            "1fb2b3261291c056ccda0af4f04e4752818439d7b6a5e18c41169f2fc8c67a9e",
         ),
     ];
 
@@ -570,10 +570,10 @@ fn tinysearch_registry_matches_bus_contract_and_published_release() {
     let search = find("tinysearch").expect("compiled search module");
     assert_eq!(search.bus_name, tinysearch_bus::names::INTERFACE);
     assert_eq!(search.object_path, tinysearch_bus::names::OBJECT_PATH);
-    assert_eq!(search.version, "0.5.7");
+    assert_eq!(search.version, "0.5.8");
     assert_eq!(tinysearch_bus::CONTRACT_VERSION, (2, 2));
     assert_eq!(
         search.asset_for("ubuntu-24.04-x86_64").unwrap().sha256,
-        "80b3eff3095160b126f44949c500818a1765ea41512c2ca1ea9c3b361875ecb8"
+        "bf82d1eddffd9c6ff7e500aa6ada50877e4a106163c9b2e3420617885f27bb7d"
     );
 }

@@ -203,6 +203,7 @@ impl BoxPlan {
             // Resource-aware members carry explicit limits separately. The
             // legacy field has concrete defaults and would invent bounds the
             // policy module did not request.
+            deny_read_names: Vec::new(),
             resources: None,
         };
         Ok(Self {
@@ -237,6 +238,7 @@ impl BoxPlan {
                 enforcement: JailEnforcement::Declared,
                 require_process_isolation: false,
                 deny_read: Vec::new(),
+                deny_read_names: Vec::new(),
                 resources: None,
             },
             network: NetworkPolicy::Open,

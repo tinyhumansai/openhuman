@@ -6,6 +6,11 @@ fn ephemeral_creates_both_dirs_and_removes_them_on_drop() {
     {
         let resolved = ResolvedWorkspace::resolve(&Workspace::Ephemeral, None).expect("resolve");
         assert!(resolved.workspace_dir.is_dir());
+        // No symlinked ancestor: the secrets driver would refuse one.
+        assert_eq!(
+            resolved.workspace_dir.canonicalize().unwrap(),
+            resolved.workspace_dir
+        );
         assert!(resolved.action_dir.is_dir());
         root = resolved
             .workspace_dir
