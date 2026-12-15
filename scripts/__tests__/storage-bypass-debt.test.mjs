@@ -438,6 +438,46 @@ test("a unique unchanged writer may move during a module split", () => {
   );
 });
 
+test("core debt may move into another crate, but not grow there", () => {
+  const old = {
+    rule: "json-write",
+    path: "crates/openhuman-core/src/platform/service/linux.rs",
+    text: "fs::write(&file, unit)?;",
+    occurrence: 1,
+  };
+  const moved = {
+    ...old,
+    path: "crates/openhuman-platform/src/service/linux.rs",
+    classification: "machine",
+    reason: "Per-machine OS service unit file written for the user service manager.",
+    issue: "https://github.com/tinyhumansai/openhuman/issues/7428",
+  };
+  const site = { rule: moved.rule, path: moved.path, text: moved.text, occurrence: 1 };
+  const changedPaths = new Set([old.path, moved.path]);
+
+  // Git saw the rename, so the history baseline already carries the new path.
+  const renamed = { baseline: [{ ...old, path: moved.path }], extension: [], findings: [site], changedPaths };
+  assert.deepEqual(validateCoverageDebt([site], [], [moved], renamed), []);
+
+  // A split Git reports as delete + add still carries the one matching site.
+  const split = { baseline: [old], extension: [], findings: [old], changedPaths };
+  assert.deepEqual(validateCoverageDebt([site], [], [moved], split), []);
+
+  // A second, new writer in the new crate is still growth.
+  const added = { ...moved, text: "fs::write(&other, bytes)?;" };
+  const addedSite = { ...site, text: added.text };
+  assert.match(
+    validateCoverageDebt([site, addedSite], [], [moved, added], split).join("\n"),
+    /Extension growth forbidden: .*fs::write\(&other/,
+  );
+
+  // A copy that leaves the core site in place is not a move.
+  assert.match(
+    validateCoverageDebt([old, site], [old], [moved], split).join("\n"),
+    /Extension growth forbidden/,
+  );
+});
+
 test("a unique extension writer survives a heavy rewrite move Git misses", () => {
   const root = mkdtempSync(join(tmpdir(), "storage-debt-rewrite-move-"));
   const git = (...args) => execFileSync("git", args, {

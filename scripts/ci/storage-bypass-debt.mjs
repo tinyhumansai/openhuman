@@ -203,11 +203,19 @@ export function validateCoverageDebt(findings, baseline, extension, history) {
     if (oldExtension) {
       for (const record of extension) {
         if (oldExtension.has(key(record))) continue;
+        // A core site that moves into another crate (a crate split) leaves the
+        // core baseline and becomes extension debt. `history.baseline` already
+        // follows Git renames, so a renamed file keeps its exact key; the
+        // same-site match below covers a split Git does not see as a rename.
+        if (oldCore.has(key(record))) {
+          movedExtension.add(key(record));
+          continue;
+        }
         const sameSite = (candidate) =>
           candidate.rule === record.rule &&
           candidate.text === record.text &&
           candidate.occurrence === record.occurrence;
-        const previous = history.extension.filter(
+        const previous = [...history.extension, ...history.baseline].filter(
           (candidate) =>
             sameSite(candidate) &&
             !actual.has(key(candidate)) &&
