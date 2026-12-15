@@ -22,6 +22,7 @@
 // Area flags come from CI_AREA_* (see AREA_ENV). Outputs, under --out:
 //   logs/<lane>.log     full output of each lane
 //   lcov/*.info         coverage written by the coverage checks
+//   lcov/checkout-root.txt  checkout path recorded in those reports
 //   ci-timings.json     per-check outcome, timings, target-dir sizes
 // and a per-check outcome table in $GITHUB_STEP_SUMMARY.
 //
@@ -766,6 +767,8 @@ async function main() {
   const out = resolve(ROOT, args.out);
   mkdirSync(join(out, "logs"), { recursive: true });
   mkdirSync(join(out, "lcov"), { recursive: true });
+  // Carry the producer path with the lcov artifacts for cross-runner diff-cover.
+  writeFileSync(join(out, "lcov", "checkout-root.txt"), `${ROOT}\n`);
   mkdirSync(join(out, "status"), { recursive: true });
 
   if (args.detach) {
