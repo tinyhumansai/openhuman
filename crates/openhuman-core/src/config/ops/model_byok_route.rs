@@ -17,7 +17,7 @@ pub(super) struct ExplicitRolePins {
 pub(super) const BYOK_INFERENCE_SLUG: &str = "byok-inference";
 
 /// Two endpoints are the same route if they differ only by trailing slashes.
-fn same_endpoint(a: &str, b: &str) -> bool {
+pub(in crate::config::ops) fn same_endpoint(a: &str, b: &str) -> bool {
     a.trim().trim_end_matches('/') == b.trim().trim_end_matches('/')
 }
 
@@ -112,6 +112,7 @@ pub(super) fn complete_byok_route(config: &mut Config, explicit: &ExplicitRolePi
                 endpoint: endpoint.clone(),
                 auth_style: AuthStyle::Bearer,
                 default_model: Some(model.clone()),
+                headers: Default::default(),
             });
             BYOK_INFERENCE_SLUG.to_string()
         }

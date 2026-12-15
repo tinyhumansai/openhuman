@@ -1,6 +1,7 @@
 //! `<slug>:<model>` BYOK cloud providers: shared slug resolution (model fallback,
 //! abstract-tier remapping, credentials, codex routing) and the crate-native builders.
 
+use super::request_identity::{apply_request_identity, route_headers};
 use super::{
     access_gates::enforce_local_only_inference,
     cloud_spec,
@@ -14,6 +15,7 @@ use super::{
 use crate::config::ops::resolve_primary_cloud_provider_string;
 use crate::config::schema::cloud_providers::AuthStyle;
 use crate::config::Config;
+use crate::core::runtime::turn_origin::AgentTurnOrigin;
 use crate::inference::provider::fallback_diagnostics;
 use crate::inference::provider::openai_codex::resolve_openai_codex_routing_for_inspection;
 use crate::security::egress::EgressLedger;
@@ -379,6 +381,7 @@ pub(super) async fn try_create_cloud_slug_chat_model_for_inspection_with_identit
         true,
         &EgressLedger::none(),
         extensions,
+        None,
         CredentialAccess::Inspection,
         inspection_credential.as_ref(),
         Some(&mut identity),
@@ -420,6 +423,7 @@ pub(super) async fn try_create_cloud_slug_chat_model_with_native_tools_and_acces
         native_tool_calling,
         egress,
         extensions,
+        crate::core::runtime::CoreContext::current_turn_origin().as_ref(),
         credential_access,
         inspection_credential,
         inspection_identity,
@@ -454,6 +458,7 @@ pub(super) async fn try_create_cloud_slug_chat_model_from_string_with_native_too
         native_tool_calling,
         egress,
         extensions.as_ref(),
+        crate::core::runtime::CoreContext::current_turn_origin().as_ref(),
         CredentialAccess::Runtime(&RuntimeCredentialSnapshot::default()),
         None,
         None,
@@ -476,6 +481,7 @@ pub(super) async fn try_create_cloud_slug_chat_model_from_string_with_native_too
         native_tool_calling,
         egress,
         extensions,
+        None,
         CredentialAccess::Runtime(&RuntimeCredentialSnapshot::default()),
         None,
         None,
@@ -490,6 +496,7 @@ pub(super) async fn try_create_cloud_slug_chat_model_from_string_with_native_too
     native_tool_calling: bool,
     egress: &EgressLedger,
     extensions: Option<&crate::core::slots::Extensions>,
+    turn_origin: Option<&AgentTurnOrigin>,
     credential_access: CredentialAccess<'_>,
     inspection_credential: Option<&super::credentials::ReadOnlyCloudCredential>,
     mut inspection_identity: Option<
@@ -555,23 +562,15 @@ pub(super) async fn try_create_cloud_slug_chat_model_from_string_with_native_too
     // model; Codex OAuth routes to the Responses API with its headers / UA /
     // query; every other Bearer/Anthropic/None slug uses Chat Completions (or
     // the Anthropic Messages adapter for a first-party native-tools endpoint).
-    let mut extra_headers: Vec<(String, String)> = config
-        .ephemeral_route
-        .as_ref()
-        .filter(|route| {
-            slug == crate::config::schema::ephemeral_route::EPHEMERAL_ROUTE_SLUG
-                && route.endpoint == entry.endpoint
-        })
-        .map(|route| route.headers.clone())
-        .unwrap_or_default();
-    let default_provider_options = config
-        .ephemeral_route
-        .as_ref()
-        .filter(|route| {
-            slug == crate::config::schema::ephemeral_route::EPHEMERAL_ROUTE_SLUG
-                && route.endpoint == entry.endpoint
-        })
-        .and_then(|route| route.provider_options.clone());
+    let ephemeral_route = config.ephemeral_route.as_ref().filter(|route| {
+        slug == crate::config::schema::ephemeral_route::EPHEMERAL_ROUTE_SLUG
+            && route.endpoint == entry.endpoint
+    });
+    let mut extra_headers = match route_headers(entry, ephemeral_route) {
+        Ok(headers) => headers,
+        Err(error) => return Some(Err(anyhow::anyhow!(error))),
+    };
+    let default_provider_options = ephemeral_route.and_then(|route| route.provider_options.clone());
     let mut extra_query_params: Vec<(String, String)> = Vec::new();
     let mut user_agent: Option<String> = None;
     let mut codex_route: Option<&tinyinference_llm::providers::openai::codex::OpenAiCodexRouting> =
@@ -672,6 +671,14 @@ pub(super) async fn try_create_cloud_slug_chat_model_from_string_with_native_too
             )));
         }
     }
+
+    // `User-Agent` and the OpenCode Go session (#7865); configured headers win.
+    apply_request_identity(
+        &entry.endpoint,
+        turn_origin,
+        &mut extra_headers,
+        &mut user_agent,
+    );
 
     // Egress spine (privacy epic S2, #4436): committed to a BYOK cloud slug here
     // — past the managed/bespoke returns and the access

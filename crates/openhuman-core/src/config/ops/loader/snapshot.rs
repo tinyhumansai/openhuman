@@ -22,6 +22,11 @@ pub async fn snapshot_config_json(config: &Config) -> Result<serde_json::Value, 
     let mut value = serde_json::to_value(&masked).map_err(|e| e.to_string())?;
     // Channel secrets that are not sealed on disk are not in that list.
     mask_secret_named_strings_outside_data_keyed_maps(&mut value);
+    // That pass blanks a header whose name ends in `token` or `secret`; a
+    // client that echoes the snapshot back on save would then overwrite the
+    // stored value with "". Put the placeholder back, the one value the save
+    // path recognizes as an echo (#7865).
+    restore_provider_header_placeholders(&mut value, &masked);
     // A broker URL may carry credentials too; show it redacted.
     if let Some(url) = config.inbound.queue_url.as_deref() {
         value["inbound"]["queue_url"] =
@@ -45,7 +50,8 @@ pub async fn snapshot_config_json(config: &Config) -> Result<serde_json::Value, 
 }
 
 /// Credentials the config holds outside the sealed list: MCP server auth,
-/// environment, arguments and endpoint, MCP client capabilities, and proxy
+/// environment, arguments and endpoint, cloud provider headers, MCP client
+/// capabilities, and proxy
 /// URLs, which may carry userinfo.
 fn mask_unsealed_credentials(config: &mut Config) {
     use crate::config::schema::storage::redact_url;
@@ -74,6 +80,12 @@ fn mask_unsealed_credentials(config: &mut Config) {
             _ => server.auth = McpAuthConfig::None,
         }
     }
+    // Any provider header can hold a key (`Authorization`, `x-tenant`), so
+    // every value goes; the names stay.
+    for provider in &mut config.cloud_providers {
+        provider.headers =
+            crate::config::schema::cloud_providers::redacted_headers(&provider.headers);
+    }
     // Client-declared metadata with free-form keys (an `Authorization` entry
     // has no credential-shaped name), and nothing displays it.
     blank_strings(&mut config.mcp_client.client_identity.capabilities);
@@ -87,6 +99,21 @@ fn mask_unsealed_credentials(config: &mut Config) {
     .flatten()
     {
         *url = redact_url(url);
+    }
+}
+
+/// Sets every provider header value in `value` back to the redaction
+/// placeholder, after the generic masker has blanked some of them.
+fn restore_provider_header_placeholders(value: &mut serde_json::Value, config: &Config) {
+    let Some(serde_json::Value::Array(entries)) = value.get_mut("cloud_providers") else {
+        return;
+    };
+    for (entry, provider) in entries.iter_mut().zip(&config.cloud_providers) {
+        if let Ok(headers) = serde_json::to_value(
+            crate::config::schema::cloud_providers::redacted_headers(&provider.headers),
+        ) {
+            entry["headers"] = headers;
+        }
     }
 }
 
@@ -250,6 +277,9 @@ pub async fn client_config_json(config: &Config) -> serde_json::Value {
                 "endpoint": c.endpoint,
                 "auth_style": c.auth_style.as_str(),
                 "ca_cert_pem": config.cloud_provider_ca_certs.get(&c.slug),
+                // Names only: header values may be secrets and this snapshot
+                // goes to the UI.
+                "headers": crate::config::schema::cloud_providers::redacted_headers(&c.headers),
             })
         })
         .collect();

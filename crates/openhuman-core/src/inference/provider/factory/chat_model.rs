@@ -285,6 +285,7 @@ impl OpenHumanModelFactory<'_> {
                         request.opts.native_tools,
                         self.egress,
                         context_extensions,
+                        self.ctx.turn_origin_or_scoped().as_ref(),
                         CredentialAccess::Runtime(&self.credentials),
                         None,
                         None,
