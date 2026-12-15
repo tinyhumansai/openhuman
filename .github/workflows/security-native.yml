@@ -51,9 +51,11 @@ jobs:
           - os: windows-2025
             module_host_key: windows-2025-x86_64
     runs-on: ${{ matrix.os }}
-    # A cold macOS or Windows build of the three fixture feature sets needs more
-    # than an hour, and the build cache is only saved when the job finishes.
-    timeout-minutes: 90
+    # A macOS or Windows build of the three fixture feature sets needs more than
+    # an hour, and macOS runner speed varies by about a third between runs. The
+    # dependency cache does not shorten it much: most of the time goes to the
+    # workspace crates, which are rebuilt every run.
+    timeout-minutes: 120
     env:
       CARGO_INCREMENTAL: "0"
       # Tests do not need full DWARF; file/line backtraces remain.
