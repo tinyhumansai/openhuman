@@ -1,16 +1,15 @@
 //! End-to-end coverage for the notification centre and the small platform namespaces that had no
 //! e2e target at all: `notification` (7 uncovered), `health` (2), `doctor` (2), `service`'s
-//! daemon-host pair, `provider_surfaces` (2) and `announcements` (1).
+//! daemon-host pair and `announcements` (1).
 //!
 //! Everything here goes over the real JSON-RPC surface (`build_core_http_router`) against an
 //! in-process axum mock for the hosted backend. Nothing reaches the network.
 //!
 //! This file is a **module** of the aggregated `raw_coverage_all` target, so it shares one process
 //! with ~76 sibling suites and libtest runs them concurrently. Every case that mutates
-//! process-global env (`HOME`, `BACKEND_URL`, …) holds `crate::SHARED_ENV_LOCK`, and the two
-//! process-global registries touched here — the health component registry and the
-//! `provider_surfaces` respond queue — are addressed with keys unique to this file so a sibling
-//! suite's rows cannot make an assertion here pass or fail by accident.
+//! process-global env (`HOME`, `BACKEND_URL`, …) holds `crate::SHARED_ENV_LOCK`, and the
+//! process-global health component registry is addressed with keys unique to this file so a
+//! sibling suite's rows cannot make an assertion here pass or fail by accident.
 //!
 //! Run with:
 //!   ~/tinyhuman/ci-slot.sh cargo test --test raw_coverage_all \
@@ -1155,169 +1154,6 @@ async fn service_daemon_host_preferences_round_trip_to_disk() {
         jsonrpc_error_message(&missing, "service_daemon_host_set without show_tray")
             .contains("show_tray"),
         "the error must name the missing field"
-    );
-
-    h.stop();
-}
-
-// ── provider surfaces ────────────────────────────────────────────────────────
-
-/// The local respond queue: ingest an event, see it in the queue, re-ingest and see it upserted
-/// rather than duplicated.
-///
-/// The queue is a process-global `Vec` shared with every suite in this binary, so the assertions
-/// are on rows keyed to this file (`provider = "e2e-surface"`), never on the queue's length.
-///
-/// Covers: `openhuman.provider_surfaces_ingest_event`,
-/// `openhuman.provider_surfaces_list_queue`.
-#[tokio::test]
-async fn provider_surfaces_respond_queue_upserts_by_event_identity() {
-    let _env_lock = platform_e2e_env_lock_async().await;
-    let h = Harness::start(default_state()).await;
-
-    let event = json!({
-        "provider": "e2e-surface",
-        "account_id": "acct-7",
-        "event_kind": "message",
-        "entity_id": "msg-1",
-        "thread_id": "thr-1",
-        "title": "Ping",
-        "snippet": "are you around?",
-        "sender_name": "A Colleague",
-        "timestamp": "2026-09-07T10:00:00Z",
-        "requires_attention": true
-    });
-
-    let ingested = post_json_rpc(
-        &h.rpc_base,
-        9501,
-        "openhuman.provider_surfaces_ingest_event",
-        event.clone(),
-    )
-    .await;
-    let result = assert_no_jsonrpc_error(&ingested, "provider_surfaces_ingest_event");
-    let item = result
-        .get("data")
-        .unwrap_or_else(|| panic!("ingest returns an ApiEnvelope with a data member: {result}"));
-    assert_eq!(
-        item.get("id").and_then(Value::as_str),
-        Some("e2e-surface:acct-7:message:msg-1"),
-        "the queue id is derived from provider:account:kind:entity — that composite is what \
-         makes a re-delivery an upsert instead of a duplicate: {item}"
-    );
-    assert_eq!(
-        item.get("status").and_then(Value::as_str),
-        Some("pending"),
-        "a newly queued item starts pending: {item}"
-    );
-    assert_eq!(
-        item.get("requires_attention").and_then(Value::as_bool),
-        Some(true)
-    );
-    assert_eq!(item.get("title").and_then(Value::as_str), Some("Ping"));
-    assert!(
-        result
-            .get("meta")
-            .and_then(|m| m.get("request_id"))
-            .and_then(Value::as_str)
-            .map(|id| !id.is_empty())
-            .unwrap_or(false),
-        "the envelope carries a request id: {result}"
-    );
-    assert!(
-        result.get("error").map(Value::is_null).unwrap_or(true),
-        "a successful ingest leaves the envelope's error member null: {result}"
-    );
-
-    // ── re-ingest with a changed title: same identity ⇒ one row, updated in place.
-    let mut updated_event = event.clone();
-    updated_event["title"] = json!("Ping (edited)");
-    updated_event["requires_attention"] = json!(false);
-    let reingested = post_json_rpc(
-        &h.rpc_base,
-        9502,
-        "openhuman.provider_surfaces_ingest_event",
-        updated_event,
-    )
-    .await;
-    assert_no_jsonrpc_error(&reingested, "provider_surfaces_ingest_event (upsert)");
-
-    let listed = post_json_rpc(
-        &h.rpc_base,
-        9503,
-        "openhuman.provider_surfaces_list_queue",
-        json!({}),
-    )
-    .await;
-    let result = assert_no_jsonrpc_error(&listed, "provider_surfaces_list_queue");
-    let items = result
-        .get("data")
-        .and_then(|d| d.get("items"))
-        .and_then(Value::as_array)
-        .unwrap_or_else(|| panic!("list_queue returns data.items: {result}"));
-    let ours: Vec<_> = items
-        .iter()
-        .filter(|i| i.get("provider").and_then(Value::as_str) == Some("e2e-surface"))
-        .collect();
-    assert_eq!(
-        ours.len(),
-        1,
-        "re-ingesting the same provider/account/kind/entity must upsert, not append: {result}"
-    );
-    assert_eq!(
-        ours[0].get("title").and_then(Value::as_str),
-        Some("Ping (edited)"),
-        "the upsert must carry the newer field values: {}",
-        ours[0]
-    );
-    assert_eq!(
-        ours[0].get("requires_attention").and_then(Value::as_bool),
-        Some(false),
-        "the upsert must overwrite requires_attention, not OR it: {}",
-        ours[0]
-    );
-    assert_eq!(
-        result
-            .get("data")
-            .and_then(|d| d.get("count"))
-            .and_then(Value::as_u64),
-        Some(items.len() as u64),
-        "the reported count must match the items actually returned: {result}"
-    );
-
-    // ── the event contract is strict on both sides: unknown fields and missing ones both fail.
-    let mut unknown_field = event.clone();
-    unknown_field["not_a_real_field"] = json!("surprise");
-    let rejected = post_json_rpc(
-        &h.rpc_base,
-        9504,
-        "openhuman.provider_surfaces_ingest_event",
-        unknown_field,
-    )
-    .await;
-    let message = jsonrpc_error_message(&rejected, "ingest_event with an unknown field");
-    assert!(
-        message.contains("not_a_real_field"),
-        "an undeclared key must be refused naming it — `core::all::validate_params` rejects it \
-         against the schema, and `ProviderEvent`'s `deny_unknown_fields` is the second line of \
-         defence behind that; got: {message}"
-    );
-
-    let mut missing_timestamp = event.clone();
-    missing_timestamp
-        .as_object_mut()
-        .expect("object")
-        .remove("timestamp");
-    let rejected = post_json_rpc(
-        &h.rpc_base,
-        9505,
-        "openhuman.provider_surfaces_ingest_event",
-        missing_timestamp,
-    )
-    .await;
-    assert!(
-        jsonrpc_error_message(&rejected, "ingest_event without timestamp").contains("timestamp"),
-        "a missing required field must name itself"
     );
 
     h.stop();

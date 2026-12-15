@@ -596,12 +596,6 @@ fn build_registered_controllers() -> Vec<GroupedController> {
         DomainGroup::Web3,
         crate::web3::all_web3_registered_controllers(),
     );
-    // Local assistive surfaces over third-party provider apps
-    push(
-        &mut controllers,
-        DomainGroup::Desktop,
-        crate::desktop::provider_surfaces::all_provider_surfaces_registered_controllers(),
-    );
     // Voice transcription and synthesis (gated behind the `voice` feature).
     #[cfg(feature = "voice")]
     push_entries(

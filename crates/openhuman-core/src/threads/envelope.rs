@@ -1,9 +1,7 @@
 //! The `{data, error, meta}` response envelope a few JSON-RPC surfaces share,
 //! and the helpers that build it.
 //!
-//! `threads` owns it (its `threads.*` responses use it); the desktop
-//! provider surfaces (`crate::desktop::provider_surfaces`) reuse the same
-//! shape and helpers rather than declaring a second copy.
+//! `threads` owns it (its `threads.*` responses use it).
 
 use std::collections::BTreeMap;
 
