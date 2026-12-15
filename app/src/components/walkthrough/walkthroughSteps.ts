@@ -103,7 +103,11 @@ export function createWalkthroughSteps(
       target: '[data-walkthrough="settings-menu"]',
       title: t('walkthrough.steps.settings.title'),
       content: t('walkthrough.steps.settings.content'),
-      placement: 'top',
+      // SettingsSidebar is a full-height left rail (TwoPaneNav, h-full), so
+      // `top`/`bottom` has neither enough headroom above (clips under macOS
+      // traffic lights) nor room below; `right-start` places the tooltip beside
+      // the rail over the settings content pane, clear of the window chrome.
+      placement: 'right-start',
       skipBeacon: true,
       before: async () => {
         navigate('/settings');
