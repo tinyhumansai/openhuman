@@ -258,6 +258,92 @@ function Select-OpenHumanWindowsAssetFromRelease {
   return $null
 }
 
+function Get-OpenHumanWindowsArchitecture {
+  <#
+  .SYNOPSIS
+    The machine architecture, lowercase (amd64, arm64, x86, ...).
+  .DESCRIPTION
+    A 32-bit PowerShell host on 64-bit Windows (SysWOW64) reports
+    PROCESSOR_ARCHITECTURE=x86; the machine's own architecture is in
+    PROCESSOR_ARCHITEW6432 there. .NET RuntimeInformation is the last resort.
+  #>
+  $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+  if (-not $arch) {
+    try {
+      $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
+    } catch {
+      $arch = ""
+    }
+  }
+  return "$arch".ToLowerInvariant()
+}
+
+function Get-OpenHumanInstalledExecutableCandidates {
+  <#
+  .SYNOPSIS
+    Where the installer looks for OpenHuman.exe once it is installed, most
+    likely first for the installer type.
+  .DESCRIPTION
+    The x64 MSI installs under the native Program Files. In 32-bit PowerShell
+    on 64-bit Windows, ProgramFiles points at "Program Files (x86)"; the native
+    folder is in ProgramW6432 there (and in 64-bit processes too).
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [string]$AssetName
+  )
+  $programFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+  $perMachine = "$programFiles\OpenHuman\OpenHuman.exe"
+  $perUser = "$env:LOCALAPPDATA\Programs\OpenHuman\OpenHuman.exe"
+  if ($AssetName -like '*.msi') {
+    return @($perMachine, $perUser)
+  }
+  return @($perUser, $perMachine)
+}
+
+function Get-OpenHumanGitHubApiHeaders {
+  <#
+  .SYNOPSIS
+    Request headers for the GitHub API: a token from GITHUB_TOKEN or GH_TOKEN
+    when one is set, which lifts the 60 requests/hour unauthenticated limit.
+  #>
+  # No User-Agent here: Windows PowerShell 5.1 refuses it in -Headers, and
+  # Invoke-RestMethod sends its own, which GitHub accepts.
+  $headers = @{}
+  $token = if ($env:GITHUB_TOKEN) { $env:GITHUB_TOKEN } else { $env:GH_TOKEN }
+  if ($token) {
+    $headers['Authorization'] = "Bearer $token"
+  }
+  return $headers
+}
+
+function Get-OpenHumanWindowsAssetFromManifest {
+  <#
+  .SYNOPSIS
+    The Windows x64 MSI of the release a latest.json updater manifest names.
+  .DESCRIPTION
+    Every release ships latest.json, served from the release download path with
+    no API quota. It names the version; the MSI's name follows the release
+    workflow's pattern. Returns $null when the manifest has no usable version.
+  #>
+  param(
+    [Parameter(Mandatory = $true)]
+    [object]$Manifest,
+    [Parameter(Mandatory = $true)]
+    [string]$Repo
+  )
+  $version = ("$($Manifest.version)" -replace '^v', '')
+  if ($version -notmatch '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$') {
+    return $null
+  }
+  $name = "OpenHuman_${version}_x64_en-US.msi"
+  return [pscustomobject]@{
+    tag                  = $version
+    name                 = $name
+    browser_download_url = "https://github.com/$Repo/releases/download/v$version/$name"
+  }
+}
+
 # Wrap in a function so `param()` works when piped via `irm | iex`.
 # When piped, PowerShell cannot bind param() at the top-level scope.
 function Install-OpenHuman {
@@ -273,6 +359,7 @@ function Install-OpenHuman {
   $InstallerVersion = "1.1.0"
   $Repo = "tinyhumansai/openhuman"
   $LatestReleaseApiUrl = "https://api.github.com/repos/$Repo/releases/latest"
+  $LatestManifestUrl = "https://github.com/$Repo/releases/latest/download/latest.json"
 
   function Write-Info([string]$Message) { Write-Host "-> $Message" -ForegroundColor Cyan }
   function Write-Ok([string]$Message) { Write-Host "OK $Message" -ForegroundColor Green }
@@ -309,17 +396,7 @@ Examples:
     throw "This installer is for Windows only."
   }
 
-  # Detect architecture — use environment variable as primary (always available),
-  # fall back to .NET RuntimeInformation for newer PowerShell versions.
-  $arch = $env:PROCESSOR_ARCHITECTURE
-  if (-not $arch) {
-    try {
-      $arch = [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString()
-    } catch {
-      $arch = ""
-    }
-  }
-  $arch = "$arch".ToLowerInvariant()
+  $arch = Get-OpenHumanWindowsArchitecture
 
   if ($arch -notin @("x64", "amd64")) {
     throw "Unsupported architecture: $arch (Windows x64 required)."
@@ -334,7 +411,7 @@ Examples:
   $assetDigest = ""
 
   try {
-    $release = Invoke-RestMethod -Uri $LatestReleaseApiUrl -UseBasicParsing
+    $release = Invoke-RestMethod -Uri $LatestReleaseApiUrl -Headers (Get-OpenHumanGitHubApiHeaders) -UseBasicParsing
     $releaseTag = ($release.tag_name -replace '^v', '')
     $selected = Select-OpenHumanWindowsAssetFromRelease -Release $release
     if ($selected) {
@@ -345,7 +422,25 @@ Examples:
       }
     }
   } catch {
-    throw
+    # The unauthenticated API allows 60 requests an hour per IP, and shared
+    # addresses (campus networks, CGNAT, VPNs) run out of it often. Resolve the
+    # release from its latest.json instead. If that fails too, the API's own
+    # error is the one reported.
+    $apiError = $_
+    Write-WarnMsg "GitHub API lookup failed: $($apiError.Exception.Message)"
+    Write-Info "Falling back to the release manifest (latest.json). Set GITHUB_TOKEN to use the API with a higher limit."
+    try {
+      $manifest = Invoke-RestMethod -Uri $LatestManifestUrl -UseBasicParsing
+      $selected = Get-OpenHumanWindowsAssetFromManifest -Manifest $manifest -Repo $Repo
+    } catch {
+      $selected = $null
+    }
+    if (-not $selected) {
+      throw $apiError
+    }
+    $releaseTag = $selected.tag
+    $assetName = $selected.name
+    $assetUrl = $selected.browser_download_url
   }
 
   if (-not $assetUrl) {
@@ -411,12 +506,21 @@ Examples:
   } else {
     throw "Unsupported Windows installer type: $assetName"
   }
-
-  $expectedPaths = if ($assetName -like '*.msi') {
-    @("$env:ProgramFiles\OpenHuman\OpenHuman.exe", "$env:LOCALAPPDATA\Programs\OpenHuman\OpenHuman.exe")
-  } else {
-    @("$env:LOCALAPPDATA\Programs\OpenHuman\OpenHuman.exe", "$env:ProgramFiles\OpenHuman\OpenHuman.exe")
+  # Installed: the ~100 MB download is not needed in %TEMP% any more. A failed
+  # install keeps it, for the msiexec log command above. msiexec can hold the
+  # file for a moment after it exits, so retry briefly, then say where it stays.
+  $removed = $false
+  for ($try = 1; $try -le 3 -and -not $removed; $try++) {
+    try {
+      Remove-Item -LiteralPath $tmpFile -Force -ErrorAction Stop
+      $removed = $true
+    } catch {
+      if ($try -lt 3) { Start-Sleep -Seconds 1 }
+      else { Write-WarnMsg "[install] cleanup: could not remove the installer download, it stays at $tmpFile ($($_.Exception.Message))" }
+    }
   }
+
+  $expectedPaths = Get-OpenHumanInstalledExecutableCandidates -AssetName $assetName
   $launchPath = $expectedPaths | Where-Object { Test-Path $_ } | Select-Object -First 1
 
   Write-Output ""
