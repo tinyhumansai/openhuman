@@ -1,7 +1,7 @@
 use super::*;
 
 // The canonical production and staging APIs accept traces. Unknown origins
-// must remain closed before a session bearer is read.
+// must remain closed before a backend credential is read.
 
 #[test]
 fn push_is_allowed_for_our_backends() {

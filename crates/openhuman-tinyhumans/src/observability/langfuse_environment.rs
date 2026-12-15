@@ -91,8 +91,9 @@ static SKIP_LOGGED: std::sync::Once = std::sync::Once::new();
 ///
 /// # Why skip at all, when the backend already refuses
 ///
-/// Defence in depth: an unknown backend origin must not receive a session
-/// bearer merely because usage sharing is enabled.
+/// Defence in depth: an unknown backend origin must not receive a backend
+/// credential (session bearer or API key) merely because usage sharing is
+/// enabled.
 ///
 /// # Why once per process, and at info
 ///
@@ -118,17 +119,19 @@ pub(crate) fn skip_push(environment: &str) -> bool {
 }
 
 /// Whether a journal push would actually send for `config`: the URL gate, the
-/// environment gate and a live session credential. Callers must read a journal
-/// and build observations first, so without a live session (unit tests, a
-/// signed-out or embedder host) or on a skipped environment that work is
-/// discarded anyway, and reading a whole child journal is not free.
+/// environment gate, and a usable backend credential (either a non-expired
+/// session or an API key; expired sessions are still rejected by
+/// [`direct_backend_credential`]). Callers must read a journal and build
+/// observations first, so without a usable credential (for example unit tests
+/// or a signed-out host without an API key) or on a skipped environment that
+/// work is discarded anyway, and reading a whole child journal is not free.
 pub(crate) async fn journal_push_ready(config: &Config) -> bool {
     let url = otlp_url(config);
     !skip_push(environment_for_base(config, &url))
         && url.starts_with("http")
         && matches!(
             direct_backend_credential(config, "langfuse journal push").await,
-            Some(BackendCredential::Session(_))
+            Some(BackendCredential::Session(_) | BackendCredential::ApiKey(_))
         )
 }
 
