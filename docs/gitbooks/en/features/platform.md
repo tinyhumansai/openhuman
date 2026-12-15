@@ -19,6 +19,10 @@ OpenHuman is a native desktop app. It is not a browser extension or an Electron 
 
 Download from [tinyhumans.ai/openhuman](https://tinyhumans.ai/openhuman) or the [latest release](https://github.com/tinyhumansai/openhuman/releases/latest), or use the install scripts, which check the release's SHA-256. See [INSTALL.md](https://github.com/tinyhumansai/openhuman/blob/main/INSTALL.md).
 
+OpenHuman 0.64.15's x64 desktop `.deb` requires glibc 2.39 or later.
+On Ubuntu 22.04, glibc 2.35 prevents that app from launching even if apt
+installed the package. Check your host with `getconf GNU_LIBC_VERSION`.
+
 ### Linux AppImage notes
 
 On Debian and Ubuntu the install script picks the `.deb`. Elsewhere it picks the AppImage. On newer distributions that tighten unprivileged user namespaces or AppArmor defaults, the AppImage can fail before OpenHuman reaches its own crash reporter. Known symptoms are:
@@ -27,7 +31,7 @@ On Debian and Ubuntu the install script picks the `.deb`. Elsewhere it picks the
 - `Interpreter not found!`
 - `cannot execute binary file`
 
-If that happens on Debian or Ubuntu, use the `.deb`. On Fedora, openSUSE and other distributions, include the distro version, kernel version, GPU and driver stack, and the exact AppImage filename when you report the problem. That helps maintainers tell host restrictions from a bad AppImage runtime.
+If that happens on Debian or Ubuntu, use the `.deb` only if the host meets that package's glibc requirement (for example, 2.39 for the 0.64.15 x64 `.deb`). Otherwise, or on Fedora, openSUSE and other distributions, include the distro version, kernel version, GPU and driver stack, and the exact AppImage filename when you report the problem. That helps maintainers tell host restrictions from a bad AppImage runtime.
 
 The AppImage uses your system's graphics drivers. If your system has `webkit2gtk-4.1` installed and it is at least as new as the bundled copy, the AppImage also uses the system WebKitGTK, so the WebKit build matches your drivers. It prints `using host WebKitGTK from ...` when it does this. To force the bundled copy, launch it with `OPENHUMAN_APPIMAGE_WEBKIT=bundled`.
 
