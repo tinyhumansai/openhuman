@@ -775,6 +775,55 @@ patch_apprun_sharun_cwd() {
 }
 
 SYSTEM_WEBKIT_HOOK="openhuman-system-webkit.sh"
+PREFLIGHT_HOOK="openhuman-preflight.sh"
+
+# install_preflight_hook — make a linuxdeploy AppRun report a WebKitGTK sandbox
+# that cannot start before the app runs (#8363; see appimage-preflight-hook.sh
+# for why). Call this AFTER install_system_webkit_hook: each installer inserts
+# before the first sourced hook, which puts the pre-flight guard first and keeps
+# the WebKit hook ahead of linuxdeploy's GTK hook. It must stay first because
+# the WebKit hook execs the app on hosts with a usable system WebKitGTK.
+#
+# Returns 0 if the hook was installed, 1 if the hook is already there or the
+# layout cannot carry it. A layout that cannot carry it warns instead of
+# shipping a bundle with no guard and no trace of why.
+install_preflight_hook() {
+  local appdir="$1"
+  local apprun="$appdir/AppRun"
+  if [ ! -f "$apprun" ] \
+    || [ "$(LC_ALL=C head -c 2 "$apprun" 2>/dev/null || true)" != '#!' ] \
+    || ! grep -q 'AppRun\.wrapped' "$apprun"; then
+    echo "[strip-libs] WARNING: $appdir/AppRun is not a linuxdeploy wrapper — the pre-flight guard (#8363) cannot be installed there" >&2
+    return 1
+  fi
+  if grep -Fq "$PREFLIGHT_HOOK" "$apprun"; then
+    return 1
+  fi
+
+  mkdir -p "$appdir/apprun-hooks"
+  cp "$SCRIPT_DIR/appimage-preflight-hook.sh" "$appdir/apprun-hooks/$PREFLIGHT_HOOK"
+  chmod 644 "$appdir/apprun-hooks/$PREFLIGHT_HOOK"
+
+  local tmp_apprun
+  tmp_apprun="$(mktemp)"
+  awk -v hook="$PREFLIGHT_HOOK" '
+    !done && (/^source .*apprun-hooks\// || /^exec .*AppRun\.wrapped/) {
+      print "source \"$this_dir\"/apprun-hooks/\"" hook "\""
+      print ""
+      done = 1
+    }
+    { print }
+  ' "$apprun" >"$tmp_apprun"
+  if ! grep -Fq "apprun-hooks/\"$PREFLIGHT_HOOK\"" "$tmp_apprun"; then
+    rm -f "$tmp_apprun"
+    echo "[strip-libs] ERROR: could not find where to source $PREFLIGHT_HOOK in the linuxdeploy AppRun" >&2
+    exit 1
+  fi
+  chmod --reference="$apprun" "$tmp_apprun"
+  mv "$tmp_apprun" "$apprun"
+  echo "[strip-libs]   installed apprun-hooks/$PREFLIGHT_HOOK"
+  return 0
+}
 
 # install_system_webkit_hook — make a linuxdeploy AppRun prefer the host's
 # webkit2gtk-4.1 (#7652; see appimage-system-webkit-hook.sh for why). The hook is
@@ -864,6 +913,7 @@ strip_one_appimage() {
   local patched_apprun=0
   local rewrote_rpaths=0
   local installed_webkit_hook=0
+  local installed_preflight_hook=0
   if ! stage_module_runtime_libraries "$appdir"; then
     rm -rf "$workdir"
     return 1
@@ -912,6 +962,9 @@ strip_one_appimage() {
   if install_system_webkit_hook "$appdir"; then
     installed_webkit_hook=1
   fi
+  if install_preflight_hook "$appdir"; then
+    installed_preflight_hook=1
+  fi
   if ! validate_sharun_lib_path "$appdir"; then
     rm -rf "$workdir"
     return 1
@@ -921,7 +974,7 @@ strip_one_appimage() {
     return 1
   fi
 
-  if [ "$removed" -eq 0 ] && [ "$added_loader" -eq 0 ] && [ "$rewrote_libpath" -eq 0 ] && [ "$patched_apprun" -eq 0 ] && [ "$rewrote_rpaths" -eq 0 ] && [ "$added_module_libraries" -eq 0 ] && [ "$installed_webkit_hook" -eq 0 ]; then
+  if [ "$removed" -eq 0 ] && [ "$added_loader" -eq 0 ] && [ "$rewrote_libpath" -eq 0 ] && [ "$patched_apprun" -eq 0 ] && [ "$rewrote_rpaths" -eq 0 ] && [ "$added_module_libraries" -eq 0 ] && [ "$installed_webkit_hook" -eq 0 ] && [ "$installed_preflight_hook" -eq 0 ]; then
     echo "[strip-libs] No graphics libs, missing sharun interpreter, or build-machine RPATHs found in $original; leaving unchanged."
     if ! validate_rebuilt_appimage "$original"; then
       rm -rf "$workdir"
@@ -930,7 +983,7 @@ strip_one_appimage() {
     rm -rf "$workdir"
     return
   fi
-  echo "[strip-libs] Removed $removed file(s), added $added_loader loader file(s), patched AppRun=$patched_apprun, rewrote RPATHs=$rewrote_rpaths, staged module libraries=$added_module_libraries, system WebKit hook=$installed_webkit_hook; repacking AppImage."
+  echo "[strip-libs] Removed $removed file(s), added $added_loader loader file(s), patched AppRun=$patched_apprun, rewrote RPATHs=$rewrote_rpaths, staged module libraries=$added_module_libraries, system WebKit hook=$installed_webkit_hook, pre-flight hook=$installed_preflight_hook; repacking AppImage."
 
   local rebuilt="$workdir/$name"
   local appimage_arch

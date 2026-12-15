@@ -137,15 +137,35 @@ validate_linuxdeploy_appdir() {
     done < <(find "$appdir/apprun-hooks" -maxdepth 1 -type f -print0)
   fi
 
+  # The pre-flight hook (#8363) must run first: it is the only place that can
+  # explain a host whose WebKitGTK sandbox cannot start before the web process
+  # dies, and the WebKit hook execs the app on hosts with a system WebKitGTK,
+  # skipping every hook after it.
+  local preflight_hook="$appdir/apprun-hooks/$PREFLIGHT_HOOK"
+  [ -f "$preflight_hook" ] \
+    || { runtime_validation_error "apprun-hooks/$PREFLIGHT_HOOK is missing"; return 1; }
+  grep -q '^openhuman_sandbox_blocked()' "$preflight_hook" \
+    || { runtime_validation_error "apprun-hooks/$PREFLIGHT_HOOK has no sandbox probe"; return 1; }
+  # Defining the probe is not enough: a hook that never runs it would ship the
+  # message text without the check behind it.
+  grep -q '^if openhuman_sandbox_blocked; then' "$preflight_hook" \
+    || { runtime_validation_error "apprun-hooks/$PREFLIGHT_HOOK never runs its sandbox probe"; return 1; }
+
   # The system-WebKit hook (#7652) must be installed with its version stamped,
-  # and sourced before every other hook so the bundled GTK hook cannot run first.
+  # and sourced before every hook except the pre-flight guard, so the bundled
+  # GTK hook cannot run first.
   local webkit_hook="$appdir/apprun-hooks/$SYSTEM_WEBKIT_HOOK"
   [ -f "$webkit_hook" ] \
     || { runtime_validation_error "apprun-hooks/$SYSTEM_WEBKIT_HOOK is missing"; return 1; }
   grep -q "^OPENHUMAN_BUNDLED_WEBKIT='libwebkit2gtk-4.1.so.0\." "$webkit_hook" \
     || { runtime_validation_error "apprun-hooks/$SYSTEM_WEBKIT_HOOK has no bundled WebKit version stamped"; return 1; }
-  [ "$(grep -m 1 '^source .*apprun-hooks/' "$apprun")" = "source \"\$this_dir\"/apprun-hooks/\"$SYSTEM_WEBKIT_HOOK\"" ] \
-    || { runtime_validation_error "AppRun does not source $SYSTEM_WEBKIT_HOOK before the other hooks"; return 1; }
+
+  local sourced_hooks
+  sourced_hooks="$(grep '^source .*apprun-hooks/' "$apprun")"
+  [ "$(printf '%s\n' "$sourced_hooks" | sed -n 1p)" = "source \"\$this_dir\"/apprun-hooks/\"$PREFLIGHT_HOOK\"" ] \
+    || { runtime_validation_error "AppRun does not source $PREFLIGHT_HOOK before the other hooks"; return 1; }
+  [ "$(printf '%s\n' "$sourced_hooks" | sed -n 2p)" = "source \"\$this_dir\"/apprun-hooks/\"$SYSTEM_WEBKIT_HOOK\"" ] \
+    || { runtime_validation_error "AppRun does not source $SYSTEM_WEBKIT_HOOK before the GTK hook"; return 1; }
 
   local desktop_count
   desktop_count="$(find "$appdir/usr/share/applications" -maxdepth 1 -name '*.desktop' 2>/dev/null | wc -l | tr -d ' ')"
