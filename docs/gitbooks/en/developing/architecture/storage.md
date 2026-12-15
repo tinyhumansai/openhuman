@@ -24,7 +24,7 @@ A backend is a `StorageBackend`. It hands out a `ScopedStorage` for each `Scope`
 | `QueueStore`    | Leased, acknowledged queue deliveries                                                                                                                      | Durable work queues                                                                                                         |
 | `SecretStore`   | Scoped secret values, with optional conditional writes                                                                                                    | Secrets when the selected backend has a configured secret engine and key provider                                          |
 
-The core's stores are mostly synchronous, so `storage::block_on` runs a storage future on one shared runtime thread. It never uses `block_in_place`, which panics on a current-thread runtime. `storage::documents::Repo` is the base the domain stores build on. It declares a domain's collections once per process and runs each call.
+The core's stores are mostly synchronous, so `storage::block_on` runs a storage future on one shared runtime thread. A caller on a multi-thread runtime worker hands the worker off with `block_in_place` while it waits, so its runtime keeps running; a caller on a current-thread runtime blocks its thread instead. It must not be called inside a tokio `LocalSet`, where `block_in_place` panics. `storage::documents::Repo` is the base the domain stores build on. It declares a domain's collections once per process and runs each call.
 
 ## Choosing a backend
 
