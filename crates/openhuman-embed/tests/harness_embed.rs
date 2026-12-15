@@ -21,6 +21,7 @@ mod common;
 
 use common::gated_provider::GatedProvider;
 use common::{offline_config, runtime};
+use openhuman_embed::config::PromptScreenConfig;
 use openhuman_embed::{Access, Harness, Provider, SessionStoreProvider, Workspace};
 use serde_json::json;
 use tinyagents_session::InMemorySessionStores;
@@ -110,6 +111,13 @@ fn a_harness_runs_a_turn_against_the_provider_it_was_given() {
     // network (24 s here) and could wait forever behind a firewall.
     let mut config = offline_config();
     config.modules.allow_download = false;
+    // The prompt screen is TinySecurity's and fails closed: when the module
+    // cannot answer inside its 2 s budget, the input is held for review. This
+    // test is about the harness, not screening, and it runs 100 turns at once,
+    // so on a loaded runner a scan can lose that budget and hold a turn
+    // (#8752). Turning the screen off here states what the test measures, and
+    // stops an unrelated check from turning the run red.
+    config.prompt_screen = PromptScreenConfig::off();
     runtime.block_on(async move {
         // `Runtime::block_on` polls its root future on this test thread, whose
         // default stack is much smaller than the tuned worker stacks. Put the
