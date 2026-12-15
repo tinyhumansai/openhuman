@@ -689,6 +689,12 @@ pub(super) fn install_turn_middleware(
     if let Some(mw) = &repeated_failure {
         harness.push_middleware(Arc::new(mw.nudge_injector()));
     }
+    // Mid-conversation capability announcements (newly connected integrations,
+    // MCP servers, skills) ride each model request of the turn as an ephemeral
+    // context segment rather than being spliced into the user's message (#6663).
+    harness.push_middleware(Arc::new(
+        middleware::availability_notes::availability_notes_middleware(),
+    ));
     // The turn's memory pack rides every request of the turn, after every
     // reduction step and after the transcript snapshot, so it is never
     // compacted, trimmed or persisted (`memory::lifecycle::prefetch::pre_turn`).

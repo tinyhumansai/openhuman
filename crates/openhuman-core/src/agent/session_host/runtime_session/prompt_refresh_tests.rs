@@ -16,7 +16,7 @@ const THREAD: &str = "thread-prompt-refresh";
 /// `prompt` and answers from `model`, under the registry's definition as
 /// `define` edits it: the definition the embed factory stamps on its
 /// sessions.
-fn host_with(
+pub(super) fn host_with(
     locator: &Arc<dyn TranscriptLocator>,
     model: &Arc<ScriptedModel>,
     root: &std::path::Path,
@@ -89,7 +89,7 @@ fn inline_host(
 /// A model that answers each turn with the next of `replies`. The native
 /// dialect resolves from the model's profile; a profile-less scripted model
 /// would be treated as text-only, like no production model is.
-fn model(replies: Vec<&str>) -> Arc<ScriptedModel> {
+pub(super) fn model(replies: Vec<&str>) -> Arc<ScriptedModel> {
     Arc::new(
         ScriptedModel::replies(replies).with_profile(tinyinference_llm::model::ModelProfile {
             tool_calling: true,
@@ -249,7 +249,7 @@ async fn resume_refreshes_the_prompt_without_an_integrations_backend() {
 }
 
 /// The prelude a turn of `host` is prepared by.
-fn prelude_of(mut host: crate::agent::OpenHumanSessionHost) -> OpenHumanTurnPrelude {
+pub(super) fn prelude_of(mut host: crate::agent::OpenHumanSessionHost) -> OpenHumanTurnPrelude {
     host.ensure_runtime_session().expect("runtime session");
     let state = host
         .runtime_state
@@ -260,7 +260,7 @@ fn prelude_of(mut host: crate::agent::OpenHumanSessionHost) -> OpenHumanTurnPrel
 
 /// The prelude of a session rendering `prompt` verbatim, with `refresh` as
 /// its definition's `refresh_prompt_on_resume`.
-fn prelude(root: &std::path::Path, prompt: &str, refresh: bool) -> OpenHumanTurnPrelude {
+pub(super) fn prelude(root: &std::path::Path, prompt: &str, refresh: bool) -> OpenHumanTurnPrelude {
     prelude_of(host(
         &memory_locator(),
         &model(Vec::new()),
@@ -296,7 +296,7 @@ fn hydrate(prelude: &OpenHumanTurnPrelude) {
 }
 
 /// A resumed thread's view: `prefix` restored, `history` decoded.
-fn resumed<'a>(prefix: &'a PrefixSnapshot, history: &'a [Message]) -> SessionStateView<'a> {
+pub(super) fn resumed<'a>(prefix: &'a PrefixSnapshot, history: &'a [Message]) -> SessionStateView<'a> {
     SessionStateView {
         history,
         raw_history: &[],
@@ -311,7 +311,7 @@ fn resumed<'a>(prefix: &'a PrefixSnapshot, history: &'a [Message]) -> SessionSta
 
 /// A transcript snapshot whose request boundary is `base`, as the hook seeds
 /// it from the history before the turn is prepared.
-fn snapshot(base: usize) -> TranscriptSnapshotSink {
+pub(super) fn snapshot(base: usize) -> TranscriptSnapshotSink {
     let sink = TranscriptSnapshotSink::default();
     sink.lock().unwrap().request_base_len = base;
     sink
@@ -322,7 +322,7 @@ fn current() -> PrefixSnapshot {
 }
 
 /// The user's message this turn, as the hook hands it over.
-fn request() -> SessionTurnRequest {
+pub(super) fn request() -> SessionTurnRequest {
     SessionTurnRequest::new(Message::user("hi"))
 }
 
@@ -708,3 +708,4 @@ async fn a_recorded_catalogue_is_not_read_as_a_replaced_prompt() {
         );
     }
 }
+

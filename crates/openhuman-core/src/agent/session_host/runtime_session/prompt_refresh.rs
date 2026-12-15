@@ -60,6 +60,37 @@ fn prompt_refresh_log_fields(prompt_changed: bool) -> (&'static str, &'static st
 /// happened.
 pub(super) const PROMPT_UPDATE_NOTE: &str = "[instructions update] Your system instructions changed since the earlier messages in this conversation. Where they differ from anything said before, including what you said you could or could not do, follow your current instructions. This is an update, not a request: respond to the user's message below.";
 
+/// Extract skill IDs listed under `## Installed Skills` in a recorded system
+/// prefix (rendered as `- **{id}**: {desc}` by `render_installed_skills`).
+pub(super) fn extract_recorded_installed_skills(prefix: &PrefixSnapshot) -> Vec<String> {
+    let mut ids = Vec::new();
+    for message in prompt_messages(prefix) {
+        let mut in_section = false;
+        for line in message.text().lines() {
+            let trimmed = line.trim();
+            if trimmed == "## Installed Skills" {
+                in_section = true;
+                continue;
+            }
+            if in_section && trimmed.starts_with("## ") {
+                in_section = false;
+                continue;
+            }
+            if in_section {
+                if let Some(rest) = trimmed.strip_prefix("- **") {
+                    if let Some((id, _)) = rest.split_once("**:") {
+                        let id = id.trim();
+                        if !id.is_empty() && !ids.iter().any(|existing| existing == id) {
+                            ids.push(id.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    ids
+}
+
 impl OpenHumanTurnPrelude {
     /// This turn's tool snapshot and, when it changes, its prefix: what
     /// `prepare` builds, plus the refreshes a resumed thread's recorded
@@ -121,6 +152,9 @@ impl OpenHumanTurnPrelude {
                     recorded_segments = view.prefix.messages().len(),
                     "[session] refresh_prompt_on_resume"
                 );
+                if self.renders_dynamic_capabilities() {
+                    self.clear_pending_announcements();
+                }
                 let text = user_text_with_markers(&request.input);
                 request.input = user_message_from_text(&format!("{PROMPT_UPDATE_NOTE}\n\n{text}"));
             } else {
@@ -132,7 +166,75 @@ impl OpenHumanTurnPrelude {
                 );
             }
         }
+        if view.resumed && !changed {
+            self.reconcile_resumed_skill_deltas(view.prefix);
+        }
         Ok(preparation)
+    }
+
+    /// Reconstruct skill additions and retractions when a resumed session keeps
+    /// its recorded frozen prefix across a restart (when in-memory announcement
+    /// lists start empty). Skills present in the recorded `## Installed Skills`
+    /// baseline but absent from `self.mutable.workflows` are queued as
+    /// retractions; skills newly present are queued as announcements.
+    pub(super) fn reconcile_resumed_skill_deltas(&self, recorded_prefix: &PrefixSnapshot) {
+        if !self.renders_dynamic_capabilities() || recorded_prefix.messages().is_empty() {
+            return;
+        }
+        let recorded = extract_recorded_installed_skills(recorded_prefix);
+        let recorded_set: std::collections::HashSet<&str> =
+            recorded.iter().map(String::as_str).collect();
+        let mut mutable = self.mutable.lock().unwrap_or_else(PoisonError::into_inner);
+        let current_ids: Vec<String> = mutable
+            .workflows
+            .iter()
+            .map(|workflow| {
+                if workflow.dir_name.is_empty() {
+                    workflow.name.clone()
+                } else {
+                    workflow.dir_name.clone()
+                }
+            })
+            .collect();
+        let current_set: std::collections::HashSet<&str> =
+            current_ids.iter().map(String::as_str).collect();
+
+        for id in &recorded {
+            if !current_set.contains(id.as_str()) {
+                mutable.announced_skills.remove(id);
+                mutable
+                    .pending_skill_announcement
+                    .retain(|pending| pending != id);
+                if !mutable.pending_skill_retraction.contains(id) {
+                    mutable.pending_skill_retraction.push(id.clone());
+                }
+            } else {
+                mutable
+                    .pending_skill_retraction
+                    .retain(|retracted| retracted != id);
+                mutable.announced_skills.insert(id.clone());
+            }
+        }
+        for id in &current_ids {
+            if !recorded_set.contains(id.as_str()) {
+                mutable
+                    .pending_skill_retraction
+                    .retain(|retracted| retracted != id);
+                if mutable.announced_skills.insert(id.clone())
+                    && !mutable.pending_skill_announcement.contains(id)
+                {
+                    mutable.pending_skill_announcement.push(id.clone());
+                }
+            }
+        }
+    }
+
+    /// Whether this agent renders dynamic capability sections (integrations,
+    /// MCP servers, and installed skills) into its system prompt.
+    fn renders_dynamic_capabilities(&self) -> bool {
+        self.definition
+            .as_ref()
+            .is_some_and(|definition| matches!(definition.system_prompt, PromptSource::Dynamic(())))
     }
 
     /// Whether the agent's definition asks for a resumed thread to take up
@@ -174,9 +276,7 @@ impl OpenHumanTurnPrelude {
             );
             return None;
         }
-        let uses_live_integrations = self.definition.as_ref().is_some_and(|definition| {
-            matches!(definition.system_prompt, PromptSource::Dynamic(()))
-        });
+        let uses_live_integrations = self.renders_dynamic_capabilities();
         let hydrated = {
             let mutable = self.mutable.lock().unwrap_or_else(PoisonError::into_inner);
             mutable.connected_integrations_initialized
@@ -210,3 +310,7 @@ impl OpenHumanTurnPrelude {
 #[cfg(test)]
 #[path = "prompt_refresh_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "prompt_refresh_skill_delta_tests.rs"]
+mod skill_delta_tests;

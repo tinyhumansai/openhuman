@@ -244,7 +244,7 @@ impl SessionDriver<OpenHumanRunContext> for OpenHumanSessionDriver {
         let close = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return Err(stopped()),
-            close = grounded_close::close_if_needed(
+            close = grounded_close::close_if_needed_with_availability_notes(
                 &self.turn_model_source,
                 &self.model_name,
                 self.temperature,
@@ -257,6 +257,7 @@ impl SessionDriver<OpenHumanRunContext> for OpenHumanSessionDriver {
                 close_by.map(|at| at.saturating_duration_since(Instant::now())),
                 supplemental_trace.as_ref(),
                 &replay,
+                &request.run_context.data.availability_notes,
             ) => close,
         };
         let mut output = close
@@ -313,7 +314,7 @@ impl SessionDriver<OpenHumanRunContext> for OpenHumanSessionDriver {
             }
             Some(contract) => {
                 let repaired = {
-                    let repair = grounded_close::repair_required_output(
+                    let repair = grounded_close::repair_required_output_with_availability_notes(
                         &self.turn_model_source,
                         &self.model_name,
                         self.temperature,
@@ -329,6 +330,7 @@ impl SessionDriver<OpenHumanRunContext> for OpenHumanSessionDriver {
                         &mut repair_usage,
                         supplemental_trace.as_ref(),
                         &replay,
+                        &request.run_context.data.availability_notes,
                     );
                     tokio::pin!(repair);
                     tokio::select! {

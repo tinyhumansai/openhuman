@@ -312,14 +312,58 @@ pub(super) async fn repair_required_output(
     trace: Option<&Arc<SupplementalTrace>>,
     replay: &SessionRunOptions,
 ) -> Option<String> {
+    repair_required_output_with_availability_notes(
+        source,
+        model,
+        temperature,
+        thread_id,
+        controls,
+        dispatcher,
+        contract,
+        history,
+        reply,
+        reply_already_streamed,
+        progress,
+        iteration,
+        usage,
+        trace,
+        replay,
+        &[],
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn repair_required_output_with_availability_notes(
+    source: &TurnModelSource,
+    model: &str,
+    temperature: f64,
+    thread_id: Option<&str>,
+    controls: Option<&HostControls>,
+    dispatcher: &dyn ToolDialect,
+    contract: &tinyagents_harness::config::RequiredOutput,
+    history: &[tinyinference_llm::message::Message],
+    reply: &str,
+    reply_already_streamed: bool,
+    progress: Option<&tokio::sync::mpsc::Sender<crate::progress::AgentProgress>>,
+    iteration: u32,
+    usage: &mut RepairUsage,
+    trace: Option<&Arc<SupplementalTrace>>,
+    replay: &SessionRunOptions,
+    availability_notes: &[String],
+) -> Option<String> {
     use tinyagents_harness::config as required;
 
-    let prompt_history: Vec<tinyinference_llm::message::Message> = replay
+    let mut prompt_history: Vec<tinyinference_llm::message::Message> = replay
         .replayed(history)
         .iter()
         .filter_map(message_to_native_chat_message)
         .map(|message| crate::agent::tinyagents::chat_message_to_message(&message))
         .collect();
+    crate::agent::tinyagents::middleware::availability_notes::append_ephemeral_availability_notes(
+        &mut prompt_history,
+        availability_notes,
+    );
     let repair_instruction = wrap_harness_instruction(&required::repair_instruction(contract));
     let mut on_call_completed = |kind, response: Option<&ModelResponse>| {
         usage.record_close_call(kind, response, trace.map(Arc::as_ref));
@@ -430,6 +474,41 @@ pub(super) async fn close_if_needed(
     trace: Option<&Arc<SupplementalTrace>>,
     replay: &SessionRunOptions,
 ) -> Option<GroundedClose> {
+    close_if_needed_with_availability_notes(
+        source,
+        model,
+        temperature,
+        thread_id,
+        controls,
+        dispatcher,
+        base_history,
+        user_message,
+        outcome,
+        budget,
+        trace,
+        replay,
+        &[],
+    )
+    .await
+}
+
+/// Return `None` when the loop's terminal text is already usable.
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn close_if_needed_with_availability_notes(
+    source: &TurnModelSource,
+    model: &str,
+    temperature: f64,
+    thread_id: Option<&str>,
+    controls: Option<&HostControls>,
+    dispatcher: &dyn ToolDialect,
+    base_history: &[tinyinference_llm::message::Message],
+    user_message: &str,
+    outcome: &TinyagentsTurnOutcome,
+    budget: Option<std::time::Duration>,
+    trace: Option<&Arc<SupplementalTrace>>,
+    replay: &SessionRunOptions,
+    availability_notes: &[String],
+) -> Option<GroundedClose> {
     let needs_cap_close = outcome.hit_cap && !outcome.wrap_up_injected;
     let needs_final_close = outcome.text.trim().is_empty()
         || outcome.breaker_halt.is_some()
@@ -444,12 +523,16 @@ pub(super) async fn close_if_needed(
     let records = product_copy::close_results(&outcome.tool_outcomes);
     let rendered = product_copy::render_close_results(&records, 16_000);
     let instruction = close_instruction(outcome, needs_cap_close, &rendered);
-    let history: Vec<tinyinference_llm::message::Message> = replay
+    let mut history: Vec<tinyinference_llm::message::Message> = replay
         .replayed(base_history)
         .iter()
         .filter_map(message_to_native_chat_message)
         .map(|message| crate::agent::tinyagents::chat_message_to_message(&message))
         .collect();
+    crate::agent::tinyagents::middleware::availability_notes::append_ephemeral_availability_notes(
+        &mut history,
+        availability_notes,
+    );
     let stop_reason = outcome.breaker_halt.as_deref();
     let harness_needles = tinyagents_harness::close::instruction_needles(
         &product_copy::OPENHUMAN_CLOSE_COPY,
