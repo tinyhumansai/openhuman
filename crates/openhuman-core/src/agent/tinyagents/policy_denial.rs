@@ -30,11 +30,13 @@ use tinytools::PermissionLevel;
 /// classification, path checks) rather than the pluggable `ToolPolicy`, so there
 /// is no single structured reason to lean on — point the agent at the levers that
 /// actually unblock the family.
-const SECURITY_POLICY_WORKAROUND: &str = "Raise the agent's access tier / autonomy \
-    (Settings → Agent access, or the `config.update_autonomy_settings` RPC / \
-    `[autonomy]` config) if this action should be allowed; otherwise reach the goal \
-    with a permitted (e.g. read-only) alternative, or report that it can't be done \
-    here.";
+const SECURITY_POLICY_WORKAROUND: &str = "Review the reason above and the active security \
+    settings. If it is a tier or command-policy restriction, adjusting the agent's \
+    access tier / autonomy (Settings → Agent access, or the \
+    `config.update_autonomy_settings` RPC / `[autonomy]` config) may help. Raising the \
+    tier does not bypass protected paths, invalid paths, or local-only privacy restrictions. \
+    Otherwise reach the goal with a permitted (e.g. read-only) alternative, or report \
+    that it can't be done here.";
 
 /// The boundary that blocked a tool call, with the context needed to explain it
 /// and suggest a way forward.

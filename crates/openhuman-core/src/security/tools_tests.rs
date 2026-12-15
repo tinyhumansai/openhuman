@@ -9,4 +9,8 @@ async fn metadata_and_execute() {
     assert_eq!(t.scope(), ToolScope::All);
     let out = t.execute(json!({})).await.expect("policy_info");
     assert!(!out.output_for_llm(false).is_empty());
+    let description = t.description();
+    assert!(description.contains("enforced"));
+    assert!(description.contains("security_enabled"));
+    assert!(description.contains("protected"));
 }
