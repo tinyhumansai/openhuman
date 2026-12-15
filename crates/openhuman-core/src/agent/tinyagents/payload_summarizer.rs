@@ -51,6 +51,87 @@ pub type DynPayloadSummarizer = dyn HarnessPayloadSummarizer<
     Error = anyhow::Error,
 >;
 
+/// The output cap a TinyJuice payload summary defaults to when the
+/// `summarizer` agent definition does not set `max_turn_output_tokens`.
+///
+/// Without this the summarizer inherits `AGENT_TURN_MAX_OUTPUT_TOKENS` — the
+/// full turn budget — and generates 2–4k-token summaries at ~120 tok/s, which
+/// blocks the agent turn for 15–30s on every oversized tool result (#6801).
+/// A summary the next step needs to choose a tool fits well inside 1024
+/// tokens; a host that wants more can still set `max_turn_output_tokens` on
+/// the `summarizer` agent definition.
+pub(crate) const DEFAULT_SUMMARIZER_MAX_OUTPUT_TOKENS: u32 = 1024;
+
+/// The output cap the payload summary runs with: the definition's own
+/// `max_turn_output_tokens`, else the bounded
+/// [`DEFAULT_SUMMARIZER_MAX_OUTPUT_TOKENS`] (#6801).
+fn summarizer_output_cap(definition: &AgentDefinition) -> u32 {
+    definition
+        .max_turn_output_tokens
+        .unwrap_or(DEFAULT_SUMMARIZER_MAX_OUTPUT_TOKENS)
+}
+
+/// Decorates a model so every request asks the adapter to skip reasoning.
+///
+/// The payload summary is a one-shot extraction whose only consumer is the next
+/// agent step: thinking is pure latency on it. Measured on #6801, a
+/// thinking-tuned summarizer spent 34% of its output on reasoning tokens and
+/// 15–30s per large tool result at ~120 tok/s. The wrapper stamps the
+/// provider-neutral `without_reasoning` metadata on each request, which
+/// managed/OpenAI adapters map to their wire extension; other adapters keep
+/// whatever they sent before.
+struct ReasoningOffModel {
+    inner: Arc<dyn tinyinference_llm::model::ChatModel<()>>,
+}
+
+#[async_trait::async_trait]
+impl tinyinference_llm::model::ChatModel<()> for ReasoningOffModel {
+    fn profile(&self) -> Option<&tinyinference_llm::model::ModelProfile> {
+        self.inner.profile()
+    }
+
+    fn supports_input(
+        &self,
+        modality: tinyinference_llm::model::InputModality,
+        mime_type: &str,
+        source: tinyinference_llm::model::InputSource,
+    ) -> bool {
+        self.inner.supports_input(modality, mime_type, source)
+    }
+
+    fn cache_identity(&self) -> Option<String> {
+        self.inner.cache_identity()
+    }
+
+    fn tracks_physical_attempts(&self) -> bool {
+        self.inner.tracks_physical_attempts()
+    }
+
+    fn has_pre_invocation_admission_gate(&self) -> bool {
+        self.inner.has_pre_invocation_admission_gate()
+    }
+
+    async fn invoke(
+        &self,
+        state: &(),
+        request: tinyinference_llm::model::ModelRequest,
+    ) -> tinyinference_llm::Result<tinyinference_llm::model::ModelResponse> {
+        self.inner
+            .invoke(state, tinyinference_llm::model::without_reasoning(request))
+            .await
+    }
+
+    async fn stream(
+        &self,
+        state: &(),
+        request: tinyinference_llm::model::ModelRequest,
+    ) -> tinyinference_llm::Result<tinyinference_llm::model::ModelStream> {
+        self.inner
+            .stream(state, tinyinference_llm::model::without_reasoning(request))
+            .await
+    }
+}
+
 /// Runs the `summarizer` agent definition's model as a unary child of the turn.
 pub struct SubagentPayloadSummarizer {
     definition: AgentDefinition,
@@ -99,9 +180,7 @@ impl HarnessPayloadSummarizer<OpenHumanRunContext> for SubagentPayloadSummarizer
             })?;
         let definition = self.definition.clone();
         let thread_id = parent_ctx.data.thread_id.clone();
-        let max_output_tokens = definition
-            .max_turn_output_tokens
-            .unwrap_or(tinyagents_harness::turn_policy::AGENT_TURN_MAX_OUTPUT_TOKENS);
+        let max_output_tokens = summarizer_output_cap(&definition);
         let child_context = unary_child_context(
             parent_ctx,
             &definition.id,
@@ -142,7 +221,9 @@ impl HarnessPayloadSummarizer<OpenHumanRunContext> for SubagentPayloadSummarizer
                     max_output_tokens,
                 );
                 let provider_model: Arc<dyn tinyinference_llm::model::ChatModel<()>> =
-                    Arc::new(provider_model);
+                    Arc::new(ReasoningOffModel {
+                        inner: Arc::new(provider_model),
+                    });
                 let provider_model = if child_context.data.model_budget.is_some()
                     || child_context.data.dispatch_admission.is_some()
                 {

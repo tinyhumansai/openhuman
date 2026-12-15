@@ -128,3 +128,58 @@ fn preparing_without_a_parent_turn_is_an_error() {
         .expect("no ParentExecutionContext");
     assert!(error.to_string().contains("ParentExecutionContext"));
 }
+
+#[test]
+fn summarizer_output_cap_defaults_to_the_bounded_summary_budget() {
+    // Without an authored cap the summary ran at the full turn output budget
+    // and generated 2-4k tokens per oversized tool result (#6801); it now
+    // defaults to a bounded budget the next step can act on.
+    assert_eq!(summarizer_output_cap(&dummy_definition()), 1024);
+
+    let mut authored = dummy_definition();
+    authored.max_turn_output_tokens = Some(2048);
+    assert_eq!(summarizer_output_cap(&authored), 2048);
+}
+
+#[tokio::test]
+async fn reasoning_off_model_stamps_the_no_reasoning_metadata_on_every_request() {
+    use tinyinference_llm::model::WITHOUT_REASONING_METADATA_KEY;
+
+    struct CapturingModel(std::sync::Mutex<Option<ModelRequest>>);
+
+    #[async_trait]
+    impl ChatModel<()> for CapturingModel {
+        async fn invoke(
+            &self,
+            _state: &(),
+            request: ModelRequest,
+        ) -> tinyinference_llm::Result<ModelResponse> {
+            *self.0.lock().unwrap() = Some(request);
+            Ok(ModelResponse::assistant("summary"))
+        }
+
+        async fn stream(
+            &self,
+            _state: &(),
+            _request: ModelRequest,
+        ) -> tinyinference_llm::Result<ModelStream> {
+            panic!("the payload summarizer is unary")
+        }
+    }
+
+    let captured = Arc::new(CapturingModel(std::sync::Mutex::new(None)));
+    let wrapped = ReasoningOffModel {
+        inner: captured.clone(),
+    };
+    wrapped
+        .invoke(&(), ModelRequest::new(vec![Message::user("payload")]))
+        .await
+        .expect("invoke");
+
+    let request = captured.0.lock().unwrap().take().expect("request captured");
+    assert_eq!(
+        request.metadata.get(WITHOUT_REASONING_METADATA_KEY),
+        Some(&serde_json::json!(true)),
+        "the summarizer's requests must ask the adapter to skip reasoning (#6801)"
+    );
+}
