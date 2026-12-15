@@ -215,16 +215,6 @@ Capability {
         privacy: None,
     },
 Capability {
-        id: "settings.delete_all_data",
-        name: "Delete All Data",
-        domain: "settings",
-        category: CapabilityCategory::Settings,
-        description: "Delete all local data and reset the app from the destructive settings section.",
-        how_to: "Settings > Delete All Data",
-        status: CapabilityStatus::ComingSoon,
-        privacy: None,
-    },
-Capability {
         id: "mobile.device_pairing",
         name: "Device Pairing",
         domain: "devices",

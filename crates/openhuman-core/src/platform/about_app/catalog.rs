@@ -25,12 +25,32 @@ pub fn capabilities_by_category(category: CapabilityCategory) -> Vec<Capability>
         .collect()
 }
 
+/// Ids that were published and later folded into another entry, mapped to the
+/// entry that now covers them. `lookup` promises stable ids, so a caller that
+/// saved an old id still resolves. List, search and category reads never
+/// return an alias.
+const LOOKUP_ALIASES: &[(&str, &str)] = &[
+    ("workflows.connect_google", "workflows.connect_apps"),
+    ("workflows.connect_notion", "workflows.connect_apps"),
+];
+
 pub fn lookup(id: &str) -> Option<Capability> {
     ensure_validated();
     let normalized = id.trim();
+    let canonical = LOOKUP_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == normalized)
+        .map_or(normalized, |(alias, target)| {
+            tracing::debug!(
+                alias,
+                target,
+                "[about_app] lookup resolved a retired id alias"
+            );
+            *target
+        });
     CAPABILITIES
         .iter()
-        .find(|capability| capability.id == normalized)
+        .find(|capability| capability.id == canonical)
         .copied()
 }
 
