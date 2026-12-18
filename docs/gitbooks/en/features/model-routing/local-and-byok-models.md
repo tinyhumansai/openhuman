@@ -172,6 +172,8 @@ reasoning_provider = "anthropic:claude-sonnet-4"
 
 **Vision answers look plausible but describe the wrong image.** You are almost certainly on a chat-only model. Check `vision_model_id` against the capability table above. Current builds refuse this routing and fall back to a vision-capable model, so this points to an older build or a provider outside the local path.
 
+**OpenRouter returns 402 and asks for more credits or fewer tokens.** Check which provider and key handle the failing workload. If you supplied your own OpenRouter key, check the [OpenRouter balance](https://openrouter.ai/credits) for that account. Adding TinyHumans credits will not change it. If the workload exposes an output token limit, try lowering it before buying more credits.
+
 ## See also
 
 - [Local AI](local-ai.md): supported runtimes, endpoints and the opt-in flags.
