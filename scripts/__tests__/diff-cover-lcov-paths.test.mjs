@@ -95,8 +95,8 @@ function laneArtifacts(dir, lcovNames) {
     ].join("\n"),
     { mode: 0o755 },
   );
-  const run = () =>
-    execFileSync("bash", [script, path.join(dir, "ci-artifacts"), "origin/main", path.join(dir, "report")], {
+  const run = (reportArgs = [path.join(dir, "report")]) =>
+    execFileSync("bash", [script, path.join(dir, "ci-artifacts"), "origin/main", ...reportArgs], {
       cwd: checkout,
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, GITHUB_STEP_SUMMARY: "" },
       stdio: "pipe",
@@ -123,6 +123,21 @@ test("diff-cover.sh stops when a later report cannot be rewritten", () => {
     fs.mkdirSync(path.join(dir, "report/lcov-relative/1-b.info"), { recursive: true });
     assert.throws(run);
     assert.equal(fs.existsSync(seen), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("diff-cover.sh does not read back the copies of an earlier run", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "diff-cover-paths-"));
+  try {
+    const { run, seen } = laneArtifacts(dir, ["lcov-core.info"]);
+    // Without a report dir the copies go under the lcov dir itself.
+    const stale = path.join(dir, "ci-artifacts/lcov-relative");
+    fs.mkdirSync(stale, { recursive: true });
+    fs.writeFileSync(path.join(stale, "0-old.info"), "SF:crates/openhuman-core/src/old.rs\nDA:1,1\nend_of_record\n");
+    run([]);
+    assert.equal(fs.readFileSync(seen, "utf8"), "SF:crates/openhuman-core/src/lib.rs\n");
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
