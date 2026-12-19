@@ -11,13 +11,28 @@ lcov_dir="${1:?usage: diff-cover.sh <lcov-dir> <compare-ref> [<report-dir>]}"
 compare_ref="${2:?usage: diff-cover.sh <lcov-dir> <compare-ref> [<report-dir>]}"
 report_dir="${3:-${lcov_dir}}"
 mkdir -p "${report_dir}"
+# Canonical paths, so that `find`'s output and the pruned directory are
+# spelled the same way (a trailing slash would otherwise defeat -path).
+lcov_dir="$(realpath -m "${lcov_dir}")"
+relative_dir="$(realpath -m "${report_dir}")/lcov-relative"
 
-mapfile -t lcov_files < <(find "${lcov_dir}" -type f -name '*.info' | sort)
+# Skip the copies an earlier run wrote: without <report-dir> they sit under
+# <lcov-dir>, and a stale copy would count its lines as covered again.
+mapfile -t lcov_files < <(find "${lcov_dir}" -path "${relative_dir}" -prune -o -type f -name '*.info' -print | sort)
 if [ "${#lcov_files[@]}" -eq 0 ]; then
   echo "::error::No lcov files under ${lcov_dir}; the coverage gate cannot run"
   exit 1
 fi
 printf '[ci][diff-cover] lcov: %s\n' "${lcov_files[@]}"
+
+# The lanes write absolute `SF:` paths under their own checkout root, which
+# never match the diff's repo-relative paths (#8874); diff-cover reads copies
+# whose paths name the tracked files instead.
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# A command substitution, not `mapfile < <(...)`: a failure part way through
+# must stop the gate instead of leaving it with only the reports copied so far.
+relative_lcov_files="$(node "${script_dir}/relativize-lcov.mjs" "${relative_dir}" "${lcov_files[@]}")"
+mapfile -t lcov_files <<<"${relative_lcov_files}"
 
 diff-cover "${lcov_files[@]}" \
   --compare-branch="${compare_ref}" \
