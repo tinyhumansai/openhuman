@@ -25,7 +25,8 @@ import { pathToFileURL } from "node:url";
 export function relativizeSourcePath(sourcePath, tracked) {
   const normalized = sourcePath.replace(/\\/g, "/");
   if (!normalized.startsWith("/") && !/^[A-Za-z]:\//.test(normalized)) return sourcePath;
-  const parts = normalized.split("/").filter(Boolean);
+  // rustc keeps the `..` of a `#[path = "../x.rs"]` module in the path it records.
+  const parts = path.posix.normalize(normalized).split("/").filter(Boolean);
   for (let i = 0; i < parts.length; i++) {
     const candidate = parts.slice(i).join("/");
     if (tracked.has(candidate)) return candidate;

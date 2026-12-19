@@ -23,7 +23,10 @@ printf '[ci][diff-cover] lcov: %s\n' "${lcov_files[@]}"
 # never match the diff's repo-relative paths (#8874); diff-cover reads copies
 # whose paths name the tracked files instead.
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-mapfile -t lcov_files < <(node "${script_dir}/relativize-lcov.mjs" "${report_dir}/lcov-relative" "${lcov_files[@]}")
+# A command substitution, not `mapfile < <(...)`: a failure part way through
+# must stop the gate instead of leaving it with only the reports copied so far.
+relative_lcov_files="$(node "${script_dir}/relativize-lcov.mjs" "${report_dir}/lcov-relative" "${lcov_files[@]}")"
+mapfile -t lcov_files <<<"${relative_lcov_files}"
 
 diff-cover "${lcov_files[@]}" \
   --compare-branch="${compare_ref}" \
