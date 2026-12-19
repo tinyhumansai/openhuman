@@ -292,8 +292,8 @@ named = [
     # Self-update — lets the orchestrator answer "am I up to date" /
     # "update OpenHuman" without sending the user to Settings →
     # Developer Options. `update_check` is read-only; `update_apply`
-    # is dangerous, requires explicit user consent through
-    # `ask_user_clarification`, and respects
+    # is dangerous, requires explicit user consent in the conversation,
+    # and respects
     # `config.update.rpc_mutations_enabled`. Implementation re-uses
     # `crates/openhuman-core/src/platform/update/` end-to-end — no parallel release logic.
     "update_check",
