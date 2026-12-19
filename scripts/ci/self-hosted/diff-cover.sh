@@ -19,6 +19,12 @@ if [ "${#lcov_files[@]}" -eq 0 ]; then
 fi
 printf '[ci][diff-cover] lcov: %s\n' "${lcov_files[@]}"
 
+# The lanes write absolute `SF:` paths under their own checkout root, which
+# never match the diff's repo-relative paths (#8874); diff-cover reads copies
+# whose paths name the tracked files instead.
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+mapfile -t lcov_files < <(node "${script_dir}/relativize-lcov.mjs" "${report_dir}/lcov-relative" "${lcov_files[@]}")
+
 diff-cover "${lcov_files[@]}" \
   --compare-branch="${compare_ref}" \
   --fail-under=80 \
