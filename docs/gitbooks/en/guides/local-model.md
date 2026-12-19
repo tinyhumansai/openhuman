@@ -19,6 +19,7 @@ For the config reference (provider strings, endpoint overrides and every workloa
 - A local runtime you install and run yourself:
   - [Ollama](https://ollama.com), default address `http://localhost:11434`.
   - [LM Studio](https://lmstudio.ai) with its local server enabled, default `http://localhost:1234/v1`.
+  - [Rapid-MLX](https://github.com/raullenchai/Rapid-MLX) on Apple Silicon. Install it with `pip install rapid-mlx` (Python 3.12 or later), then run `rapid-mlx serve qwen3.5-4b-4bit --port 8000` in its own terminal. Its endpoint is `http://127.0.0.1:8000/v1`. Official Rapid-MLX builds send anonymous usage metadata by default. Start it with `rapid-mlx --no-telemetry serve qwen3.5-4b-4bit --port 8000` to turn that off for the run.
   - MLX (`mlx_lm.server`), OMLX, or any other OpenAI-compatible server.
 - Disk and RAM for the models you pick. A small chat model plus `bge-m3` for embeddings takes a few GB on disk. 8 GB of RAM is a sensible minimum.
 
@@ -59,6 +60,7 @@ Open **Connections → LLM** and choose **Add a provider**:
 
 - For Ollama, LM Studio or OMLX, pick it under **Local runtimes**. The default endpoint is filled in. Change it if your runtime listens elsewhere.
 - For MLX or another server, choose **Add a custom provider** and enter its OpenAI-compatible endpoint, for example `http://127.0.0.1:8080/v1`.
+- For Rapid-MLX, you can also skip the form. Set the `LOCAL_OPENAI_URL` environment variable to `http://127.0.0.1:8000/v1` and route workloads to `local-openai:<model>`, for example `chat_provider = "local-openai:qwen3.5-4b-4bit"`. Setting `base_url` under `[local_ai]` also works, but Ollama uses that setting too. See the `local-openai` row in [Local AI](../features/model-routing/local-ai.md#supported-runtimes).
 
 When you save, OpenHuman asks the endpoint for its model list. If the runtime is not reachable, the provider is not saved. Fix step 1 and try again.
 
