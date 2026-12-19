@@ -11,7 +11,10 @@ lcov_dir="${1:?usage: diff-cover.sh <lcov-dir> <compare-ref> [<report-dir>]}"
 compare_ref="${2:?usage: diff-cover.sh <lcov-dir> <compare-ref> [<report-dir>]}"
 report_dir="${3:-${lcov_dir}}"
 mkdir -p "${report_dir}"
-relative_dir="${report_dir}/lcov-relative"
+# Canonical paths, so that `find`'s output and the pruned directory are
+# spelled the same way (a trailing slash would otherwise defeat -path).
+lcov_dir="$(realpath -m "${lcov_dir}")"
+relative_dir="$(realpath -m "${report_dir}")/lcov-relative"
 
 # Skip the copies an earlier run wrote: without <report-dir> they sit under
 # <lcov-dir>, and a stale copy would count its lines as covered again.
