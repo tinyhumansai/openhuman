@@ -3,9 +3,7 @@
 //! resolved host belongs to, and whether that environment may push at all.
 
 use openhuman_embed::__host::config::Config;
-use openhuman_embed::__host::credentials::backend_credential::{
-    direct_backend_credential, BackendCredential,
-};
+use openhuman_embed::__host::credentials::backend_credential::direct_backend_credential;
 
 const LOG_TARGET: &str = "agent-tracing::langfuse";
 
@@ -118,18 +116,17 @@ pub(crate) fn skip_push(environment: &str) -> bool {
 }
 
 /// Whether a journal push would actually send for `config`: the URL gate, the
-/// environment gate and a live session credential. Callers must read a journal
-/// and build observations first, so without a live session (unit tests, a
-/// signed-out or embedder host) or on a skipped environment that work is
+/// environment gate and a usable backend credential (a live session or an API
+/// key). Callers must read a journal and build observations first, so without
+/// one (unit tests, a signed-out host) or on a skipped environment that work is
 /// discarded anyway, and reading a whole child journal is not free.
 pub(crate) async fn journal_push_ready(config: &Config) -> bool {
     let url = otlp_url(config);
     !skip_push(environment_for_base(config, &url))
         && url.starts_with("http")
-        && matches!(
-            direct_backend_credential(config, "langfuse journal push").await,
-            Some(BackendCredential::Session(_))
-        )
+        && direct_backend_credential(config, "langfuse journal push")
+            .await
+            .is_some()
 }
 
 #[cfg(test)]
