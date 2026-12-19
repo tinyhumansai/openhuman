@@ -19,6 +19,28 @@ fn partial_success_positive_rejected_count_is_rejected() {
 }
 
 #[test]
+fn partial_success_positive_rejected_count_without_message_is_rejected() {
+    // OTLP/JSON encodes the int64 count as a string; a bare number is accepted too.
+    for response in [
+        serde_json::json!({ "partialSuccess": { "rejectedSpans": "2" } }),
+        serde_json::json!({ "partialSuccess": { "rejectedSpans": 2 } }),
+        serde_json::json!({ "partialSuccess": { "rejectedSpans": "2", "errorMessage": "" } }),
+    ] {
+        assert!(reject_partial_success(&response).is_err(), "{response}");
+    }
+}
+
+#[test]
+fn partial_success_zero_rejected_count_without_message_is_accepted() {
+    for response in [
+        serde_json::json!({ "partialSuccess": { "rejectedSpans": "0" } }),
+        serde_json::json!({ "partialSuccess": { "rejectedSpans": 0, "errorMessage": "" } }),
+    ] {
+        assert!(reject_partial_success(&response).is_ok(), "{response}");
+    }
+}
+
+#[test]
 fn empty_partial_success_response_is_accepted() {
     assert!(reject_partial_success(&serde_json::json!({ "partialSuccess": {} })).is_ok());
     assert!(reject_partial_success(&serde_json::json!({})).is_ok());

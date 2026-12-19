@@ -104,3 +104,28 @@ fn a_resolved_bucket_does_not_unlock_plaintext_or_unknown_buckets() {
         "external"
     );
 }
+
+/// A library or API-key host authenticates with a TinyHumans API key, not an
+/// app session, and its journal pushes go out all the same (#8728).
+#[tokio::test]
+async fn an_api_key_host_is_ready_to_push() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut config = config_resolved_as("staging");
+    config.workspace_dir = tmp.path().join("workspace");
+    config.action_dir = tmp.path().join("workspace");
+    config.config_path = tmp.path().join("config.toml");
+    // What is under test is the credential kind, not how it is stored.
+    config.secrets.encrypt = false;
+    config.resolved_endpoints.control_plane_url = Some("https://staging.example.test".into());
+    config.resolved_endpoints.tracing_otlp_url =
+        Some("https://staging.example.test/traces/otel/v1/traces".into());
+    assert!(
+        !journal_push_ready(&config).await,
+        "signed out: nothing to push with"
+    );
+
+    openhuman_embed::__host::credentials::api_key::store_api_key(&config, "th_test_key")
+        .await
+        .expect("store api key");
+    assert!(journal_push_ready(&config).await);
+}

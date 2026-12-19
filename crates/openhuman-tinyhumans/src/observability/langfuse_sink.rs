@@ -3,7 +3,7 @@
 //!
 //! Spans go to the backend's Langfuse OTLP proxy — the endpoint the host
 //! resolved for the current backend (`resolved_endpoints.tracing_otlp_url`),
-//! authed with the live session bearer (the backend injects the real Langfuse
+//! authed with the live session or API-key bearer (the backend injects the real Langfuse
 //! keys server-side). The deployment-environment gate
 //! ([`super::langfuse_environment`]) runs before the credential is read, so
 //! an unknown origin never receives the bearer.
@@ -44,10 +44,17 @@ impl TraceSink for LangfuseSink {
 }
 
 pub(crate) fn reject_partial_success(response: &serde_json::Value) -> Result<(), String> {
-    if response["partialSuccess"]["errorMessage"]
+    let partial = &response["partialSuccess"];
+    let has_message = partial["errorMessage"]
         .as_str()
-        .is_some_and(|message| !message.is_empty())
-    {
+        .is_some_and(|message| !message.is_empty());
+    // OTLP allows a positive count with no message, and its JSON encoding
+    // writes the int64 count as a decimal string.
+    let rejected = match &partial["rejectedSpans"] {
+        serde_json::Value::String(count) => count.parse::<i64>().is_ok_and(|count| count > 0),
+        count => count.as_i64().is_some_and(|count| count > 0),
+    };
+    if has_message || rejected {
         Err("Langfuse OTLP proxy reported partial success".to_string())
     } else {
         Ok(())
@@ -69,8 +76,8 @@ pub(crate) async fn push_spans(config: &Config, spans: &[TraceSpan]) -> Result<(
         return Err("Langfuse backend proxy URL is unavailable".to_string());
     }
     let token = match direct_backend_credential(config, "langfuse otlp push").await {
-        Some(BackendCredential::Session(token)) => token,
-        _ => return Ok(()),
+        Some(BackendCredential::Session(token) | BackendCredential::ApiKey(token)) => token,
+        None => return Ok(()),
     };
     let client = LangfuseClient::proxy_with_transport(
         url,
