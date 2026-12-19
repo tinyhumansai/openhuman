@@ -284,7 +284,7 @@ Capability {
         description: "Download and stage a newer core binary. Desktop builds can self-restart; \
                       headless deployments can hand restart off to a supervisor. Exposed to \
                       the orchestrator agent as the `update_apply` tool, gated behind explicit \
-                      user consent (the agent must confirm via `ask_user_clarification` before \
+                      user consent (the agent must ask the user for explicit approval before \
                       invoking) and the `config.update.rpc_mutations_enabled` policy switch.",
         how_to: "Settings > Developer Options > Apply Update, or confirm an in-chat update prompt from the orchestrator.",
         status: CapabilityStatus::Beta,

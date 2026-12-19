@@ -103,8 +103,8 @@ impl UpdateApplyTool {
             return None;
         }
         Some(ToolResult::error(
-            "update_apply blocked: needs explicit user consent. Confirm with the user via \
-             `ask_user_clarification` (e.g. 'Should I download and stage the new core build now?'), \
+            "update_apply blocked: needs explicit user consent. Ask the user \
+             in your reply (e.g. 'Should I download and stage the new core build now?'), \
              then call this tool again with `user_confirmed: true`.",
         ))
     }
@@ -120,8 +120,8 @@ impl Tool for UpdateApplyTool {
         "Download, verify, and stage the latest OpenHuman core binary, then \
          request a restart per the configured restart strategy. HIGH IMPACT — \
          replaces the running binary on disk and (under `self_replace`) \
-         restarts the core process. ALWAYS confirm with the user via \
-         `ask_user_clarification` first, then call this tool with \
+         restarts the core process. ALWAYS ask the user in your \
+         reply and wait for an explicit yes first, then call this tool with \
          `user_confirmed: true`. Use `update_check` first to verify a newer \
          version actually exists. Disabled when \
          `config.update.rpc_mutations_enabled = false`."
@@ -134,7 +134,7 @@ impl Tool for UpdateApplyTool {
                 "user_confirmed": {
                     "type": "boolean",
                     "description": "Must be true. Set ONLY after the user has explicitly approved \
-                                    applying the update via `ask_user_clarification`. The tool \
+                                    applying the update in the conversation. The tool \
                                     refuses to run when this is missing or false."
                 }
             },

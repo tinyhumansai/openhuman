@@ -76,13 +76,18 @@ fn schema_requires_user_confirmed_boolean() {
     assert_eq!(schema["additionalProperties"], false);
     assert_eq!(schema["required"][0], "user_confirmed");
     assert_eq!(schema["properties"]["user_confirmed"]["type"], "boolean");
+    assert!(!schema["properties"]["user_confirmed"]["description"]
+        .as_str()
+        .unwrap()
+        .contains("ask_user_clarification"));
 }
 
 #[test]
 fn description_calls_out_consent_and_companion_check_tool() {
     let tool = UpdateApplyTool::new(supervised());
     let desc = tool.description();
-    assert!(desc.contains("ask_user_clarification"));
+    assert!(desc.contains("explicit yes"));
+    assert!(!desc.contains("ask_user_clarification"));
     assert!(desc.contains("update_check"));
     assert!(desc.contains("user_confirmed"));
     assert!(desc.contains("HIGH IMPACT"));
@@ -94,7 +99,8 @@ async fn rejects_when_user_confirmed_missing() {
     let result = tool.execute(json!({})).await.unwrap();
     assert!(result.is_error);
     assert!(result.output().contains("user consent"));
-    assert!(result.output().contains("ask_user_clarification"));
+    assert!(result.output().contains("Ask the user"));
+    assert!(!result.output().contains("ask_user_clarification"));
 }
 
 #[tokio::test]
