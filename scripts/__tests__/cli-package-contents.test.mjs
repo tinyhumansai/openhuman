@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -150,6 +150,40 @@ test("package-manager consumers install and expose the TUI", () => {
   assert.ok(
     fs.existsSync(path.join(repoRoot, "packages/npm/bin/openhuman-tui.js")),
   );
+});
+
+test("npm launch wrappers return failure when the binary is signalled", (t) => {
+  if (process.platform === "win32") {
+    t.skip("Unix signal behavior is required");
+    return;
+  }
+
+  for (const [wrapperName, binaryName, commandName] of [
+    ["openhuman.js", "openhuman-bin", "openhuman"],
+    ["openhuman-tui.js", "openhuman-tui-bin", "openhuman-tui"],
+  ]) {
+    const work = fs.mkdtempSync(
+      path.join(os.tmpdir(), `openhuman-${commandName}-wrapper-`),
+    );
+    const wrapper = path.join(work, wrapperName);
+    const binary = path.join(work, binaryName);
+
+    fs.copyFileSync(
+      path.join(repoRoot, "packages/npm/bin", wrapperName),
+      wrapper,
+    );
+    fs.writeFileSync(binary, '#!/bin/sh\nkill -TERM "$$"\n', { mode: 0o755 });
+
+    const result = spawnSync(process.execPath, [wrapper], {
+      encoding: "utf8",
+    });
+
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(
+      result.stderr,
+      new RegExp(`${commandName} terminated by signal SIGTERM`),
+    );
+  }
 });
 
 // packages/deb/build.sh shells out to dpkg-deb, which Debian-family hosts
