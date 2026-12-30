@@ -52,15 +52,24 @@ fn mcp_server_config_round_trips_custom_http_headers() {
 name = "healthvietnam"
 endpoint = "https://healthvietnam.com/mcp"
 
-[[headers]]
+[auth]
+type = "headers"
+
+[[auth.headers]]
 name = "User-Agent"
 value = "openhuman-mcp-test/1.0"
 "#;
     let cfg: McpServerConfig = toml::from_str(raw).expect("parse");
-    assert_eq!(cfg.headers.len(), 1);
-    assert_eq!(cfg.headers[0].name, "User-Agent");
-    assert_eq!(cfg.headers[0].value, "openhuman-mcp-test/1.0");
+    assert_eq!(
+        cfg.auth,
+        McpAuthConfig::Headers {
+            headers: vec![HttpHeader {
+                name: "User-Agent".into(),
+                value: "openhuman-mcp-test/1.0".into(),
+            }],
+        }
+    );
 
     let again: McpServerConfig = toml::from_str(&toml::to_string(&cfg).unwrap()).unwrap();
-    assert_eq!(again.headers, cfg.headers);
+    assert_eq!(again.auth, cfg.auth);
 }
