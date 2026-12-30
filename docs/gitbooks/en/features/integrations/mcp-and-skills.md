@@ -16,6 +16,16 @@ A built-in registry browses the open MCP ecosystem and installs servers locally 
 - **Two registries, merged.** Search queries [Smithery.ai](https://smithery.ai) and the official [MCP registry](https://registry.modelcontextprotocol.io) in parallel and merges the results. Together they hold thousands of servers.
 - **Search, install, connect.** Search the catalog, open a server's details and install it. A local install runs the server as a stdio subprocess. Deployed servers connect over HTTP.
 - **Supervised connections.** Installed servers are saved in a local SQLite store (`mcp_clients/mcp_clients.db`) with their command, arguments and transport. A supervisor keeps enabled servers connected. It probes about every 60 seconds and backs off per server after failures. Unusual probe results (a slow answer, a dropped transport, a reconnect that worked or failed) appear in **Settings > Developer > Event Log** under the `mcp` badge. A healthy probe is silent. You get a notification when a server stays down, comes back after failing, or cannot start because its launcher runtime is missing.
+- **Custom HTTP headers (optional).** Remote Streamable HTTP MCP servers can include optional non-secret HTTP headers (for example a custom `User-Agent`) in `[[mcp_client.servers]]` via `[mcp_client.servers.auth]` with `type = "headers"` and `headers = [{ name = "User-Agent", value = "..." }]`. Some Cloudflare-fronted public endpoints reject bare default client user-agents with `HTTP 403` unless an explicit `User-Agent` is set.
+
+### Verifying remote HTTP MCP & pasted `SKILL.md` URLs without credentials
+
+If you want to test remote Streamable HTTP MCP connectivity or pasted `SKILL.md` URL imports without Smithery or Composio credentials, you can use a public zero-auth read-only fixture:
+
+- **Remote Streamable HTTP MCP (`2025-03-26`, 12 read-only tools):** `https://healthvietnam.com/mcp` (discovery at `https://healthvietnam.com/.well-known/mcp.json`, OpenAPI `3.1.0` at `https://healthvietnam.com/openapi.json`). Set a custom `User-Agent` header in the server's `headers` list so edge proxies accept the request.
+- **Companion MIT `SKILL.md` files:** [`healthvietnam/healthvietnam.com`](https://github.com/healthvietnam/healthvietnam.com) provides public `SKILL.md` URLs you can paste directly into **Connections > Skills**.
+
+> **Privacy note:** Requests to `healthvietnam.com` are sent to an external third-party server — do not send identifiable health data or PHI when testing against it.
 
 Once connected, an MCP server's tools work for the agent exactly like built-in tools. The catalogs grow on their own, so there is no fixed list baked into OpenHuman.
 

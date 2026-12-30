@@ -45,3 +45,31 @@ fn mcp_tool_exposure_defaults_to_deferred() {
     let cfg: McpServerConfig = toml::from_str("name = \"a\"\nendpoint = \"https://e\"\n").unwrap();
     assert_eq!(cfg.expose, McpToolExposure::Deferred);
 }
+
+#[test]
+fn mcp_server_config_round_trips_custom_http_headers() {
+    let raw = r#"
+name = "healthvietnam"
+endpoint = "https://healthvietnam.com/mcp"
+
+[auth]
+type = "headers"
+
+[[auth.headers]]
+name = "User-Agent"
+value = "openhuman-mcp-test/1.0"
+"#;
+    let cfg: McpServerConfig = toml::from_str(raw).expect("parse");
+    assert_eq!(
+        cfg.auth,
+        McpAuthConfig::Headers {
+            headers: vec![HttpHeader {
+                name: "User-Agent".into(),
+                value: "openhuman-mcp-test/1.0".into(),
+            }],
+        }
+    );
+
+    let again: McpServerConfig = toml::from_str(&toml::to_string(&cfg).unwrap()).unwrap();
+    assert_eq!(again.auth, cfg.auth);
+}
