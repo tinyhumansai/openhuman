@@ -25,7 +25,7 @@ What is in scope, what is not, and any implementation notes or tradeoffs worth c
 - [ ] **Task 1** — TODO
 - [ ] **Task 2** — TODO
 - [ ] **Task 3** — TODO
-- [ ] **Diff coverage ≥ 80%** — the implementing PR meets the changed-lines coverage gate (Vitest + cargo-llvm-cov, enforced by [`.github/workflows/ci-lanes.yml`](../../.github/workflows/ci-lanes.yml)) when code changes are involved.
+- [ ] **Diff coverage ≥ 80%** — the implementing PR meets the changed-lines coverage gate (Vitest + cargo-llvm-cov, enforced by [`.github/workflows/ci-lanes.yml`](https://github.com/tinyhumansai/openhuman/blob/main/.github/workflows/ci-lanes.yml)) when code changes are involved.
 
 - …
 
